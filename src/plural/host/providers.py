@@ -4,8 +4,10 @@ from collections.abc import Mapping
 from typing import NoReturn
 
 from plural.agent.providers.base import LLMProvider
+from plural.agent.providers.catalog import registry
 from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent.providers.demo import DemoProvider
+from plural.agent.providers.windows import Published, Windows
 from plural.host.config import HostSettings
 from plural.host.extras import MODULES, Extra, hint
 
@@ -42,6 +44,13 @@ def provider_secrets(settings: HostSettings, api_key: str | None) -> tuple[str, 
     return (api_key,) if api_key else ()
 
 
+def _published(settings: HostSettings, vendor: str, model: str) -> Published | None:
+    if not vendor:
+        return None
+    known = registry(settings.state_dir, enabled=settings.model_registry)
+    return lambda: known.window(vendor, model)
+
+
 def build_provider(settings: HostSettings, api_key: str | None) -> LLMProvider:
     entry = settings.catalog_entry
     if entry is not None and entry.needs_key and not api_key:
@@ -52,7 +61,13 @@ def build_provider(settings: HostSettings, api_key: str | None) -> LLMProvider:
     adapter = settings.resolved_provider()
     cli = CLI_PROVIDERS.get(adapter)
     if cli is not None:
-        return cli(model=settings.model or "", workspace=settings.workspace)
+        agent = cli(
+            model=settings.model or "", workspace=settings.workspace, effort=settings.effort
+        )
+        agent.windows = Windows(settings.state_dir / "windows.json")
+        model = settings.model or next(iter(cli.models), "")
+        agent.published = _published(settings, cli.vendor, model)
+        return agent
     match adapter:
         case "fake":
             return DemoProvider()
@@ -82,13 +97,17 @@ def build_provider(settings: HostSettings, api_key: str | None) -> LLMProvider:
                 from plural.agent.providers.api.openai_compat.adapter import OpenAIProvider
             except ModuleNotFoundError as error:
                 extra_missing("openai", error)
-            return OpenAIProvider(
+            provider = OpenAIProvider(
                 api_key=api_key or LOCAL_SERVER_KEY,
                 model=settings.model,
                 base_url=settings.base_url,
                 max_tokens=settings.max_output_tokens,
                 effort=settings.effort,
             )
+            # Without a preset and an address of its own, it is OpenAI's.
+            vendor = entry.vendor if entry is not None else "" if settings.base_url else "openai"
+            provider.published = _published(settings, vendor, settings.model)
+            return provider
         case _:
             # Every CLI adapter was built above, from CLI_PROVIDERS.
             raise ConfigError(f"unknown provider: {adapter}")

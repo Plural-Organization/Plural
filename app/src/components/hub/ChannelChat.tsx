@@ -2,13 +2,13 @@
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
 import { ListSkeleton } from "../ui/skeleton";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmileIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { LayoutGridIcon, SquareTerminalIcon, ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmileIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
+import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type SharedRoom, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { reason } from "~/platform";
-import { prepare, record, type Pending, type Recording } from "~/state/attachments";
+import { reason, shell } from "~/platform";
+import { MAX_VOICE_MS, prepare, record, type Pending, type Recording } from "~/state/attachments";
 import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
@@ -29,7 +29,9 @@ import { EmojiPicker, QUICK } from "./EmojiPicker";
 import { Sticker } from "./Sticker";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
-import { ChannelRooms, type ChannelRoomsProps } from "./ChannelRooms";
+import { roomState } from "~/lib/roomState";
+import { useMission } from "~/state/mission";
+import { useVisits } from "~/state/roomVisits";
 
 // Messages of one author closer than this read as one group.
 const GROUP_MS = 7 * 60_000;
@@ -162,6 +164,7 @@ function Editor({ initial, onSave, onCancel }: { initial: string; onSave: (body:
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") onCancel();
           if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
@@ -372,7 +375,14 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
     <div ref={box} onScroll={follow.onScroll} className="min-h-0 flex-1 overflow-y-auto pb-4">
       <div>
       <div ref={top} />
-      {loaded === undefined || (loaded.loading && items.length === 0) ? (
+      {state.failed[thread] ? (
+        <div role="alert" className="flex items-center justify-center gap-2 px-4 py-3 text-xs text-muted-foreground">
+          {t("Could not load")}
+          <Button size="xs" variant="outline" onClick={() => void (loaded === undefined ? chat.open(thread) : chat.older(thread))}>
+            {t("Try again")}
+          </Button>
+        </div>
+      ) : loaded === undefined || (loaded.loading && items.length === 0) ? (
         <ListSkeleton rows={5} avatar className="px-3 pt-4" />
       ) : null}
       {loaded !== undefined && loaded.before === null && !loaded.loading ? intro : null}
@@ -460,11 +470,37 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
     }
   }, [dropped]);
 
+  // One recording at a time, only while this box is there; `begun` is true from the press, before the microphone answers.
+  const here = useRef({ gone: false, begun: false });
+  useEffect(() => {
+    here.current.gone = false;
+    return () => void (here.current.gone = true);
+  }, []);
+  useEffect(() => {
+    if (recording === null) {
+      here.current.begun = false;
+      return;
+    }
+    // At its longest it waits in the tray to be sent.
+    const longest = setTimeout(() => {
+      setRecording(null);
+      void recording.stop().then((voice) => setPending((now) => [...now, voice]), (error: unknown) => setProblem(reason(error)));
+    }, MAX_VOICE_MS);
+    return () => {
+      clearTimeout(longest);
+      if (here.current.gone) recording.cancel();
+    };
+  }, [recording]);
   const startRecording = async () => {
+    if (here.current.begun) return;
+    here.current.begun = true;
     setProblem(null);
     try {
-      setRecording(await record());
+      const started = await record();
+      if (here.current.gone) started.cancel();
+      else setRecording(started);
     } catch (error) {
+      here.current.begun = false;
       setProblem(error instanceof DOMException && error.name === "NotAllowedError" ? t("Plural may not use the microphone. Allow it in System Settings.") : reason(error));
     }
   };
@@ -577,6 +613,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
               void add(files);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
                 setChosen((at) => (at + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
@@ -588,7 +625,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
                 return;
               }
               if (event.key === "Escape" && replying) onCancelReply();
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !handheld()) {
+              if (event.key === "Enter" && !event.shiftKey && !handheld()) {
                 event.preventDefault();
                 void send();
               }
@@ -627,10 +664,16 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
-    void chat.open(thread);
+    const open = () => void chat.open(thread);
+    open();
     chat.look(thread, true);
     setReplying(null);
-    return () => chat.look(thread, false);
+    setProblem(null);
+    window.addEventListener("focus", open);
+    return () => {
+      window.removeEventListener("focus", open);
+      chat.look(thread, false);
+    };
   }, [chat, thread]);
 
   const typing = typers(state, thread, now);
@@ -805,15 +848,54 @@ function TopicList({ topics, active, onOpen, onNew }: { topics: Topic[] | undefi
 
 const ONLINE = new Set(["online", "idle", "dnd"]);
 
-function MemberList({ people }: { people: ChatPeople }) {
+/** A channel's sessions, for the people column: who has how many, and whose agent works now. */
+export interface ChannelSessions {
+  rooms: SharedRoom[];
+  active: string | null;
+  onNew: () => void;
+  /** Mission control, showing this channel's sessions. */
+  onAll: () => void;
+}
+
+// A channel's people beside its chat. Its sessions are in the sidebar, under the channel; here, the
+// people whose agent works now come first, with what it does, then the rest by presence.
+function MemberList({ people, sessions }: { people: ChatPeople; sessions?: ChannelSessions }) {
+  const cards = useMission();
+  const visits = useVisits();
+  const cardOf = new Map(cards.map((card) => [card.room, card]));
   const presence = (account: string) => people.profiles[account]?.presence ?? "offline";
   const sorted = [...people.members].sort((a, b) => a.name.localeCompare(b.name));
+  const rooms = sessions?.rooms ?? [];
+  const theirs = (account: string) => rooms.filter((room) => room.owner_account_id === account);
+  // The session a person's agent works in now, as everything else shows it (ADR 0040).
+  const working = (account: string) =>
+    theirs(account).find((room) => {
+      const state = roomState(room, cardOf.get(room.id), sessions?.active === room.id ? Date.now() : visits.seen[room.id], visits.finished[room.id]);
+      return state === "running" || state === "waiting";
+    });
+  const doing = (room: SharedRoom) => {
+    const card = cardOf.get(room.id);
+    return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room.activity ?? room.title ?? t("New session"));
+  };
+  const atWork = sorted.filter((member) => working(member.account_id) !== undefined);
+  const rest = sorted.filter((member) => !atWork.includes(member));
   const groups = [
-    { label: t("Online"), items: sorted.filter((member) => ONLINE.has(presence(member.account_id))) },
-    { label: t("Offline"), items: sorted.filter((member) => !ONLINE.has(presence(member.account_id))) },
+    ...(sessions ? [{ label: t("At work"), items: atWork }] : []),
+    { label: t("Online"), items: (sessions ? rest : sorted).filter((member) => ONLINE.has(presence(member.account_id))) },
+    { label: t("Offline"), items: (sessions ? rest : sorted).filter((member) => !ONLINE.has(presence(member.account_id))) },
   ];
   return (
     <aside aria-label={t("Members")} className="hidden w-60 shrink-0 overflow-y-auto border-s bg-sidebar/40 px-2 py-3 [--ring-bg:var(--color-background)] lg:block phone:absolute phone:inset-0 phone:z-20 phone:block phone:w-full phone:border-s-0 phone:bg-background">
+      {sessions ? (
+        <div className="flex items-center gap-2 px-2 pb-2">
+          <p className="min-w-0 flex-1 truncate text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{t("People")} · {people.members.length}</p>
+          {shell().can.host ? (
+            <Button size="icon-xs" variant="ghost" title={t("New session here")} aria-label={t("New session here")} onClick={sessions.onNew}>
+              <PlusIcon />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {groups.map((group) =>
         group.items.length === 0 ? null : (
           <section key={group.label} className="mb-4">
@@ -823,6 +905,8 @@ function MemberList({ people }: { people: ChatPeople }) {
             {group.items.map((member) => {
               const profile = people.profiles[member.account_id];
               const away = !ONLINE.has(presence(member.account_id));
+              const at = working(member.account_id);
+              const count = theirs(member.account_id).length;
               return (
                 <PersonPopover
                   key={member.account_id}
@@ -833,16 +917,24 @@ function MemberList({ people }: { people: ChatPeople }) {
                   mine={member.account_id === people.me}
                   onEdit={people.onEditProfile}
                   trigger={
-                    <button type="button" className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start hover:bg-accent/60", away && "opacity-45 hover:opacity-100")}>
+                    <button type="button" className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start hover:bg-accent/60", away && !at && "opacity-45 hover:opacity-100")}>
                       <PersonAvatar profile={profile} account={member.account_id} name={member.name} size={32} presence={presence(member.account_id)} />
                       <span className="min-w-0 flex-1">
                         <span className={cn("block truncate text-sm font-medium", member.role === "owner" && "text-warning")}>{member.name}</span>
-                        {profile?.custom_status?.text || profile?.custom_status?.emoji ? (
+                        {at ? (
+                          <span className="room-shimmer block truncate text-2xs text-success">{doing(at)}</span>
+                        ) : profile?.custom_status?.text || profile?.custom_status?.emoji ? (
                           <span className="block truncate text-2xs text-muted-foreground">
                             {profile.custom_status.emoji} {profile.custom_status.text}
                           </span>
                         ) : null}
                       </span>
+                      {count > 0 ? (
+                        <span title={t("{count} {count:session|sessions} in this channel", { count })} className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-muted-foreground">
+                          <SquareTerminalIcon className="size-3" />
+                          {count}
+                        </span>
+                      ) : null}
                     </button>
                   }
                 />
@@ -851,6 +943,11 @@ function MemberList({ people }: { people: ChatPeople }) {
           </section>
         ),
       )}
+      {sessions && sessions.rooms.length > 0 ? (
+        <Button size="xs" variant="outline" className="mt-1 w-full" onClick={sessions.onAll}>
+          <LayoutGridIcon /> {t("All sessions in this channel")} · {sessions.rooms.length}
+        </Button>
+      ) : null}
     </aside>
   );
 }
@@ -868,7 +965,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   onInvite?: () => void;
   onShare?: () => void;
   /** A channel's sessions, shown beside its chat with their people in place of the member list (ADR 0040). */
-  rooms?: Omit<ChannelRoomsProps, "channel" | "entries" | "profiles">;
+  /** A channel's sessions, counted by person beside its chat (ADR 0040). */
+  rooms?: ChannelSessions;
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
@@ -1049,7 +1147,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
             />
           </section>
         ) : members ? (
-          rooms && !direct ? <ChannelRooms {...rooms} channel={channel} entries={state.entries} profiles={people.profiles} /> : <MemberList people={people} />
+          <MemberList people={people} sessions={direct ? undefined : rooms} />
         ) : null}
       </div>
       {starting !== null ? (

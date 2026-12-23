@@ -1,5 +1,4 @@
 import asyncio
-import getpass
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -34,6 +33,8 @@ from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
+from plural.host.hub import HubClient
+from plural.host.system import computer_user
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import RoomVisibility
@@ -94,6 +95,8 @@ class StartRoom(Placed, RelayUse):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
+    # A git worktree of its own, on a branch cut from what the folder has checked out (ADR 0044).
+    worktree: bool = False
 
     @model_validator(mode="after")
     def _local_stays_private(self) -> Self:
@@ -119,6 +122,12 @@ class TakeOver(BaseModel):
 
 class RegisterFolder(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
+
+
+class SaveFile(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+    text: str
+    version: str
 
 
 class Clone(BaseModel):
@@ -173,8 +182,6 @@ class Daemon:
         terminal: Terminal,
         bridges: BridgeService,
         github: GitHub,
-        *,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._operations = operations
         self._bridges = bridges
@@ -184,7 +191,6 @@ class Daemon:
         self._key = key
         self._folders = folders
         self._github = github
-        self._clock = clock
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
@@ -202,11 +208,12 @@ class Daemon:
         verifier = self._key.verifier
         if verifier is None:
             raise Problem(503, "key_unavailable", "the accounts key has not been read yet")
-        now = self._clock()
+        now = self._key.now()
         try:
             claims = verifier.ticket(ticket, now=now, audience="daemon")
         except InvalidEntitlement as error:
-            if error.reason == "forged":
+            if error.reason in ("forged", "expired"):
+                # A new key of the accounts service, or this computer's clock was set since.
                 self._key.suspect()
             raise Problem(
                 401, "bad_ticket", f"the ticket is {error.reason}", reason=error.reason
@@ -234,16 +241,17 @@ class Daemon:
         """The name a room started for this request carries."""
         if is_local(request.scope):
             linked = linked_account(self._accounts)
-            return linked[1].split("@")[0] if linked else _computer_user()
+            return linked[1].split("@")[0] if linked else computer_user()
         return self.authorize(request).split("@")[0]
 
     async def status(self, _: Request) -> Response:
         linked = linked_account(self._accounts)
         # `audience`: this daemon takes `audience` and `organization` when it starts a room;
         # `continues`: when it continues a saved session or another agent's too. An older one
-        # ignores them, which would open a room meant to be restricted.
+        # ignores them, which would open a room meant to be restricted. `worktrees`: it starts
+        # a room in a worktree of its own when asked; an older one would start it in the folder.
         body = {"daemon": True, "version": __version__, "linked": linked is not None}
-        return JSONResponse({**body, "audience": True, "continues": True})
+        return JSONResponse({**body, "audience": True, "continues": True, "worktrees": True})
 
     async def account(self, request: Request) -> Response:
         if is_local(request.scope):
@@ -309,6 +317,7 @@ class Daemon:
             relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
+            worktree=body.worktree,
         )
         return JSONResponse(room, 201)
 
@@ -536,9 +545,29 @@ class Daemon:
         await self._operations.delete_session(str(request.path_params["room"]))
         return Response(status_code=204)
 
-    async def session_file(self, request: Request) -> Response:
-        """`?path=` a file of the session's folder, as text, for the app to show."""
+    async def session_worktree(self, request: Request) -> Response:
+        """How far a session's worktree is from its base; POST merges it, DELETE discards it.
+        They change the person's repository: for the apps on this computer only."""
         _require_local(request)
+        room = str(request.path_params["room"])
+        if request.method == "POST":
+            return JSONResponse(await self._operations.merge_worktree(room))
+        if request.method == "DELETE":
+            await self._operations.discard_worktree(room)
+            return Response(status_code=204)
+        return JSONResponse(await self._operations.worktree(room))
+
+    async def session_file(self, request: Request) -> Response:
+        """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
+        after its host changed it."""
+        _require_local(request)
+        if request.method == "PUT":
+            asked = await _body(request, SaveFile)
+            return JSONResponse(
+                await self._operations.save_workspace_file(
+                    str(request.path_params["room"]), asked.path, asked.text, asked.version
+                )
+            )
         found = await self._operations.workspace_file(
             str(request.path_params["room"]), request.query_params.get("path", "")
         )
@@ -553,14 +582,6 @@ class Daemon:
 def _require_local(request: Request) -> None:
     if not is_local(request.scope):
         raise Problem(403, "local_only", "only the apps on this computer may do this")
-
-
-def _computer_user() -> str:
-    """The name of the person at a computer that is not linked to an account."""
-    try:
-        return getpass.getuser()[:40] or "host"
-    except (KeyError, OSError):
-        return "host"
 
 
 async def _body[T: BaseModel](request: Request, model: type[T]) -> T:
@@ -604,7 +625,7 @@ def create_app(
     agent = agent or AgentSetup(HostSettings().state_dir)
     folders = folders or Folders()
     confirm = confirm or SystemConfirm()
-    operations = Operations(state, rooms, agent)
+    operations = Operations(state, rooms, agent, HubClient(accounts))
     bridges = bridges or BridgeService(
         HostSettings().state_dir,
         rooms=lambda: running_rooms(HostSettings().state_dir),
@@ -618,7 +639,6 @@ def create_app(
         terminal or SystemTerminal(),
         bridges,
         github or GitHub(),
-        clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
     with suppress(RemoteStoreError):
@@ -680,7 +700,14 @@ def create_app(
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
-            Route("/v1/sessions/{room}/file", _guarded(daemon.session_file)),
+            Route(
+                "/v1/sessions/{room}/file", _guarded(daemon.session_file), methods=["GET", "PUT"]
+            ),
+            Route(
+                "/v1/sessions/{room}/worktree",
+                _guarded(daemon.session_worktree),
+                methods=["GET", "POST", "DELETE"],
+            ),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),

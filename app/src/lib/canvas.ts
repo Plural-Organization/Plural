@@ -83,6 +83,12 @@ export function langOf(path: string): string {
   return ext === path.toLowerCase() ? "" : ext;
 }
 
+/** A file opened from this computer's copy of the session's folder; `line` is the one a reply named. */
+export function fileDoc(path: string, text: string, line: number | null = null): CanvasDoc {
+  const lang = langOf(path);
+  return { id: `file:${path}`, title: path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path, ...(line === null ? {} : { line }) };
+}
+
 export function fileName(doc: CanvasDoc): string {
   if (doc.path !== undefined) {
     const name = doc.path.split("/").pop() || "file.txt";

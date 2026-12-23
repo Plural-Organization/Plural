@@ -32,6 +32,7 @@ import type {
   InboxKind,
   InboxState,
   InboxVerb,
+  InvitePreview,
   InviteRole,
   InviteSummary,
   OrganizationInvite,
@@ -406,6 +407,11 @@ export function createHub(transport: HubTransport) {
       });
     },
 
+    /** Where an invite leads, to show before accepting it; reading it spends no use. */
+    previewInvite(code: string): Promise<InvitePreview> {
+      return answer(transport, { method: "GET", path: `/v1/invites/${part(code)}` });
+    },
+
     acceptInvite(code: string, name: string): Promise<OrganizationView> {
       return answer(transport, {
         method: "POST",
@@ -736,12 +742,8 @@ export function createHub(transport: HubTransport) {
     },
 
     /** The profiles of an organization's members, with how each looks to this person now. */
-    async profiles(organization: string): Promise<Profile[]> {
-      const page = await answer<{ items: Profile[] }>(transport, {
-        method: "GET",
-        path: `/v1/orgs/${part(organization)}/profiles`,
-      });
-      return page.items;
+    profiles(organization: string): Promise<Profile[]> {
+      return all(transport, `/v1/orgs/${part(organization)}/profiles`);
     },
 
     /** How this person shows in one organization: the name they go by there, and more. */

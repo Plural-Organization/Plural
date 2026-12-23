@@ -83,7 +83,7 @@ export function CloneDialog({ open, onClose, onCloned }: { open: boolean; onClos
             spellCheck={false}
             placeholder={t("Search, or paste owner/name or a link")}
             onChange={(event) => setText(event.currentTarget.value)}
-            onKeyDown={(event) => event.key === "Enter" && void clone()}
+            onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && void clone()}
           />
           {listed === undefined ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">

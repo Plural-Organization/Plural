@@ -1,12 +1,14 @@
-// The context share in the composer footer, and behind it what the session spent: tokens by
+// How full the context is, in the composer footer, and behind it what the session spent: tokens by
 // model and by sub-agent, a rough price where the model's is known, and an optional budget.
 import { Popover } from "@base-ui/react/popover";
 import { cacheHit, shortTokens, type Command, type ContextMeter, type SessionState, type UsageLine } from "@plural/client";
 import { useState } from "react";
 import { t } from "~/i18n";
+import { typedMoney } from "~/lib/money";
 import { costOf, dollars, writeBudget } from "~/lib/pricing";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { ContextMap } from "./ContextMap";
 
 interface Total {
   key: string;
@@ -54,13 +56,15 @@ interface UsagePopoverProps {
   state: SessionState;
   meter: ContextMeter | null;
   isHost: boolean;
+  /** The context is being compacted right now. */
+  compacting: boolean;
   room: string;
   budget: number | null;
   onBudget: (value: number | null) => void;
   send: (command: Command) => void;
 }
 
-export function UsagePopover({ state, meter, isHost, room, budget, onBudget, send }: UsagePopoverProps) {
+export function UsagePopover({ state, meter, isHost, compacting, room, budget, onBudget, send }: UsagePopoverProps) {
   const totals = spend(state.usage);
   // A subscription sign-in (Claude Code, Codex) is not billed per token; the price is what an API key would pay.
   const plan = /^(Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
@@ -74,22 +78,19 @@ export function UsagePopover({ state, meter, isHost, room, budget, onBudget, sen
         title={meter ? t("{tokens} of {window} tokens in the context", { tokens: meter.tokens, window: meter.window }) : t("Usage")}
         aria-label={t("Usage and context")}
       >
-        {meter ? <ContextRing share={meter.percent / 100} level={meter.level} /> : null}
+        {/* Only what is in the context: the session's total counts it again at every step. */}
+        <ContextRing share={(meter?.percent ?? 0) / 100} level={meter?.level ?? "ok"} />
         {meter ? (
-          `${meter.percent}%`
-        ) : totals.anyPriced && !plan ? (
-          `~${dollars(totals.cost)}`
-        ) : (
           <>
-            <span className="hidden @lg/composer:inline">{t("{tokens} tokens", { tokens: shortTokens(totals.sum.input_tokens + totals.sum.output_tokens + totals.sum.cache_read_tokens + totals.sum.cache_write_tokens) })}</span>
-            <span className="@lg/composer:hidden">{shortTokens(totals.sum.input_tokens + totals.sum.output_tokens + totals.sum.cache_read_tokens + totals.sum.cache_write_tokens)}</span>
+            <span className="hidden @lg/composer:inline">{`${meter.tokens} / ${meter.window}`}</span>
+            <span className="@lg/composer:hidden">{`${meter.percent}%`}</span>
           </>
-        )}
+        ) : null}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={8} className="z-[130]">
           <Popover.Popup className="dropdown-glass w-[22rem] origin-(--transform-origin) rounded-xl p-1 text-xs shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
-            <Body plan={plan} state={state} meter={meter} isHost={isHost} room={room} budget={budget} onBudget={onBudget} send={send} totals={totals} />
+            <Body plan={plan} state={state} isHost={isHost} compacting={compacting} room={room} budget={budget} onBudget={onBudget} send={send} totals={totals} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -133,13 +134,12 @@ function Row({ label, detail, value, cost }: { label: string; detail?: string; v
   );
 }
 
-function Body({ plan, state, meter, isHost, room, budget, onBudget, send, totals }: Omit<UsagePopoverProps, "state"> & { plan: boolean; state: SessionState; totals: ReturnType<typeof spend> }) {
+function Body({ plan, state, isHost, compacting, room, budget, onBudget, send, totals }: Omit<UsagePopoverProps, "state" | "meter"> & { plan: boolean; state: SessionState; totals: ReturnType<typeof spend> }) {
   const [draft, setDraft] = useState(budget === null ? "" : String(budget));
   const context = state.context;
   const hit = cacheHit(totals.sum);
   const save = () => {
-    const value = Number(draft.replace(/[$,\s]/g, ""));
-    const next = draft.trim() === "" || !Number.isFinite(value) || value <= 0 ? null : Math.round(value * 100) / 100;
+    const next = typedMoney(draft);
     writeBudget(room, next);
     onBudget(next);
     setDraft(next === null ? "" : String(next));
@@ -147,20 +147,10 @@ function Body({ plan, state, meter, isHost, room, budget, onBudget, send, totals
   const share = budget !== null && totals.anyPriced ? Math.min(1, totals.cost / budget) : 0;
   return (
     <div className="flex flex-col divide-y divide-foreground/6">
-      {meter !== null && context !== null ? (
-        <Section title={t("Context")} aside={`${meter.tokens} / ${meter.window}`}>
-          <div className="h-1.5 overflow-hidden rounded-full bg-foreground/8">
-            <div className={cn("h-full rounded-full transition-[width] duration-500", meter.level === "danger" ? "bg-destructive" : meter.level === "warn" ? "bg-warning" : "bg-foreground/50")} style={{ width: `${meter.percent}%` }} />
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-muted-foreground">
-            <span>{t("The agent compacts on its own at {share}%", { share: Math.round(context.compact_at * 100) })}</span>
-            {isHost ? (
-              <Button size="xs" variant="outline" onClick={() => send({ type: "context.compact" })}>
-                {t("Compact now")}
-              </Button>
-            ) : null}
-          </div>
-        </Section>
+      {context !== null ? (
+        <div className="px-2.5 py-2">
+          <ContextMap context={context} isHost={isHost} compacting={compacting} send={send} />
+        </div>
       ) : null}
       <Section title={t("Spent in this session")} aside={totals.anyPriced ? (plan ? t("about {cost} at API prices", { cost: dollars(totals.cost) }) : t("about {cost}, an estimate", { cost: dollars(totals.cost) })) : undefined}>
         {state.usage.length === 0 ? (
@@ -170,6 +160,7 @@ function Body({ plan, state, meter, isHost, room, budget, onBudget, send, totals
             <Row label={t("Tokens in")} value={shortTokens(totals.sum.input_tokens + totals.sum.cache_write_tokens)} />
             <Row label={t("Tokens out")} value={shortTokens(totals.sum.output_tokens)} />
             <Row label={t("Read from cache")} detail={hit === null ? undefined : t("{share}% of the prompt", { share: Math.round(hit * 100) })} value={shortTokens(totals.sum.cache_read_tokens)} />
+            <p className="pt-1 text-muted-foreground">{t("The agent reads its context again at every step, so a session adds up to far more than the context holds.")}</p>
             {plan ? <p className="pt-1 text-muted-foreground">{t("Your subscription covers this session, so the price is only a guide.")}</p> : null}
             {!totals.priced && totals.anyPriced ? <p className="pt-1 text-muted-foreground">{t("Some models have no known price, so the estimate leaves them out.")}</p> : null}
           </>

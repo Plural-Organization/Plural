@@ -9,7 +9,7 @@ from plural.agent.tools.base import (
     ToolSpec,
     TypedTool,
 )
-from plural.agent.tools.diffs import unified_diff
+from plural.agent.tools.diffs import as_windows_lines, unified_diff, windows_lines
 from plural.protocol.models import ToolRisk
 
 
@@ -27,15 +27,34 @@ class EditArgs(Replacement):
 
 
 def replace(text: str, edit: Replacement) -> str:
-    occurrences = text.count(edit.old)
+    old, new = edit.old, edit.new
+    # In a file with both kinds of ends, only what is not found as it was written.
+    if windows_lines(text) or ("\r\n" in text and old not in text):
+        old, new = as_windows_lines(old), as_windows_lines(new)
+    occurrences = text.count(old)
     if occurrences == 0:
-        raise ToolError("old text was not found")
+        raise ToolError(f"old text was not found{_near(text, edit.old)}")
     if occurrences > 1 and not edit.replace_all:
         raise ToolError(
             f"old text matches {occurrences} times; add context to make it unique "
             "or set replace_all"
         )
-    return text.replace(edit.old, edit.new, -1 if edit.replace_all else 1)
+    return text.replace(old, new, -1 if edit.replace_all else 1)
+
+
+def _near(text: str, old: str) -> str:
+    """Where the text is with other spaces: the usual miss, cheaper to say than to read again."""
+    wanted = [line.strip() for line in old.strip("\n").splitlines()]
+    lines = [line.strip() for line in text.splitlines()]
+    if not any(wanted):
+        return ""
+    for start in range(len(lines) - len(wanted) + 1):
+        if lines[start : start + len(wanted)] == wanted:
+            return (
+                f"; lines {start + 1}-{start + len(wanted)} differ from it only in indentation or "
+                "spaces at the ends: copy them as they are in the file"
+            )
+    return ""
 
 
 async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> ToolResult:
@@ -51,11 +70,10 @@ async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> 
             except ToolError as error:
                 prefix = f"edit {index}: " if len(edits) > 1 else ""
                 raise ToolError(f"{prefix}{error}; nothing was changed") from None
-        written = after.encode()
-        await ctx.backend.write_file(path, written)
-        ctx.stamps.record(path, written)
+        await ctx.write_file(path, data, after.encode())
     diff = unified_diff(ctx.workspace.relative(path), before, after)
-    return ToolResult(diff, diff=diff)
+    problems = await ctx.problems(path, before, after)
+    return ToolResult(diff + problems, diff=diff, aside=problems)
 
 
 class EditTool(TypedTool[EditArgs]):

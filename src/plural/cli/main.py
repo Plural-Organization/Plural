@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import getpass
 import json
 import os
 import sqlite3
@@ -28,7 +27,14 @@ from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.limits import RelayLimits
 from plural.security.processes import keep_children_windowless, leave_a_console_nobody_reads
 from plural.storage.session_lock import SessionBusy
-from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
+from plural.storage.sessions import (
+    check_free,
+    delete_session,
+    hub_channel,
+    list_sessions,
+    read_session,
+    session_path,
+)
 
 if TYPE_CHECKING:
     from plural.host.bootstrap import Host
@@ -62,6 +68,11 @@ class _Group(LazyGroup):
             "plural.cli.relay_report",
             "relay_report",
             "Who used a relay, who came back and who brought someone else.",
+        ),
+        "run": LazyCommand(
+            "plural.cli.run",
+            "run",
+            "Do one task without a window, print the answer and quit: for scripts and CI.",
         ),
         "agent": LazyCommand("plural.cli.agent", "agent_app"),
         "remote": LazyCommand("plural.cli.remote", "remote_app"),
@@ -111,10 +122,14 @@ class _LazyConsole:
 console: Any = _LazyConsole()
 
 
-def _error_console() -> Any:
+def _say_error(text: str) -> None:
+    """On stderr, where the daemon and the terminal client read why a host stopped at start."""
+    if not sys.stderr.isatty():
+        print(text, file=sys.stderr, flush=True)
+        return
     from rich.console import Console
 
-    return Console(stderr=True)
+    Console(stderr=True).print(f"[red]{escape(text)}[/red]", highlight=False)
 
 
 def escape(text: str) -> str:
@@ -131,6 +146,8 @@ def host(
     workspace: Annotated[
         Path | None, typer.Option(help="Project directory the agent works in.")
     ] = None,
+    # Internal: the daemon names the project a session in a worktree was cut from.
+    notes_in: Annotated[Path | None, typer.Option(hidden=True)] = None,
     bind: Annotated[
         str | None, typer.Option(help="Address a --local room listens on.", hidden=True)
     ] = None,
@@ -219,7 +236,8 @@ def host(
         "admission": admission,
     }
     options = {key: value for key, value in given.items() if value is not None}
-    # Always given, None too: sharing a room is never picked up from the environment.
+    # Always given, None too: neither is ever picked up from the environment.
+    options["notes_in"] = notes_in
     options["channel"] = channel
     options["audience"] = audience
     options["organization"] = organization
@@ -231,10 +249,18 @@ def host(
     if local and channel is not None:
         raise typer.BadParameter("a room that stays on this computer cannot be shared")
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:
-        options["workspace"] = _saved_workspace(room)
+        try:
+            options["workspace"] = saved_workspace(room)
+        except (ValueError, LookupError) as error:
+            _say_error(str(error))
+            raise typer.Exit(2 if isinstance(error, ValueError) else 1) from error
     if name is None and "PLURAL_HOST_NAME" not in os.environ:
-        options["host_name"] = getpass.getuser()
+        from plural.host.system import computer_user
+
+        options["host_name"] = computer_user()
     settings = HostSettings(**options)
+    # A person's own link, from the daemon: not for the commands this host's agent runs.
+    os.environ.pop("PLURAL_TAKEOVER", None)
     if local:
         settings = settings.model_copy(update={"relay_url": None, "mcp_url": None})
     else:
@@ -258,16 +284,17 @@ def host(
             print(json.dumps({"type": "handed_over"}), flush=True)
         else:
             console.print("This room has another host now. You are a participant in it.")
-    except TakeoverError as error:
-        # On stderr, where the daemon and the terminal client read why a host stopped at start.
-        _error_console().print(f"[red]{error}[/red]", highlight=False)
+    except (AccountRequired, ConfigError, TakeoverError) as error:
+        _say_error(str(error))
         raise typer.Exit(1) from error
-    except ConfigError as error:
-        console.print(f"[red]{error}[/red]")
-        raise typer.Exit(1) from error
-    except AccountRequired as error:
-        # On stderr, where the web client's daemon reads why a host stopped at start.
-        _error_console().print(f"[red]{error}[/red]", highlight=False)
+    except Exception as error:
+        if not machine:
+            raise
+        # One line for the person who sees it in the app; the whole of it is in the host's log.
+        import structlog
+
+        structlog.get_logger(__name__).exception("host.failed")
+        _say_error(f"{type(error).__name__}: {error}")
         raise typer.Exit(1) from error
 
 
@@ -329,26 +356,21 @@ async def _reached_by_others(settings: HostSettings) -> bool:
     return info is not None and (info.shared or info.open)
 
 
-def _saved_workspace(room: str) -> Path:
-    data_dir = HostSettings().state_dir
-    try:
-        path = session_path(data_dir, room)
-    except ValueError as error:
-        console.print(f"[red]{error}[/red]")
-        raise typer.Exit(2) from error
+def saved_workspace(room: str) -> Path:
+    """The folder a saved session works in. Raises `ValueError` for what is not a session id, and
+    `LookupError` when there is no such session or its folder is gone."""
+    path = session_path(HostSettings().state_dir, room)
     info = read_session(path) if path.exists() else None
     if info is None:
-        console.print(f"[red]There is no session {room}. List them with plural sessions.[/red]")
-        raise typer.Exit(1)
+        raise LookupError(f"There is no session {room}. List them with plural sessions.")
     if info.workspace is None:
         return Path.cwd()
     folder = Path(info.workspace)
     if not folder.is_dir():
-        console.print(
-            f"[red]The folder of this session is gone: {folder}. "
-            "Pass --workspace to continue it somewhere else.[/red]"
+        raise LookupError(
+            f"The folder of this session is gone: {folder}. "
+            "Pass --workspace to continue it somewhere else."
         )
-        raise typer.Exit(1)
     return folder
 
 
@@ -392,7 +414,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.bootstrap import build_host
     from plural.host.takeover import Takeover
 
-    _configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
+    configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
     taking = (
         Takeover(settings.takeover, settings, notice=_progress(machine))
         if settings.takeover
@@ -649,6 +671,8 @@ def relay(
         host=bind,
         port=port,
         log_level="info",
+        # A preview's address holds the secret of one person's link. The journal says who came.
+        access_log=False,
         ws_max_size=4 * 1024 * 1024,
         proxy_headers=False,
     )
@@ -783,10 +807,31 @@ def rm(
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
     try:
+        check_free(data_dir, room)
+    except SessionBusy as error:
+        console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
+        raise typer.Exit(1) from error
+    from plural.daemon import worktrees
+
+    worktree = worktrees.of(data_dir, info.workspace)
+    channel = hub_channel(data_dir, room)
+    if channel is not None:
+        from plural.host.account import AccountStore
+        from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
+
+        # Deleted for everyone: the channel stops showing it first, or it is kept to try again.
+        try:
+            asyncio.run(unlist_room(HubClient(AccountStore(data_dir)), channel, room))
+        except (HubRefused, HubUnreachable) as error:
+            console.print(f"[red]Your team still sees {room}, so it was kept: {error}[/red]")
+            raise typer.Exit(1) from error
+    try:
         delete_session(data_dir, room)
     except SessionBusy as error:
         console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
         raise typer.Exit(1) from error
+    if worktree is not None:
+        asyncio.run(worktrees.retire(data_dir, worktree))
     console.print(f"Deleted {room}.")
 
 
@@ -921,7 +966,7 @@ def _writable(path: Path) -> bool:
     return True
 
 
-def _configure_logging(path: Path | None) -> None:
+def configure_logging(path: Path | None) -> None:
     import structlog
 
     processors: list[Any] = [

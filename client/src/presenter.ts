@@ -1,12 +1,18 @@
 import type { Projection } from "./projection";
-import type { Participant, PermissionMode, PolicyRuleView, SessionState } from "./protocol";
+import type { ContextView, Participant, PermissionMode, PolicyRuleView, SessionState } from "./protocol";
 
 // The modes a key press cycles through. "danger" is left out on purpose: it is turned on by name, with a warning, never by one key.
 export const PERMISSION_MODES: readonly PermissionMode[] = ["default", "accept_edits", "plan", "auto"];
 
+/** The modes a host is offered: the sandbox only where its computer has one. */
+export function permissionModes(sandbox: boolean): readonly PermissionMode[] {
+  return sandbox ? ["default", "accept_edits", "sandbox", "plan", "auto"] : PERMISSION_MODES;
+}
+
 export const PERMISSION_LABELS: Record<PermissionMode, string> = {
   default: "ask before changes",
   accept_edits: "accept edits",
+  sandbox: "sandboxed commands",
   plan: "plan mode",
   auto: "auto mode",
   danger: "danger mode",
@@ -55,18 +61,27 @@ export interface ContextMeter {
 
 export function contextMeter(state: SessionState): ContextMeter | null {
   const context = state.context;
-  // These are the host's canonical labels for the OAuth connection presets.
-  const oauth = /^(Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
-  if (oauth || context === null || context.window <= 0) {
+  if (context === null || context.window <= 0) {
     return null;
   }
-  const share = context.tokens / context.window;
+  const share = contextShare(context);
   return {
     percent: Math.min(100, Math.round(share * 100)),
     tokens: shortTokens(context.tokens),
-    window: shortTokens(context.window),
-    level: share >= context.compact_at ? "danger" : share >= context.compact_at * 0.75 ? "warn" : "ok",
+    window: shortTokens(compactionPoint(context)),
+    level: share >= 1 ? "danger" : share >= 0.75 ? "warn" : "ok",
   };
+}
+
+/** Where the agent summarizes the conversation on its own: the room it really has, often far below the model's window. */
+export function compactionPoint(context: ContextView): number {
+  return Math.round(context.window * context.compact_at);
+}
+
+/** How full the context is, as a share of the compaction point: 1 is when the agent summarizes. */
+export function contextShare(context: ContextView): number {
+  const point = compactionPoint(context);
+  return point > 0 ? context.tokens / point : 0;
 }
 
 export function shortTokens(count: number): string {

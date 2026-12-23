@@ -7,7 +7,10 @@ import { CodeBlock } from "./CodeBlock";
 import { DocCard, OpenDoc } from "./DocCard";
 import { FileLink, OpenFile, fileRef } from "./FileLink";
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
+// An item of a list of tasks: `[x] done`, `[ ] open`.
+const TASK = /^\[([ xX])\]\s+(.*)$/s;
+
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^[\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
 
 function decoded(text: string): string {
   try {
@@ -84,7 +87,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   let code = -1;
   const parsed = blocks(text);
   return (
-    <div className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
+    <div data-streaming={streaming ? "" : undefined} className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
       {parsed.map((block, index) => {
         switch (block.kind) {
           case "code": {
@@ -109,9 +112,16 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             const Tag = block.ordered ? "ol" : "ul";
             return (
               <Tag key={index} start={block.start} className={cn("space-y-2 ps-5 marker:text-muted-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc")}>
-                {block.items.map((item, position) => (
-                  <li key={position}>{inline(item)}</li>
-                ))}
+                {block.items.map((item, position) => {
+                  const task = TASK.exec(item);
+                  if (task === null) return <li key={position}>{inline(item)}</li>;
+                  return (
+                    <li key={position} className="-ms-5 flex list-none items-baseline gap-2">
+                      <input type="checkbox" checked={task[1] !== " "} disabled readOnly className="size-3.5 shrink-0 translate-y-0.5 accent-primary" />
+                      <span className="min-w-0">{inline(task[2]!)}</span>
+                    </li>
+                  );
+                })}
               </Tag>
             );
           }
@@ -156,7 +166,6 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             );
         }
       })}
-      {streaming ? <span aria-hidden className="inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-foreground/60" /> : null}
     </div>
   );
 });

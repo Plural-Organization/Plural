@@ -55,6 +55,9 @@ class ChatMode(StrEnum):
 class PermissionMode(StrEnum):
     DEFAULT = "default"
     ACCEPT_EDITS = "accept_edits"
+    # Edits go unasked, and so do commands, each in a box: no network, no change outside the
+    # project. A command that has to leave the box asks.
+    SANDBOX = "sandbox"
     PLAN = "plan"
     AUTO = "auto"
     # Like auto, and also for turns a guest started: the host is not asked for each edit or command.
@@ -297,8 +300,44 @@ class McpServerView(Model):
     status: McpStatus
     tools: int = 0
     error: str | None = None
-    # What it runs or reaches: the command and its arguments, or the url. Never env or headers.
+    # What a server of the workspace runs or reaches: the command and its arguments, or the url,
+    # with the secrets in it masked. Never env or headers, and empty for the host's own servers.
     launch: str = ""
+    # Names the exact configuration behind `launch`, which is masked and may be cut. `mcp.toggle`
+    # sends it back, so the host enables what was shown. It holds until the host's next start.
+    digest: str | None = None
+
+
+class BackgroundView(Model):
+    """A command, or a sub-agent, that the agent left running."""
+
+    id: str
+    command: str
+    about: str = ""
+    started_at: datetime
+    # A sub-agent, whose task is `command`.
+    agent: bool = False
+
+
+MAX_STEPS: Final = 30
+STEP_CHARS: Final = 200
+
+
+class StepState(StrEnum):
+    TODO = "todo"
+    DOING = "doing"
+    DONE = "done"
+
+
+class StepView(Model):
+    """One step of what the agent is going to do (ADR 0049)."""
+
+    text: str = Field(
+        min_length=1,
+        max_length=STEP_CHARS,
+        description="A few words on what is done, in the language of the conversation.",
+    )
+    state: StepState = StepState.TODO
 
 
 class AgentView(Model):
@@ -439,6 +478,8 @@ class ContextView(Model):
     parts: tuple[ContextPart, ...] = ()
     # The share of the latest request the provider read from its cache.
     hit: float | None = None
+    # False while nobody has said how much the model takes, and `window` is assumed.
+    window_known: bool = True
 
 
 class RunView(Model):
@@ -752,6 +793,8 @@ class SessionState(Model):
     mcp: tuple[McpServerView, ...] = ()
     usage: tuple[UsageLine, ...] = ()
     agents: tuple[AgentView, ...] = ()
+    steps: tuple[StepView, ...] = ()
+    background: tuple[BackgroundView, ...] = ()
     loaded_tools: tuple[str, ...] = ()
     plugins: tuple[PluginView, ...] = ()
     commands: tuple[PluginCommandView, ...] = ()

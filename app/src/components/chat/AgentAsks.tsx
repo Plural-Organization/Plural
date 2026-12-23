@@ -1,6 +1,6 @@
 // The agent and the people in the room, above the composer: a question the agent stopped to ask,
 // and a task the room's agent handed to the agent this person lends.
-import { t } from "~/i18n";
+import { t, tx } from "~/i18n";
 import { answerQuestion, participantName, questionAnswer, type Command, type DelegationView, type QuestionView, type SessionState } from "@plural/client";
 import { CheckIcon, CircleHelpIcon, FolderIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -131,7 +131,7 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
               value={typed[step] ?? ""}
               onChange={(event) => setTyped((current) => current.map((text, at) => (at === step ? event.target.value : text)))}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (last) submit();
                   else setStep(step + 1);
@@ -192,7 +192,7 @@ export function TaskBanner({
   onStop: () => void;
 }) {
   const [more, setMore] = useState(false);
-  const host = Object.values(state.participants).find((person) => person.role === "host")?.name ?? "The host";
+  const host = Object.values(state.participants).find((person) => person.role === "host")?.name ?? t("The host");
   const working = task.status === "working" && run !== null;
   const question = task.kind === "question";
   const place = folder ? folder.split("/").pop() : null;
@@ -203,16 +203,11 @@ export function TaskBanner({
           <div className="flex items-center gap-2.5">
             {working ? <Critter name={agent} mood="working" size={26} /> : <Avatar name={host} className="size-6" />}
             <p className="min-w-0 flex-1 truncate text-sm">
-              {working ? (
-                <>
-                  Your <b className="font-medium">{agent}</b> is on it
-                </>
-              ) : (
-                <>
-                  <b className="font-medium">{host}</b>
-                  {question ? <>'s agent asks your {agent} a question</> : <>'s agent asks your {agent} for a hand</>}
-                </>
-              )}
+              {working
+                ? tx("Your {agent} is on it", { agent: <b className="font-medium">{agent}</b> })
+                : question
+                  ? tx("{host}'s agent asks your {agent} a question", { host: <b className="font-medium">{host}</b>, agent })
+                  : tx("{host}'s agent asks your {agent} for a hand", { host: <b className="font-medium">{host}</b>, agent })}
             </p>
             {place ? (
               <span className="inline-flex max-w-40 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-2xs text-muted-foreground" title={folder ?? ""}>
@@ -221,13 +216,13 @@ export function TaskBanner({
               </span>
             ) : null}
           </div>
-          <button type="button" onClick={() => setMore((value) => !value)} className={cn("text-left text-[13px] leading-relaxed text-foreground/85", !more && "line-clamp-2")} title={more ? "Show less" : "Show all"}>
+          <button type="button" onClick={() => setMore((value) => !value)} className={cn("text-left text-[13px] leading-relaxed text-foreground/85", !more && "line-clamp-2")} title={more ? t("Show less") : t("Show all")}>
             {task.task}
           </button>
           {working ? (
             <div className="flex items-end gap-3">
               <ol className="flex min-w-0 flex-1 flex-col gap-0.5 font-mono text-2xs">
-                {(run.lines.length > 0 ? run.lines.slice(-3) : ["starting its session"]).map((line, index, list) => (
+                {(run.lines.length > 0 ? run.lines.slice(-3) : [t("starting its session")]).map((line, index, list) => (
                   <li key={`${run.lines.length}-${index}`} className={cn("truncate", index === list.length - 1 ? "activity-dots text-foreground/80" : "text-muted-foreground")}>
                     {line}
                   </li>
@@ -239,7 +234,7 @@ export function TaskBanner({
             </div>
           ) : (
             <div className="flex items-center gap-1.5">
-              <span className="text-2xs text-muted-foreground">{!folder ? "Lend a folder to take it" : question ? "Your agent only reads here, and changes nothing" : "Runs here, on your computer"}</span>
+              <span className="text-2xs text-muted-foreground">{!folder ? t("Lend a folder to take it") : question ? t("Your agent only reads here, and changes nothing") : t("Runs here, on your computer")}</span>
               <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={onDecline}>
                 {t("Turn down")}
               </Button>

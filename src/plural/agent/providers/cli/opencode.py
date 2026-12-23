@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from plural.agent.providers.cli.prompt_cli import (
+    ARGUMENT_WINDOW,
     Call,
     Event,
     PromptCliProvider,
@@ -11,6 +12,8 @@ from plural.protocol.models import Usage
 
 
 class OpencodeCliProvider(PromptCliProvider):
+    prompt_in_argument = True
+    least_window = min(ARGUMENT_WINDOW, 128_000)
     adapter = "opencode_cli"
     label = "opencode"
     binary = "opencode"
@@ -31,6 +34,10 @@ class OpencodeCliProvider(PromptCliProvider):
                 prompt,
             ]
         )
+
+    def environment(self) -> dict[str, str]:
+        # It allows its own shell and file tools by default, and those pass no approval of Plural's.
+        return {"OPENCODE_PERMISSION": '{"*":"deny"}'}
 
     def parse(self, event: dict[str, object]) -> Event | None:
         kind = event.get("type")

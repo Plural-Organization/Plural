@@ -32,6 +32,8 @@ export function emptyState(): SessionState {
     skills: [],
     context: null,
     mcp: [],
+    steps: [],
+    background: [],
     usage: [],
     agents: [],
     loaded_tools: [],
@@ -188,6 +190,10 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, agents: event.agents };
     case "usage.recorded":
       return { ...state, usage: addUsage(state.usage, event.lines) };
+    case "background.changed":
+      return { ...state, background: event.commands };
+    case "steps.changed":
+      return { ...state, steps: event.steps };
     case "mcp.changed":
       return { ...state, mcp: event.servers };
     case "context.usage":
@@ -363,6 +369,7 @@ function handedOver(state: SessionState, event: Extract<EventRecord["event"], { 
     approvers: [],
     trusted: [],
     admission: "approve",
+    briefing_sharing: "ask",
     access_requests: without(state.access_requests, took),
     briefing_requests: Object.fromEntries(
       Object.entries(state.briefing_requests).filter(([, ask]) => ask.participant_id !== HOST_SEAT && ask.participant_id !== took),

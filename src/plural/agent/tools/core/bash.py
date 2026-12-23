@@ -2,7 +2,9 @@ import asyncio
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Final
 
 from pydantic import Field
@@ -11,7 +13,7 @@ from plural.agent.sandbox.base import Backgrounds, Job, NoBash
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.streaming import LineStream
 from plural.agent.tools.truncation import truncate_tail
-from plural.protocol.models import ToolRisk
+from plural.protocol.models import BackgroundView, Provenance, ToolRisk
 
 SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL", "TMPDIR")
 # What a program on Windows needs to start at all and to find the person's folders: where the
@@ -23,6 +25,15 @@ WINDOWS_ENV_KEYS: Final = (
 )  # fmt: skip
 # How many commands may run on in the background at once; past that a slow command is stopped.
 MAX_BACKGROUND: Final = 8
+BOXED: Final = (
+    "[it ran in the sandbox: no network, not even to this computer, no change outside the project "
+    "or to files that run programs, and no reading of secrets or personal folders. If that is why "
+    "it failed, run it again with outside_sandbox: true]"
+)
+# How much of an ended command's output the agent is told; the rest it can run again for.
+TAIL: Final = 4000
+# How much of a background command the room is shown.
+COMMAND_SHOWN: Final = 500
 
 
 LOGIN_PATH_TIMEOUT_S: Final = 5.0
@@ -102,6 +113,13 @@ class BashArgs(ToolArgs):
             "bash_output, stop it with bash_kill."
         ),
     )
+    outside_sandbox: bool = Field(
+        default=False,
+        description=(
+            "Only when a result says it ran in the sandbox and that is why it failed: run it "
+            "outside, which the host is asked about."
+        ),
+    )
     # Shown in the room in place of the command; approvals and policies still match the command.
     description: str = Field(
         default="",
@@ -117,6 +135,24 @@ class BashArgs(ToolArgs):
 class _Shell:
     command: str
     job: Job
+    # A few words on what it does, and whose run left it running.
+    about: str = ""
+    provenance: Provenance | None = None
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    agent: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """A background command or sub-agent that ended with nobody reading it."""
+
+    key: str
+    command: str
+    about: str
+    exit_code: int
+    output: str
+    provenance: Provenance | None
+    agent: bool = False
 
 
 class Shells:
@@ -125,17 +161,86 @@ class Shells:
     def __init__(self) -> None:
         self._shells: dict[str, _Shell] = {}
         self._made = 0
+        # Told when one is added, ends or is let go, for a session that shows them and goes on
+        # with one that ended.
+        self.on_change: Callable[[], None] | None = None
+        self._watching: set[asyncio.Task[None]] = set()
 
     def running(self) -> int:
         return sum(1 for shell in self._shells.values() if not shell.job.done)
 
-    def add(self, command: str, job: Job) -> str | None:
+    def add(
+        self,
+        command: str,
+        job: Job,
+        *,
+        about: str = "",
+        provenance: Provenance | None = None,
+        agent: bool = False,
+    ) -> str | None:
         if self.running() >= MAX_BACKGROUND:
             return None
         self._made += 1
         key = f"bg_{self._made}"
-        self._shells[key] = _Shell(command, job)
+        self._shells[key] = _Shell(command, job, about, provenance, agent=agent)
+        watch = asyncio.create_task(self._watch(key, job), name=f"shell:{key}")
+        self._watching.add(watch)
+        watch.add_done_callback(self._watching.discard)
+        self._changed()
         return key
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
+    def views(self) -> tuple[BackgroundView, ...]:
+        """Those still running."""
+        return tuple(
+            BackgroundView(
+                id=key,
+                command=shell.command[:COMMAND_SHOWN],
+                about=shell.about,
+                started_at=shell.started_at,
+                agent=shell.agent,
+            )
+            for key, shell in self._shells.items()
+            if not shell.job.done
+        )
+
+    def stop(self, key: str) -> Coroutine[None, None, None] | None:
+        """What stops one for the person, or None when it has ended: the agent is not woken with
+        it. It leaves the list at once and may take seconds to go."""
+        shell = self._shells.pop(key, None)
+        if shell is None:
+            return None
+        self._changed()
+        return shell.job.stop()
+
+    async def _watch(self, key: str, job: Job) -> None:
+        while not await job.wait(3600):
+            pass
+        if key in self._shells:
+            self._changed()
+
+    def any_ended(self) -> bool:
+        return any(shell.job.done for shell in self._shells.values())
+
+    def take_ended(self) -> list[Ended]:
+        """Those that ended since, each told once; the agent may still have read none of it."""
+        ended: list[Ended] = []
+        for key, shell in list(self._shells.items()):
+            if shell.job.done:
+                self.forget(key)
+                text, _ = shell.job.take_unread()
+                code = shell.job.exit_code or 0
+                # A command's end is what counts; a sub-agent's report is read whole.
+                said = text if shell.agent else text[-TAIL:]
+                ended.append(
+                    Ended(
+                        key, shell.command, shell.about, code, said, shell.provenance, shell.agent
+                    )
+                )
+        return ended
 
     def get(self, key: str) -> _Shell:
         found = self._shells.get(key)
@@ -145,13 +250,15 @@ class Shells:
         return found
 
     def forget(self, key: str) -> None:
-        self._shells.pop(key, None)
+        if self._shells.pop(key, None) is not None:
+            self._changed()
 
     async def close(self) -> None:
         """Stop every one, when the session ends."""
         shells, self._shells = list(self._shells.values()), {}
-        for shell in shells:
-            await shell.job.stop()
+        for watch in list(self._watching):
+            watch.cancel()
+        await asyncio.gather(*(shell.job.stop() for shell in shells))
 
 
 def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
@@ -160,6 +267,11 @@ def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
         notice = f"[output truncated: {omitted} bytes omitted]"
         body = f"{notice}\n{body}" if body else notice
     return body
+
+
+def _ended(body: str, code: int, ctx: ToolCtx) -> ToolResult:
+    note = f"\n{BOXED}" if ctx.boxed and code != 0 else ""
+    return ToolResult(f"{body}\n[exit {code}]{note}", is_error=code != 0)
 
 
 def _timed_out(body: str, timeout_s: float) -> ToolResult:
@@ -220,8 +332,10 @@ class BashTool(TypedTool[BashArgs]):
         text, omitted = job.output()
         if ended:
             code = job.exit_code or 0
-            return ToolResult(f"{_body(text, omitted, ctx)}\n[exit {code}]", is_error=code != 0)
-        key = self._shells.add(args.command, job)
+            return _ended(_body(text, omitted, ctx), code, ctx)
+        key = self._shells.add(
+            args.command, job, about=args.description or "", provenance=ctx.provenance
+        )
         if key is None:
             await job.stop()
             return _timed_out(_body(*job.output(), ctx), args.timeout_s)
@@ -229,7 +343,7 @@ class BashTool(TypedTool[BashArgs]):
         when = "started" if args.run_in_background else f"still running after {args.timeout_s:g}s"
         notice = (
             f"[{when}; it goes on in the background as {key}. Read what it prints next with "
-            "bash_output, stop it with bash_kill]"
+            "bash_output, stop it with bash_kill; you are told when it ends, so do not wait for it]"
         )
         body = _body(text, omitted, ctx) if text else ""
         return ToolResult(f"{body}\n{notice}" if body else notice)
@@ -251,7 +365,7 @@ class BashTool(TypedTool[BashArgs]):
         body = _body(result.output, result.omitted_bytes, ctx)
         if result.timed_out:
             return _timed_out(body, args.timeout_s)
-        return ToolResult(f"{body}\n[exit {result.exit_code}]", is_error=result.exit_code != 0)
+        return _ended(body, result.exit_code, ctx)
 
 
 class BashOutputArgs(ToolArgs):

@@ -1,5 +1,6 @@
+import asyncio
 from fnmatch import fnmatchcase
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Final
 
 from pydantic import Field
@@ -20,6 +21,19 @@ def matches_pattern(relative: str, pattern: str) -> bool:
     if pattern.startswith("**/") and matches_pattern(relative, pattern[3:]):
         return True
     return "/" not in pattern and fnmatchcase(PurePosixPath(relative).name, pattern)
+
+
+def open_to(ctx: ToolCtx, files: list[Path]) -> list[Path]:
+    """Those of a walk that the agent may read. Follows every link, so not for the event loop."""
+    found: list[Path] = []
+    for file in files:
+        try:
+            denied = ctx.workspace.is_denied(file)
+        except (OSError, RuntimeError):
+            continue  # Links that lead round in a circle.
+        if not denied:
+            found.append(file)
+    return found
 
 
 class GlobArgs(ToolArgs):
@@ -44,13 +58,16 @@ class GlobTool(TypedTool[GlobArgs]):
     async def run(self, args: GlobArgs, ctx: ToolCtx) -> ToolResult:
         base = ctx.workspace.resolve(args.path)
         files = await ctx.backend.walk(base, limit=WALK_LIMIT)
-        matches = [
-            relative
-            for file in files
-            if not ctx.workspace.is_denied(file)
-            and (relative := ctx.workspace.relative(file))
-            and matches_pattern(relative, args.pattern)
-        ]
+
+        def matching() -> list[str]:
+            fit = [
+                file
+                for file in files
+                if matches_pattern(ctx.workspace.relative(file), args.pattern)
+            ]
+            return [ctx.workspace.relative(file) for file in open_to(ctx, fit)]
+
+        matches = await asyncio.to_thread(matching)
         shown = truncate_head("\n".join(matches))
         if len(files) >= WALK_LIMIT:
             shown += f"\n[only the first {WALK_LIMIT} files were looked at; give a narrower path]"

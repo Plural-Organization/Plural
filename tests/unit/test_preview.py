@@ -82,8 +82,10 @@ async def _serve_once(
     return await asyncio.start_server(serve, "127.0.0.1", 0)
 
 
-def _proxy(port: int, online: bool = True) -> tuple[PreviewProxy, str]:
-    proxy = PreviewProxy("r_1", online=lambda _participant: online)
+def _proxy(port: int, online: bool = True, viewer: bool = False) -> tuple[PreviewProxy, str]:
+    proxy = PreviewProxy(
+        "r_1", online=lambda _participant: online, only_watches=lambda _participant: viewer
+    )
     proxy.share(port)
     return proxy, "/" + proxy.grant("p_1")
 
@@ -117,6 +119,16 @@ async def test_preview_passes_requests_as_from_the_app_and_keeps_answers_under_t
     assert "relay.example" not in sent
     assert "x-forwarded-for" not in sent
     assert "cookie: sid=1" in sent
+
+
+async def test_a_viewer_only_looks_at_the_preview() -> None:
+    requests: list[bytes] = []
+    async with await _serve_once(200, b"", b"hi", requests) as server:
+        proxy, link = _proxy(server.sockets[0].getsockname()[1], viewer=True)
+        for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+            assert (await proxy.handle(method, link + "users/1", [], b"")).status == 403
+        assert (await proxy.handle("GET", link, [], b"")).body == b"hi"
+    assert [request.split()[0] for request in requests] == [b"GET"]
 
 
 async def test_preview_scopes_cookies_and_drops_framing_headers() -> None:

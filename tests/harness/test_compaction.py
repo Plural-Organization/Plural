@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
 from tests.doubles import STALL, FakeProvider, ScriptedProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, make_loop, turn
 
@@ -11,7 +12,8 @@ from plural.agent.context.compaction import (
     SUMMARY_SYSTEM,
     extract_summary,
 )
-from plural.agent.loop.events import AgentEvent, Compacted, MessageEnd, RunEnd
+from plural.agent.context.meter import estimate_tokens
+from plural.agent.loop.events import AgentEvent, Compacted, Compacting, MessageEnd, RunEnd
 from plural.agent.loop.hooks import NoHooks
 from plural.agent.loop.loop import FALLBACK_WINDOW, AgentLoop, LoopLimits
 from plural.agent.loop.messages import (
@@ -57,7 +59,8 @@ def last(events: list[AgentEvent]) -> RunEnd:
 
 def test_summary_is_extracted_from_its_tags() -> None:
     assert extract_summary("noise <summary>\n goals \n</summary> tail") == "goals"
-    assert extract_summary("  plain text ") == "plain text"
+    # A reply without the tag is the model answering the room, never a summary.
+    assert extract_summary("  plain text ") == ""
 
 
 async def test_small_prompts_are_never_compacted(tmp_path: Path) -> None:
@@ -172,6 +175,23 @@ async def test_requested_compaction_applies_to_the_next_run(tmp_path: Path) -> N
     assert "two" in provider.requests[2].messages[1].content
 
 
+async def test_a_second_request_while_it_summarizes_is_the_same_one(tmp_path: Path) -> None:
+    provider = FakeProvider([reply("a"), reply("<summary>S</summary>"), reply("b")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(context_window=100_000))
+    await collect(loop, turn("one"))
+
+    class Pressed(NoHooks):
+        async def summary(self, history: Sequence[Message], previous: str | None) -> str | None:
+            loop.request_compaction()
+            return None
+
+    loop._hooks = Pressed()  # pyright: ignore[reportPrivateUsage]
+    loop.request_compaction()
+    assert len(compacted(await collect(loop, turn("two")))) == 1
+    provider.enqueue(reply("<summary>T</summary>"), reply("c"))
+    assert compacted(await collect(loop, turn("three"))) == []
+
+
 async def test_nothing_to_summarize_on_a_fresh_conversation(tmp_path: Path) -> None:
     provider = FakeProvider([reply("a")])
     loop = build(tmp_path, provider)
@@ -205,6 +225,24 @@ async def test_abort_while_summarizing_ends_the_run(tmp_path: Path) -> None:
     events = await asyncio.wait_for(task, 2)
     assert last(events).reason is RunEndReason.ABORTED
     assert compacted(events) == []
+
+
+@pytest.mark.parametrize("asked", ["by hand", "by an overflow"])
+async def test_stop_during_a_summary_is_a_stop_and_not_a_failure(
+    tmp_path: Path, asked: str
+) -> None:
+    overflow = ContextOverflow("prompt is too long")
+    provider = ScriptedProvider([STALL] if asked == "by hand" else [overflow, STALL])
+    loop = make_loop(tmp_path, provider, StubGate())
+    loop.restore([turn("before"), AssistantTurn(text="ok")])
+    cancel = asyncio.Event()
+    events: list[AgentEvent] = []
+    run = loop.compact(cancel=cancel) if asked == "by hand" else loop.run(turn("go"), cancel=cancel)
+    async for event in run:
+        if isinstance(event, Compacting):
+            asyncio.get_running_loop().call_later(0.05, cancel.set)
+        events.append(event)
+    assert (last(events).reason, last(events).error) == (RunEndReason.ABORTED, None)
 
 
 async def test_compaction_that_cannot_shrink_the_prompt_is_not_repeated(tmp_path: Path) -> None:
@@ -269,12 +307,35 @@ async def test_the_window_comes_from_the_provider(tmp_path: Path) -> None:
     assert (fill.window, fill.compact_at) == (1000, 0.8)
 
 
+async def test_a_run_does_not_wait_for_the_window(tmp_path: Path) -> None:
+    class Slow(WindowedProvider):
+        asked = 0
+        answer = asyncio.Event()
+
+        async def context_window(self) -> int | None:
+            self.asked += 1
+            await self.answer.wait()
+            return self.window
+
+    provider = Slow(1000, [use_tool("ls", "c1", path="."), reply("done"), reply("again")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(compact_reserve=200))
+    await asyncio.wait_for(collect(loop, turn("go")), timeout=2)
+    assert (provider.asked, loop.fill().window_known) == (1, False)
+    # The answer to that one question is taken when it is there.
+    provider.answer.set()
+    await asyncio.sleep(0)
+    await collect(loop, turn("go on"))
+    assert (loop.fill().window, loop.fill().window_known) == (1000, True)
+    await loop.close()
+
+
 async def test_a_provider_without_a_window_gets_the_fallback(tmp_path: Path) -> None:
     provider = FakeProvider([used(use_tool("ls", "c1", path="."), 900), reply("done")])
     loop = make_loop(tmp_path, provider, StubGate(), LoopLimits())
     events = await collect(loop, turn("go"))
     assert compacted(events) == []
-    assert loop.fill().window == FALLBACK_WINDOW
+    fill = loop.fill()
+    assert (fill.window, fill.window_known) == (FALLBACK_WINDOW, False)
 
 
 async def test_nothing_is_summarized_before_the_window_is_known(tmp_path: Path) -> None:
@@ -286,6 +347,32 @@ async def test_nothing_is_summarized_before_the_window_is_known(tmp_path: Path) 
     events = await collect(loop, turn("go"))
     assert compacted(events) == []
     assert loop.fill().window == 1_000_000
+
+
+async def test_a_conversation_the_model_cannot_hold_is_summarized_before_it_is_sent(
+    tmp_path: Path,
+) -> None:
+    # As after a switch to a model with a smaller window: it says so before the first call.
+    provider = WindowedProvider(200_000, [reply("<summary>long</summary>"), reply("here")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits())
+    loop.restore([turn("x" * 1_000_000), AssistantTurn(text="ok")])
+    events = await collect(loop, turn("go"))
+    assert [event.summary for event in compacted(events)] == ["long"]
+    assert last(events).reason is RunEndReason.STOP
+
+
+async def test_before_the_first_answer_the_whole_prompt_is_estimated(tmp_path: Path) -> None:
+    loop = make_loop(tmp_path, FakeProvider([]), StubGate(), LoopLimits())
+    empty = loop.fill()
+    assert empty.tokens == pytest.approx(sum(part.tokens for part in empty.parts), abs=5)
+    assert empty.tokens > 100  # the system prompt and the tools
+    loop.restore([turn("y" * 4000)])
+    assert loop.fill().tokens >= empty.tokens + 1000
+
+
+def test_russian_is_estimated_at_twice_the_tokens_of_as_much_english() -> None:
+    assert estimate_tokens(AssistantTurn(text="a" * 400)) == 100
+    assert estimate_tokens(AssistantTurn(text="я" * 400)) == 200
 
 
 async def test_the_newest_turns_are_kept_and_their_thinking_is_dropped(tmp_path: Path) -> None:
@@ -360,6 +447,22 @@ async def test_a_second_compaction_updates_the_first_summary(tmp_path: Path) -> 
     assert asked[0].content == summary_message(earlier)
     assert asked[-1].content == IN_PLACE_PROMPT
     assert event.summary == "newer\n\n<modified-files>\nold.py\n</modified-files>"
+
+
+async def test_a_reply_to_the_room_is_never_taken_for_the_summary(tmp_path: Path) -> None:
+    # Seen in a host's log: asked for a checkpoint, the model answered the room instead, and that
+    # answer replaced every earlier summary.
+    chat = "You opened the old copy. The new speech is in Downloads/speech.pdf."
+    provider = FakeProvider([reply(chat), reply("<summary>newer</summary>"), reply("done")])
+    loop = build(tmp_path, provider)
+    earlier = "older work"
+    loop.restore([SummaryTurn(text=earlier), turn("x" * 2400), AssistantTurn(text="ok")])
+    events = await collect(loop, turn("go on"))
+
+    [event] = compacted(events)
+    [asked] = provider.requests[1].messages
+    assert "<previous_summary>\nolder work\n</previous_summary>" in asked.content
+    assert event.summary == "newer"
 
 
 async def test_a_second_compaction_written_apart_updates_the_first_summary(

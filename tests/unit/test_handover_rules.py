@@ -16,6 +16,7 @@ from plural.protocol.models import (
     HOST_PARTICIPANT_ID,
     BoardStroke,
     BoardView,
+    BriefingSharing,
     ChatEntry,
     EntryKind,
     HandoverEnd,
@@ -154,6 +155,16 @@ def test_the_seat_moves_and_what_each_wrote_stays_theirs() -> None:
     assert state.approvers == ()
 
 
+def test_a_new_host_is_asked_about_each_briefing_whatever_the_old_one_set() -> None:
+    state = apply(
+        history().model_copy(update={"briefing_sharing": BriefingSharing.ORGANIZATION}),
+        HostHandedOver(
+            former_host_id="p_bob_now", former_host_name="Bob", participant_id=ALIA.id, name="Alia"
+        ),
+    )
+    assert state.briefing_sharing is BriefingSharing.ASK
+
+
 def test_the_new_host_is_not_shown_as_connected_before_it_is() -> None:
     state = apply(
         history(),
@@ -179,3 +190,18 @@ def test_a_second_handover_passes_the_seat_on_again() -> None:
     assert owners["t1"] == "p_bob_now"
     assert owners["t2"] == "p_alia_now"
     assert owners["t3"] == HOST_PARTICIPANT_ID
+
+
+@pytest.mark.parametrize(
+    ("version", "than", "older"),
+    [
+        ("0.4.14", "0.4.15", True),
+        ("0.4.9", "0.4.15", True),
+        ("0.4.15", "0.4.15", False),
+        ("0.5.0", "0.4.15", False),
+        ("0.4.15.dev1", "0.4.15", False),
+        ("a build of one's own", "0.4.15", False),
+    ],
+)
+def test_which_release_is_older(version: str, than: str, older: bool) -> None:
+    assert handover.is_older(version, than=than) is older

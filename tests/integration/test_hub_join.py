@@ -5,8 +5,8 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import AsyncIterator
-from contextlib import suppress
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,6 +25,7 @@ from plural.protocol.commands import (
     BriefingRequest,
     BriefingSharingSet,
     ChatSend,
+    HostHandoverOffer,
     HubProof,
     ParticipantRevoke,
     ParticipantSetRole,
@@ -35,7 +36,6 @@ from plural.protocol.commands import (
 )
 from plural.protocol.envelope import ErrorCode, ErrorInfo
 from plural.protocol.events import (
-    BriefingRequested,
     BriefingResolved,
     PreviewChanged,
     PreviewOpened,
@@ -172,9 +172,9 @@ class Shared:
         return set(self.host.actor.state.participants)
 
 
-@pytest.fixture
-async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
-    with serving(relays=(RELAY,)) as hub:
+@asynccontextmanager
+async def sharing(tmp_path: Path, ahead: timedelta = timedelta(0)) -> AsyncGenerator[Shared]:
+    with serving(relays=(RELAY,), ahead=ahead) as hub:
         sign_in(tmp_path / "data", hub.url)
         invite = hub.direct.post(
             f"/v1/orgs/{hub.org}/invites", headers=OWNER, json={"max_uses": 10}
@@ -192,6 +192,12 @@ async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
             yield room
         finally:
             await room.stop()
+
+
+@pytest.fixture
+async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
+    async with sharing(tmp_path) as room:
+        yield room
 
 
 async def test_a_member_comes_in_as_a_viewer_without_waiting(shared: Shared) -> None:
@@ -279,6 +285,21 @@ async def test_a_removed_member_does_not_come_back_with_their_token(shared: Shar
     assert again.first(SessionWelcome) is None, "nothing of the room reaches them"
 
 
+async def test_a_room_in_a_channel_is_not_handed_over(shared: Shared) -> None:
+    """The hub knows it by its owner's account: under a new host it would take in nobody."""
+    owner = await shared.owner()
+    alia = await shared.guest()
+    welcome = alia.first(SessionWelcome)
+    assert welcome is not None
+    offer = HostHandoverOffer(participant_id=welcome.participant.id)
+    refused = await shared.do(owner, offer)
+    assert refused is not None
+    assert (refused.code, "stop sharing it there first" in refused.message) == (
+        ErrorCode.CONFLICT,
+        True,
+    )
+
+
 async def test_a_room_made_private_keeps_nobody_who_came_through_the_hub(shared: Shared) -> None:
     owner = await shared.owner()
     guest = await shared.guest()
@@ -341,25 +362,22 @@ async def test_the_preview_opens_with_writing_and_closes_with_it(shared: Shared)
     assert await status() == 404
 
 
-async def test_a_briefing_waits_for_the_host_even_when_the_team_gets_them(shared: Shared) -> None:
+async def test_sharing_briefings_with_the_organization_is_for_its_people(shared: Shared) -> None:
     owner = await shared.owner()
-    member = await shared.member()
+    member, guest = await shared.member(), await shared.guest()
     sharing = BriefingSharingSet(mode=BriefingSharing.ORGANIZATION)
     assert await shared.do(owner, sharing) is None
 
-    guest = await shared.guest()
     assert await shared.do(guest, BriefingRequest()) is None
-    await eventually(lambda: owner.first(BriefingResolved))
-
-    to_writer = ParticipantSetRole(participant_id=MEMBER, role=Role.PARTICIPANT)
-    assert await shared.do(owner, to_writer) is None
     assert await shared.do(member, BriefingRequest()) is None
-    waiting = list(shared.host.actor.state.briefing_requests.values())
-    assert [ask.participant_id for ask in waiting] == [MEMBER]
-    assert any(
-        isinstance(event, BriefingRequested) and event.request.participant_id == MEMBER
-        for event in owner.events()
-    )
+    await eventually(lambda: member.first(BriefingResolved))
+    resolved = owner.first(BriefingResolved)
+    assert resolved is not None
+    assert resolved.participant_id == MEMBER
+    # Someone with a link is not known to be in the organization: the host decides.
+    waiting = shared.host.actor.state.briefing_requests.values()
+    assert MEMBER not in [ask.participant_id for ask in waiting]
+    assert len(waiting) == 1
 
 
 async def test_someone_the_host_removed_stays_out(shared: Shared) -> None:
@@ -400,6 +418,7 @@ class Clock:
 
 class Answers:
     machine = "m_dev"
+    account = "a_dev dev@example.com"
 
     def __init__(self) -> None:
         self.error: Exception | None = None

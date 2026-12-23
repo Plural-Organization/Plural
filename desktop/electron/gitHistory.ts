@@ -1,6 +1,6 @@
 // What a repository keeps besides the changes on disk, for the Changes panel: its commits, who wrote each line,
 // and the changes put aside. Run the way git.ts runs git, in the folder it checked.
-import { DIFF, EMPTY_TREE, failed, git, hasHead, inside, MAX_DIFF, refusal, withoutNested, type ChangedFile, type ChangeGroup, type FileDiff } from "./git.ts";
+import { DIFF, EMPTY_TREE, failed, git, hasHead, inside, literal, MAX_DIFF, refusal, withoutNested, type ChangedFile, type ChangeGroup, type FileDiff } from "./git.ts";
 
 const PAGE = 50;
 
@@ -42,7 +42,7 @@ export async function log(folder: string, path: string | null, skip: number): Pr
   if (!(await hasHead(folder))) return { commits: [], more: false };
   // Below the repository's top only what touched the folder is its history; at the top that would leave out empty merges.
   const below = (await git(folder, ["rev-parse", "--show-prefix"])).out.trim() !== "";
-  const run = await git(folder, ["log", "--no-show-signature", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f", `--skip=${Math.max(0, Math.trunc(skip) || 0)}`, `-n${PAGE + 1}`, ...(rel !== null ? ["--follow", "--name-only", "--relative", "--", rel] : below ? ["--", "."] : [])]);
+  const run = await git(folder, ["log", "--no-show-signature", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f", `--skip=${Math.max(0, Math.trunc(skip) || 0)}`, `-n${PAGE + 1}`, ...(rel !== null ? ["--follow", "--name-only", "--relative", "--", literal(rel)] : below ? ["--", "."] : [])]);
   if (run.code !== 0) throw refusal(run, "could not read the history");
   const commits = run.out
     .split("\x1e")
@@ -102,7 +102,7 @@ export async function commitDiff(folder: string, name: string, path: string, fro
   const sha = await known(folder, name);
   const rel = inside(folder, path);
   const { base, untracked } = await ends(folder, sha);
-  const between = (older: string, tip: string) => git(folder, [...DIFF, "-M", "--relative", older, tip, "--", ...(from === null ? [] : [inside(folder, from)]), rel]);
+  const between = (older: string, tip: string) => git(folder, [...DIFF, "-M", "--relative", older, tip, "--", ...(from === null ? [] : [literal(inside(folder, from))]), literal(rel)]);
   let tip = sha;
   let run = await between(base, sha);
   if (run.out === "" && untracked !== null) run = await between(EMPTY_TREE, (tip = untracked));

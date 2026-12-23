@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import RoomPassClaims
 from plural.protocol.ticket import TicketClaims
+from plural.security.service_time import heard
 
 KEY_PATH = "/.well-known/entitlement-key"
 FETCH_TIMEOUT_S = 5.0
@@ -95,6 +96,7 @@ def fetch_verifier(base_url: str) -> EntitlementVerifier:
         base_url.rstrip("/") + KEY_PATH, headers={"user-agent": "plural"}
     )
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
+        heard(base_url, response.headers.get("date"))
         body = json.load(response)
     if body.get("version") != 1:
         raise ValueError("unsupported entitlement key version")

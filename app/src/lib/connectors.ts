@@ -16,6 +16,7 @@ import {
   siSentry,
   siStripe,
   siSupabase,
+  siTelegram,
   siUpstash,
   siVercel,
   siZapier,
@@ -28,7 +29,9 @@ export type Install =
   /** Signs in with the service's own account in the browser, through mcp-remote. */
   | { kind: "oauth"; url: string }
   /** A token the person pastes, sent as a bearer header. */
-  | { kind: "token"; url: string; tokenLabel: string; where: string };
+  | { kind: "token"; url: string; tokenLabel: string; where: string }
+  /** A server the person runs themselves: they give its address, `url` being the usual one, and its token. */
+  | { kind: "own"; url: string; tokenLabel: string; where: string };
 
 export interface Connector {
   id: string;
@@ -61,22 +64,37 @@ export const CONNECTORS: Connector[] = [
   { id: "exa", name: "Exa", about: "Web search built for agents", category: "Docs & search", icon: null, colour: "#1f40ed", install: { kind: "open", url: "https://mcp.exa.ai/mcp" } },
   { id: "stripe", name: "Stripe", about: "Customers, payments and the Stripe docs", category: "Payments", icon: siStripe, colour: "#635BFF", install: { kind: "oauth", url: "https://mcp.stripe.com" } },
   { id: "paypal", name: "PayPal", about: "Invoices, orders and transactions", category: "Payments", icon: siPaypal, colour: "#002991", install: { kind: "oauth", url: "https://mcp.paypal.com/mcp" } },
+  { id: "telegram", name: "Telegram", about: "Read chats and send messages as your own account", category: "Work", icon: siTelegram, colour: "#26A5E4", install: { kind: "own", url: "http://127.0.0.1:8765/mcp", tokenLabel: "Server token", where: "your server's settings" }, note: "Telegram has no MCP server of its own: this connects one you run." },
   { id: "zapier", name: "Zapier", about: "Thousands of apps through your Zaps", category: "Work", icon: siZapier, colour: "#FF4F00", install: { kind: "oauth", url: "https://mcp.zapier.com/api/mcp/mcp" } },
 ];
+
+/** The host of a web address; null for one no browser can read. */
+export function hostOf(address: string): string | null {
+  try {
+    const url = new URL(address);
+    return /^https?:$/.test(url.protocol) ? url.host : null;
+  } catch {
+    return null;
+  }
+}
 
 /** MCP names allow letters, digits, dash and underscore, up to 32 characters. */
 export function serverName(raw: string): string {
   return trimChar(raw.toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-").slice(0, 32) || "server";
 }
 
-export function addCommand(name: string, install: Install, token?: string): Command {
+/** `url` is the address the person gave for a server of their own. */
+export function addCommand(name: string, install: Install, token?: string, url?: string): Command {
   switch (install.kind) {
     case "open":
       return { type: "mcp.add", name: serverName(name), url: install.url, scope: "project" };
     case "oauth":
       return { type: "mcp.add", name: serverName(name), command: "npx", args: ["-y", "mcp-remote", install.url], scope: "project" };
+    // A token is not written into the project, whose files are committed and sent to others: these serve every session.
     case "token":
-      return { type: "mcp.add", name: serverName(name), url: install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "project" };
+      return { type: "mcp.add", name: serverName(name), url: install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "global" };
+    case "own":
+      return { type: "mcp.add", name: serverName(name), url: url || install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "global" };
   }
 }
 

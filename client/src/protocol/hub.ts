@@ -176,6 +176,7 @@ export interface HubSchema {
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
   invite_page: InvitePage;
+  invite_preview: InvitePreview;
   invite_summary: InviteSummary;
   member: OrgMember;
   member_page: OrgMemberPage;
@@ -1920,6 +1921,22 @@ export interface InviteSummary {
   uses: number;
 }
 /**
+ * Where an invite leads, for a signed-in person to see before accepting it. Reading it spends
+ * no use of the invite.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InvitePreview".
+ */
+export interface InvitePreview {
+  banner_color: string;
+  description: string | null;
+  expires_at: string;
+  logo: string | null;
+  member: boolean;
+  name: string;
+  organization_id: string;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgMemberPage".
  */
@@ -2024,6 +2041,7 @@ export interface OrgAssistantUpdate {
 export interface OrgBilling {
   available: boolean;
   contributors: number;
+  rooms: number | null;
   source: AccessSource;
   subscription: OrgSubscription | null;
   until: string | null;
@@ -2038,6 +2056,7 @@ export interface OrgSubscription {
   interval: BillingInterval;
   status: SubscriptionStatus;
   units: number;
+  yours: boolean | null;
 }
 /**
  * How a person shows in one organization. Only the fields sent change; all but `name`

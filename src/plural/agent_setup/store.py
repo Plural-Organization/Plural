@@ -10,11 +10,12 @@ import os
 import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
+from plural.agent.providers.base import Effort
 from plural.agent.providers.catalog import preset as find_preset
 from plural.security.private import owner_only
 
@@ -42,11 +43,15 @@ class Choice(BaseModel):
     base_url: str = Field(default="", max_length=2000)
     context_window: str = Field(default="", max_length=12)
     fast_model: str = Field(default="", max_length=200)
+    # How hard the model thinks; empty leaves it to the provider.
+    effort: Effort | Literal[""] = ""
 
     def stored(self) -> dict[str, str]:
         data = self.model_dump(by_alias=True)
         if not self.fast_model:
             del data["fastModel"]
+        if not self.effort:
+            del data["effort"]
         return data
 
 

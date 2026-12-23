@@ -9,12 +9,13 @@ export type Block =
   | { kind: "paragraph"; text: string };
 
 // Up to three spaces in (a block inside a list), then the info: a language, a file, or both.
-const FENCE = /^( {0,3})```\s*([^\s`]*)\s*([^`]*?)\s*$/;
+const FENCE = /^( {0,3})```([^`]*)$/;
+const INFO = /^(\S*)\s*(.*)$/s;
 const TITLE = /\b(?:title|file|filename|path)=["']?([^"'\s]+)/;
 const HEADING = /^(#{1,4})\s+(.*)$/;
 const BULLET = /^\s*[-*]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
-const TABLE_DIVIDER = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+const TABLE_DIVIDER = /^\s*(?:\|\s*)?:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+(?:\|\s*)?$/;
 
 function tableCells(line: string): string[] {
   const source = line.trim().replace(/^\|/, "").replace(/\|$/, "");
@@ -63,6 +64,7 @@ export function blocks(source: string): Block[] {
     const fence = FENCE.exec(line);
     if (fence) {
       const indent = fence[1]!.length;
+      const [, first, rest] = INFO.exec(fence[2]!.trim())!;
       const body: string[] = [];
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index]!)) {
@@ -71,7 +73,7 @@ export function blocks(source: string): Block[] {
         index += 1;
       }
       index += 1;
-      out.push({ kind: "code", ...fenceInfo(fence[2]!, fence[3]!), text: body.join("\n") });
+      out.push({ kind: "code", ...fenceInfo(first!, rest!), text: body.join("\n") });
       continue;
     }
     if (line.trim() === "") {

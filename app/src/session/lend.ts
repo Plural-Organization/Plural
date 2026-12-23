@@ -5,6 +5,7 @@ import { SessionClient, type JoinLink } from "@plural/client";
 import { useSyncExternalStore } from "react";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
+import { onOtherTab } from "~/lib/otherTabs";
 
 const KEY = "plural.desktop.lending";
 
@@ -26,6 +27,10 @@ function load(): Record<string, Lending> {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 export function setLending(room: string, lending: Lending | null): void {
   const next = { ...current };
@@ -57,21 +62,26 @@ export function taskPrompt(task: string, from: string): string {
 
 /**
  * Runs one task in this person's own session (`link` is its host link) and returns the last thing
- * the agent wrote. `onLine` gets each step as it starts. Stopping `signal` stops the run.
+ * the agent wrote. `onLine` gets each step as it starts. Stopping `signal` stops the run. `onAlone` is called at
+ * the end when nobody else is in the session and nothing else was asked there.
  */
-export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal, readOnly = false): Promise<string> {
+export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal, readOnly = false, onAlone?: () => void): Promise<string> {
   const client = new SessionClient(link, { name, client: clientInfo(), device: hostDevice });
   let asked = false;
   let promptId: string | null = null;
   let runId: string | null = null;
   let last = "";
+  let shared = false;
   const stop = () => {
     if (runId !== null) void client.send({ type: "run.abort" }).catch(() => undefined);
     client.close();
   };
   signal.addEventListener("abort", stop, { once: true });
   try {
+    // Stopped while its session was still starting: nothing is asked there.
+    if (signal.aborted) throw new Error("stopped on their computer");
     for await (const event of client.events()) {
+      if (event.type === "prompt.accepted" && (promptId === null ? event.author_id !== client.projection.meId : event.prompt_id !== promptId)) shared = true;
       if (!asked && client.status === "online" && client.projection.meId !== null) {
         asked = true;
         // A question's run may only read: the engine refuses it any tool that changes or sends.
@@ -99,5 +109,7 @@ export async function runTask(link: JoinLink, name: string, prompt: string, onLi
   } finally {
     signal.removeEventListener("abort", stop);
     client.close();
+    const { state, meId } = client.projection;
+    if (!shared && !Object.values(state.participants).some((person) => person.connected && person.id !== meId)) onAlone?.();
   }
 }

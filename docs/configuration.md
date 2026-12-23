@@ -7,11 +7,11 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | Variable | Default | Description |
 |---|---|---|
 | `PLURAL_PRESET` | none | A provider from the catalog, for example `nvidia`, `groq`, `deepseek`, `openrouter` or `ollama`. It sets the provider, endpoint and default model, and reads the key from the preset's own variable (`NVIDIA_API_KEY`, `GROQ_API_KEY`, …) or `PLURAL_API_KEY`, never another vendor's key. The list is in `src/plural/agent/providers/catalog.py` |
-| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent |
-| `PLURAL_MODEL` | `claude-opus-5-5` for Anthropic API keys; `claude-sonnet-5-5` for Claude Code | Model id, required for `openai` |
+| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent. `plural run` then uses the agent set up on this computer instead, and fails when there is none |
+| `PLURAL_MODEL` | `claude-opus-5-6` for Anthropic API keys; `claude-sonnet-5-6` for Claude Code | Model id, required for `openai` |
 | `PLURAL_API_KEY` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Provider API key |
 | `PLURAL_BASE_URL` | provider default | Custom endpoint, for example a local server |
-| `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max` |
+| `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max`. Leave it unset for OpenAI's `gpt-5.4` and later: over Chat Completions they call tools only with no effort set |
 | `PLURAL_MAX_OUTPUT_TOKENS` | provider default | Output token cap per model response |
 | `PLURAL_PROMPT_MODE` | `open` | `open` or `review`. A resumed room keeps its last mode when unset |
 | `PLURAL_WORKSPACE` | current directory | Directory the agent works in |
@@ -25,13 +25,14 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_MAX_PARTICIPANTS` | `20` | People in the room at once |
 | `PLURAL_FIRST_TOKEN_TIMEOUT_S` | `120` | Seconds to wait for the model's first output before the run fails |
 | `PLURAL_IDLE_TIMEOUT_S` | `60` | Seconds of silence mid-response before the run fails |
-| `PLURAL_CONTEXT_WINDOW` | from the model | Model context size in tokens. Anthropic, Claude Code and Codex say how much their model takes, and the host uses that; for an OpenAI-compatible server it is `128000` unless set. Set it to the real window for local models |
+| `PLURAL_CONTEXT_WINDOW` | from the model | Model context size in tokens. Without it the host uses what the provider says: Anthropic, Claude Code and Codex, and every OpenAI-compatible server whose `GET /models` has it (OpenRouter, DeepSeek, Kimi, Mistral, Groq, vLLM). For the rest it looks the model up at models.dev (`PLURAL_MODEL_REGISTRY`). When nobody knows, it assumes `128000`, and the app says so. Set it to the real window for local models |
+| `PLURAL_MODEL_REGISTRY` | `true` | Read the public list of models at `https://models.dev/api.json`: how much each takes in, and which came out since this version of Plural, to offer them. It is read when the providers are shown and the saved copy (`models.json` in the data directory) is over six hours old, or when a model is missing from it. The request is the same for everyone and carries nothing about you; `false` turns it off |
 | `PLURAL_COMPACT_RESERVE` | `16384` | Tokens left for the reply: the conversation is summarized once it comes this close to the window, or reaches half of a window smaller than twice this |
-| `PLURAL_COMPACT_AT` | `160000` | Tokens at which the conversation is summarized even when the model's window holds more, at least 100000; a smaller window is summarized at its own limit |
-| `PLURAL_IDLE_COMPACT_AT` | `100000` | Tokens from which a quiet room's conversation is summarized shortly before the model's prompt cache lapses, so whoever comes back does not write it all to the cache again; only for a cache that lasts at least half an hour (Claude Code); `0` turns it off |
-| `PLURAL_COMPACT_KEEP` | `20000` | Tokens of the newest conversation a compaction keeps as they are, at most half of the size it compacts at; the rest is summarized |
+| `PLURAL_COMPACT_AT` | `400000` | Tokens at which the conversation is summarized even when the model's window holds more, at least 100000; a smaller window is summarized at its own limit |
+| `PLURAL_IDLE_COMPACT_AT` | `200000` | Tokens from which a quiet room's conversation is summarized shortly before the model's prompt cache lapses, so whoever comes back does not write it all to the cache again; only for a cache that lasts at least half an hour (Claude Code); `0` turns it off |
+| `PLURAL_COMPACT_KEEP` | `48000` | Tokens of the newest conversation a compaction keeps as they are, at most half of the size it compacts at; the rest is summarized |
 | `PLURAL_DUMP_REQUESTS` | `false` | Save every request sent to the model as JSON in `~/.plural/logs/requests/<room>/`, images left out. For reading back what the agent saw; the files hold the whole conversation, so they stay on the host's machine |
-| `PLURAL_FAST_MODEL` | picked from your credentials | The cheaper model for work that does not need the main one, today the conversation summary. By default `claude-haiku-5-5` with Anthropic (API key or OAuth), `gpt-5-mini` with OpenAI, `gemini-2.5-flash` with Gemini, and with Claude Code or Codex whichever of `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. None when the main model is already a small one or nothing cheaper is reachable; then the main model does it. A summary the fast model fails at is retried on the main one |
+| `PLURAL_FAST_MODEL` | picked from your credentials | The cheaper model for work that does not need the main one, today the conversation summary. By default `claude-haiku-5-5` with Anthropic (API key or OAuth, and not another service that speaks its API), `gpt-5.4-mini` with OpenAI, `gemini-3.8-flash` with Gemini, and with Claude Code or Codex whichever of `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. None when the main model is already a small one or nothing cheaper is reachable; then the main model does it. A summary the fast model fails at is retried on the main one |
 | `PLURAL_FAST_PROVIDER` | the main provider | Provider for `PLURAL_FAST_MODEL`, for example `openai` to run it on `OPENAI_API_KEY` while the main model is Claude. It shares `PLURAL_BASE_URL` with the main model |
 | `PLURAL_APPROVAL_TIMEOUT_S` | `120` | Seconds before an approval expires |
 | `PLURAL_REJECTION_LIMIT` | `2` | Rejections of one kind of action per run before the agent stops asking the host |
@@ -63,16 +64,16 @@ The list of Claude model IDs is a catalog, not proof of access: `plural agent te
 ```bash
 ANTHROPIC_API_KEY=sk-ant-… plural host
 
-PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-5 plural host
+PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-6 plural host
 
-PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5 OPENAI_API_KEY=sk-… plural host
+PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5.4 OPENAI_API_KEY=sk-… plural host
 
 PLURAL_MODEL=qwen3:4b PLURAL_BASE_URL=http://127.0.0.1:11434/v1 PLURAL_CONTEXT_WINDOW=4096 plural host
 # NVIDIA NIM from the catalog
 PLURAL_PRESET=nvidia NVIDIA_API_KEY=nvapi-… plural host
 ```
 
-Without any of these the host runs a scripted demo agent: any text lists the workspace, and `$ cmd` asks to run `cmd` through `bash`.
+Without any of these `plural host` runs a scripted demo agent: any text lists the workspace, and `$ cmd` asks to run `cmd` through `bash`.
 
 > [!NOTE]
 > Local servers truncate silently when a prompt is longer than their window, and Ollama defaults to 4096 tokens. Start the server with a larger window (`OLLAMA_CONTEXT_LENGTH`) and set `PLURAL_CONTEXT_WINDOW` to the same value so compaction starts in time.

@@ -74,6 +74,9 @@ class SessionHello(Model):
     hub: HubProof | None = None
     device: DeviceProof | None = None
     token: str | None = None
+    # Someone is at the door: when their token ran out, the host is asked to let them in again. A
+    # client that only looks after its rooms leaves this out and is refused, so it never rings.
+    knock: bool = False
     since: int | None = Field(default=None, ge=0)
     # How many times the client saw the host's seat change hands: `since` counts in that host's log.
     handovers: int = Field(default=0, ge=0)
@@ -168,6 +171,8 @@ class InviteCreate(Model):
     role: Role = Role.PARTICIPANT
     ttl_s: int = Field(default=3600, ge=60, le=86_400)
     reusable: bool = False
+    # One link for anyone to watch with, the same each time it is asked for until it expires.
+    watching: bool = False
     client_request_id: str | None = Field(default=None, max_length=64)
 
 
@@ -324,6 +329,16 @@ class McpToggle(Model):
     type: Literal["mcp.toggle"] = "mcp.toggle"
     name: str = Field(min_length=1, max_length=32)
     enabled: bool
+    # The digest of the McpServerView the person was looking at: enabling a server of the workspace
+    # is refused when its configuration is another one by now. Without it, nothing is compared.
+    digest: str | None = Field(default=None, max_length=64)
+
+
+class FilesRestore(Model):
+    """Puts the files the agent changed back to how they were before a prompt."""
+
+    type: Literal["files.restore"] = "files.restore"
+    before_prompt_id: str = Field(min_length=1, max_length=64)
 
 
 class McpRestart(Model):
@@ -333,6 +348,13 @@ class McpRestart(Model):
 
 class McpImport(Model):
     type: Literal["mcp.import"] = "mcp.import"
+
+
+class BackgroundStop(Model):
+    """Stops a command the agent left running."""
+
+    type: Literal["background.stop"] = "background.stop"
+    id: str = Field(min_length=1, max_length=20)
 
 
 class AgentsCreate(Model):
@@ -629,11 +651,13 @@ Command = Annotated[
     | McpAdd
     | McpRemove
     | McpToggle
+    | FilesRestore
     | McpRestart
     | McpImport
     | AgentsCreate
     | AgentsRemove
     | AgentsToggle
+    | BackgroundStop
     | CommandRun
     | PluginsReload
     | PluginsCreate

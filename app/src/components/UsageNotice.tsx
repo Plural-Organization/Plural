@@ -1,12 +1,12 @@
 // The first-run notice about usage data: what is sent, that it is linked to the Plural account,
 // what never is, and where to turn it off. It waits in a corner until answered, without taking the
-// focus or covering the setup, and nothing is sent until then. HeroUI controls inside `.hero`.
-import { Button } from "@heroui/react";
+// focus or covering the setup, and nothing is sent until then.
 import { ChartNoAxesColumnIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { t } from "~/i18n";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { shell } from "~/platform";
+import { Button } from "./ui/button";
 
 export const USAGE_TEXT = {
   what: "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.",
@@ -31,7 +31,7 @@ export function UsageNotice({ firstRunOver }: { firstRunOver: boolean }) {
   return (
     <section
       aria-labelledby={title}
-      className="usage-notice hero fixed end-3 bottom-3 z-40 flex w-[min(21rem,calc(100vw-1.5rem))] flex-col gap-2.5 rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-[0_20px_50px_-20px_rgb(0_0_0/55%)]"
+      className="usage-notice fixed end-3 bottom-3 z-40 flex w-[min(21rem,calc(100vw-1.5rem))] flex-col gap-2.5 rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-[0_20px_50px_-20px_rgb(0_0_0/55%)]"
     >
       <h2 id={title} className="flex items-center gap-2 text-sm font-semibold">
         <ChartNoAxesColumnIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -48,10 +48,10 @@ export function UsageNotice({ firstRunOver }: { firstRunOver: boolean }) {
         >
           {t("Privacy policy")}
         </button>
-        <Button size="sm" variant="tertiary" isDisabled={busy} onPress={() => void answer(false)}>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(false)}>
           {t("Turn off")}
         </Button>
-        <Button size="sm" variant="primary" isDisabled={busy} onPress={() => void answer(true)}>
+        <Button size="sm" disabled={busy} onClick={() => void answer(true)}>
           {t("OK")}
         </Button>
       </div>

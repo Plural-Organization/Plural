@@ -1,10 +1,12 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime
 
 import structlog
 
 from plural.security.entitlement import EntitlementVerifier, fetch_verifier
+from plural.security.service_time import service_now
 
 log = structlog.get_logger(__name__)
 
@@ -39,6 +41,10 @@ class AccountsKey:
     @property
     def ready(self) -> bool:
         return self.verifier is not None
+
+    def now(self) -> datetime:
+        """The time by the service's clock: what it signed runs out by that one."""
+        return service_now(self._url)
 
     def suspect(self) -> None:
         self._suspect.set()

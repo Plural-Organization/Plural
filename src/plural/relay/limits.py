@@ -7,7 +7,8 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class RelayLimits:
     max_message_bytes: int = 4 * 1024 * 1024
-    max_guests_per_room: int = 10
+    # Connections, not people: a host lets in 20 people, some with two windows, and others knock.
+    max_guests_per_room: int = 40
     max_rooms: int = 1000
     guest_queue: int = 512
     host_queue: int = 4096
@@ -87,13 +88,16 @@ class TokenBucket:
 
 @dataclass(slots=True)
 class _Peer:
-    bucket: TokenBucket
+    # Apart, so that guests knocking at rooms that are away do not keep the network's hosts out.
+    host_bucket: TokenBucket
+    guest_bucket: TokenBucket
     hosts: int = 0
     guests: int = 0
     openings: int = 0
 
     def idle(self) -> bool:
-        return self.hosts == 0 and self.guests == 0 and self.openings == 0 and self.bucket.full()
+        counted = self.hosts or self.guests or self.openings
+        return not counted and self.host_bucket.full() and self.guest_bucket.full()
 
 
 class PeerGate:
@@ -103,11 +107,12 @@ class PeerGate:
         self._peers: dict[str, _Peer] = {}
 
     def admit(self, peer: str, *, host: bool) -> bool:
-        return self.take(peer) and self.hold(peer, host=host)
+        return self.take(peer, host=host) and self.hold(peer, host=host)
 
-    def take(self, peer: str) -> bool:
-        """Spends one of the address's connections per second."""
-        return self._entry(peer).bucket.take()
+    def take(self, peer: str, *, host: bool) -> bool:
+        """Spends one of the address's connections per second, as a host or as a guest."""
+        entry = self._entry(peer)
+        return (entry.host_bucket if host else entry.guest_bucket).take()
 
     def hold(self, peer: str, *, host: bool) -> bool:
         """Counts one more host or guest for the address, within its limit."""
@@ -127,10 +132,10 @@ class PeerGate:
             self._peers = {key: value for key, value in self._peers.items() if not value.idle()}
         entry = self._peers.get(peer)
         if entry is None:
-            bucket = TokenBucket(
-                self._limits.connects_per_second, self._limits.connect_burst, self._clock
+            rate, burst = self._limits.connects_per_second, self._limits.connect_burst
+            entry = self._peers[peer] = _Peer(
+                TokenBucket(rate, burst, self._clock), TokenBucket(rate, burst, self._clock)
             )
-            entry = self._peers[peer] = _Peer(bucket)
         return entry
 
     def begin_opening(self, peer: str) -> bool:

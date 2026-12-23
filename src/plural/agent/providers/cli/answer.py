@@ -1,13 +1,17 @@
 """The answer an agent CLI returns for Plural: a JSON object of text and tool calls."""
 
 import json
-from typing import Any, cast
+import re
+from typing import Any, Final, cast
 from uuid import uuid4
 
 from pydantic import JsonValue
 
 from plural.agent.providers.arguments import read_arguments
 from plural.agent.providers.base import LlmRequest, ToolCallRequest
+
+# The escape of the first half of a character outside the basic plane, as an emoji is.
+HIGH_HALF: Final = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}")
 
 
 def _string_end(raw: str, start: int) -> int | None:
@@ -118,9 +122,13 @@ class TextFieldStream:
                 if end + 1 >= len(self.raw):
                     break
                 if self.raw[end + 1] == "u":
-                    if len(self.raw) < end + 6:
+                    # The two halves of an emoji are given out together.
+                    first = HIGH_HALF.match(self.raw, end)
+                    more = "\\u".startswith(self.raw[end + 6 : end + 8])
+                    size = 12 if first and more else 6
+                    if len(self.raw) < end + size:
                         break
-                    end += 6
+                    end += size
                 else:
                     end += 2
             else:

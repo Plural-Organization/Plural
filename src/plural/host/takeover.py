@@ -13,6 +13,8 @@ from collections.abc import Callable
 from contextlib import suppress
 from time import monotonic
 
+from websockets.exceptions import ConnectionClosed
+
 from plural import __version__
 from plural.client.connection import CommandRejected
 from plural.client.reconnect import JoinLink, SessionClient
@@ -44,6 +46,7 @@ from plural.storage.sessions import session_path
 CLIENT = ClientInfo(kind="takeover", version=__version__)
 # The old host packs the session when its agent is idle: wait that long for it.
 BUSY_PATIENCE_S = 600.0
+RECONNECT_PATIENCE_S = 60.0
 POLL_S = 1.0
 CANCEL_TIMEOUT_S = 5.0
 STEP_TIMEOUT_S = 30.0
@@ -215,7 +218,7 @@ class Takeover:
             if self._ended is not None:
                 raise TakeoverError(f"the handover ended: {self._ended.reason.value}")
             try:
-                await self._client.send(HostHandoverFetch(part=part))
+                await self._say(HostHandoverFetch(part=part))
                 break
             except CommandRejected as error:
                 if error.error.code is not ErrorCode.CONFLICT or monotonic() > deadline:
@@ -227,9 +230,34 @@ class Takeover:
 
     async def _send(self, command: HostHandoverAnswer | HostHandoverReady) -> None:
         try:
-            await self._client.send(command)
+            await self._say(command)
         except CommandRejected as error:
             raise TakeoverError(error.error.message) from error
+
+    async def _say(
+        self, command: HostHandoverAnswer | HostHandoverFetch | HostHandoverReady
+    ) -> None:
+        """Over a connection that may drop meanwhile: the client comes back on its own."""
+        deadline = monotonic() + RECONNECT_PATIENCE_S
+        again = False
+        while True:
+            try:
+                return await self._client.send(command)
+            except CommandRejected as error:
+                # The first answer arrived, only the word back was lost.
+                if (
+                    again
+                    and isinstance(command, HostHandoverAnswer)
+                    and error.error.code is ErrorCode.CONFLICT
+                ):
+                    return None
+                raise
+            except (OSError, TimeoutError, ConnectionClosed) as error:
+                if self._failure is not None or monotonic() > deadline:
+                    reason = self._failure or "the connection to the old host was lost"
+                    raise TakeoverError(str(reason)) from error
+            again = True
+            await asyncio.sleep(POLL_S)
 
     async def _until(self, ready: Callable[[], bool]) -> None:
         async def wait() -> None:

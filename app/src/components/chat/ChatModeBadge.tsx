@@ -33,7 +33,7 @@ export function ChatModeBadge({ state, isHost, send }: { state: SessionState; is
   return (
     <Menu>
       <Tip label={title} side="top">
-        <MenuTrigger render={<Button size="xs" variant="ghost-muted" className={cn("min-w-0 shrink-[3] gap-1", !mention && "max-@2xl/composer:w-6 max-@2xl/composer:px-0")} aria-label={t("Who the agent answers")} />}>{face}</MenuTrigger>
+        <MenuTrigger render={<Button size="xs" variant="ghost-muted" className={cn("min-w-0 shrink-[3] gap-1", !mention && "@max-2xl/composer:w-6 @max-2xl/composer:px-0")} aria-label={t("Who the agent answers")} />}>{face}</MenuTrigger>
       </Tip>
       <MenuPopup align="start">
         <MenuGroup>

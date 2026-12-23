@@ -8,9 +8,11 @@ export interface SeveralFiles {
   asked: string;
   line: number | null;
   matches: string[];
+  /** It was asked for to be changed. */
+  edit: boolean;
 }
 
-export function FileChoice({ files, onPick, onClose }: { files: SeveralFiles | null; onPick: (path: string, line: number | null) => void; onClose: () => void }) {
+export function FileChoice({ files, onPick, onClose }: { files: SeveralFiles | null; onPick: (path: string, files: SeveralFiles) => void; onClose: () => void }) {
   return (
     <Dialog open={files !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-lg">
@@ -29,7 +31,7 @@ export function FileChoice({ files, onPick, onClose }: { files: SeveralFiles | n
                       key={path}
                       type="button"
                       title={path}
-                      onClick={() => onPick(path, files.line)}
+                      onClick={() => onPick(path, files)}
                       className="flex shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-start font-mono text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     >
                       <FileCodeIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

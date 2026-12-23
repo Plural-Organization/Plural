@@ -1,10 +1,11 @@
 // The rooms this computer hosts and the sessions it keeps, as the screens know them, asked of the daemon through
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
-import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type StartedRoom } from "@plural/client";
-import { daemon, shell, type Hosted, type SavedSession } from "~/platform";
+import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom } from "@plural/client";
+import { daemon, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
+import { remember, remembered } from "~/lib/remembered";
 
 /** The rooms the engine runs at once on one computer (`MAX_ROOMS` in its `daemon/rooms.py`), not counting a terminal's. */
 export const MAX_ROOMS = 30;
@@ -24,6 +25,19 @@ export function rememberFolderId(path: string, id: string): void {
   ids.set(path, id);
 }
 
+/** A worktree as the lists show it, its repository learnt as a folder a session can start in. */
+function toWorktree(found: SessionWorktree | undefined): { worktree?: Worktree } {
+  if (found === undefined) return {};
+  const repo = found.repo.path ?? found.repo.name;
+  ids.set(repo, found.repo.id);
+  return { worktree: { branch: found.branch, base: found.base, repo } };
+}
+
+/** The folder a session is listed under: its own, or for one in a worktree the repository's. */
+export function listedUnder(entry: { worktree?: Worktree }, folder: string): string {
+  return entry.worktree?.repo ?? folder;
+}
+
 export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
   const path = room.project?.path;
   if (path !== undefined) ids.set(path, room.project?.id ?? "");
@@ -36,6 +50,7 @@ export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
     note: room.notes && room.notes.length > 0 ? room.notes.join(" ") : null,
     external: room.external === true,
     ...(room.organization === undefined ? {} : { organization: room.organization }),
+    ...toWorktree(room.worktree),
   };
 }
 
@@ -78,6 +93,7 @@ function toSession(row: Row): SavedSession {
     forked_from: row.forked_from ?? null,
     forked_before: row.forked_before ?? null,
     ...(row.project === undefined ? {} : { project: row.project }),
+    ...toWorktree(row.worktree),
     running: row.running,
     ...(row.shared === undefined ? {} : { shared: row.shared }),
     ...(row.organization == null ? {} : { organization: row.organization }),
@@ -100,6 +116,13 @@ export async function listSessions(): Promise<SavedSession[]> {
   const rows = (await daemon().sessions()) ?? [];
   learnNames(rows);
   return rows.map(toSession);
+}
+
+/** The sessions shown last. None runs until the engine says so. */
+export const rememberedSessions = (): SavedSession[] => remembered<SavedSession[]>("sessions") ?? [];
+
+export function rememberSessions(sessions: readonly SavedSession[]): void {
+  remember("sessions", sessions.slice(0, 200).map((session) => ({ ...session, running: false })));
 }
 
 /** Claude Code's and Codex's sessions on this computer, to continue here; empty from an older daemon. */
@@ -130,17 +153,37 @@ export const takesAudience = async (): Promise<boolean> => (await daemon().statu
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
  * with its past. Any other room started from the desktop app is off the relay until it is shared. A new
  * room's folder must be one the engine named. `place` says who sees a new shared room, or which
- * organization a new private one belongs to.
+ * organization a new private one belongs to, and whether a new one works in a worktree of its own.
  */
-export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization"> = {}): Promise<Hosted> {
+export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization" | "worktree"> = {}): Promise<Hosted> {
   const relayOnRequest = desktop() && !local && channel === undefined;
   if (resume !== null) {
-    const options = { ...(channel === undefined ? {} : { channel }), ...place, relayOnRequest };
+    // A session that is continued works where it worked.
+    const { worktree: _, ...kept } = place;
+    const options = { ...(channel === undefined ? {} : { channel }), ...kept, relayOnRequest };
     return toHosted(await (isForeign(resume) ? daemon().openImport(resume, options) : daemon().resumeSession(resume, options)), folder);
   }
+  // A remembered session names a folder the engine has not named yet: its list does.
+  if (!ids.has(folder)) await listSessions();
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
+}
+
+/**
+ * `start` in a folder, and once more where the person chooses it again: the engine forgets the folders it named when
+ * it restarts, and names again only those with sessions in them. Closing the dialog leaves the refusal as it was.
+ */
+export async function withFolder<T>(folder: string, start: (folder: string) => Promise<T>): Promise<T> {
+  try {
+    return await start(folder);
+  } catch (error) {
+    if (!(error instanceof DaemonError && error.code === "unknown_folder")) throw error;
+    const picked = await shell().pickFolder();
+    if (picked === null) throw error;
+    rememberFolderId(picked.path, picked.folder);
+    return start(picked.path);
+  }
 }
 
 /** A room this app can end: not one a terminal hosts. */
@@ -157,6 +200,9 @@ export async function stopRoom(room: Hosted): Promise<void> {
 export function touch(room: string): void {
   used.set(room, Date.now());
 }
+
+/** Whether this person has had it on screen since the app started. */
+export const wasOpened = (room: string): boolean => used.has(room);
 
 /** The rooms to end so one more fits, the ones looked at longest ago first; never `keep`, never a terminal's. */
 export function roomsToEnd(hosted: readonly Hosted[], keep: string | null): Hosted[] {
@@ -192,10 +238,16 @@ export function deleteSession(room: string): Promise<void> {
 }
 
 /** Switches the agent of a running room, as the model picker does. */
-export async function setRoomAgent(room: string, catalog: Catalog, preset: Preset, model: string | null): Promise<{ ok: boolean; error?: string }> {
+/** `effort` null keeps what the provider was last set to; "" goes back to its own default. */
+export async function setRoomAgent(room: string, catalog: Catalog, preset: Preset, model: string | null, effort: string | null): Promise<{ ok: boolean; error?: string }> {
   const base = choiceFor(preset, catalog.current);
   try {
-    await daemon().setRoomAgent(room, model === null || model === "" ? base : { ...base, model });
+    await daemon().setRoomAgent(room, {
+      ...base,
+      ...(model ? { model } : null),
+      // A daemon that lists no efforts may be one that refuses the field.
+      ...(effort !== null && preset.efforts?.length ? { effort } : null),
+    });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof DaemonError ? error.message : String(error) };

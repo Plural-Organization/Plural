@@ -3,6 +3,7 @@
 import { WALLPAPERS } from "~/lib/wallpapers";
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
+import { onOtherTab } from "~/lib/otherTabs";
 
 export type Mode = "system" | "light" | "dark";
 
@@ -76,6 +77,11 @@ export function applyAppearance(appearance: Appearance = current): void {
   root.style.setProperty("--primary-foreground", accent.id === "mono" && dark ? "oklch(0.16 0.004 286)" : "white");
 }
 
+onOtherTab([KEY], () => {
+  current = load();
+  applyAppearance();
+  listeners.forEach((listener) => listener());
+});
 media.addEventListener("change", () => {
   applyAppearance();
   listeners.forEach((listener) => listener());
@@ -94,14 +100,18 @@ export function setAppearance(change: Partial<Appearance>): void {
   listeners.forEach((listener) => listener());
 }
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function useAppearance(): Appearance {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
+  return useSyncExternalStore(subscribe, () => current);
+}
+
+/** Whether the app is dark now; also follows the system, which changes no setting. */
+export function useDark(): boolean {
+  return useSyncExternalStore(subscribe, () => isDark());
 }
 
 /** A picture the person picked, shrunk to fit a window so it keeps in storage. */

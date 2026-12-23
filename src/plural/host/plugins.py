@@ -24,6 +24,7 @@ from plural.agent.prompts import tag
 from plural.agent.providers.base import LlmRequest, ToolCallRequest, ToolSchema
 from plural.agent.providers.catalog import PRESETS
 from plural.agent.providers.preset import Preset
+from plural.agent.sandbox.local import kill_tree
 from plural.agent.tools.base import PreparedCall, Tool, ToolCtx, ToolResult
 from plural.agent.tools.registry import Exposure
 from plural.host.inbox import (
@@ -362,13 +363,17 @@ async def _run_program(argv: tuple[str, ...], workspace: Path, timeout_s: float)
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
     )
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout_s)
-    except TimeoutError:
-        process.kill()
+    except BaseException as error:
+        # Also when the call is stopped: the program ends with everything it started.
+        kill_tree(process.pid, force=True)
         await process.wait()
-        raise PluginError(f"{argv[0]} did not finish in {timeout_s:g}s") from None
+        if isinstance(error, TimeoutError):
+            raise PluginError(f"{argv[0]} did not finish in {timeout_s:g}s") from None
+        raise
     output = stdout.decode(errors="replace")[:MAX_OUTPUT_CHARS]
     if process.returncode != 0:
         detail = stderr.decode(errors="replace").strip()[:2000] or output.strip()[:2000]
@@ -1009,6 +1014,7 @@ class PluginHost:
         # The MCP servers plugins connected, as last applied.
         self._servers: dict[str, ServerSpec] = {}
         self._providers: dict[str, Preset] = {}
+        self._wanted: dict[str, ServerSpec] = {}
         self._syncing: asyncio.Task[None] | None = None
         # Set by whoever configures the agent's model, for plugin commands to switch it.
         self.switch_model: Switcher | None = None
@@ -1109,13 +1115,21 @@ class PluginHost:
         for api in apis:
             api.on_hide = self._apply_hidden
         self._apply_hidden()
-        self._apply_servers(servers)
+        # `load` reads files, so the host runs it on a worker thread, where no event loop runs.
+        # It only notes the servers; `connect_servers` starts them, on the loop.
+        self._wanted = servers
 
-    def _apply_servers(self, servers: dict[str, ServerSpec]) -> None:
+    def connect_servers(self) -> None:
         """Connect the servers plugins added since the last load and disconnect the ones they
-        dropped or changed. It runs in the background, after the previous change finished."""
-        mcp = self._mcp
-        if mcp is None or servers == self._servers:
+        dropped or changed. Call it on the event loop, after `load`. It runs in the background,
+        after the previous change finished."""
+        mcp, servers = self._mcp, self._wanted
+        if mcp is None:
+            return
+        # A server that did not start, or whose name was taken, is tried again on every load:
+        # a reload is how the person says "what was wrong is fixed".
+        retry = {name for name in servers if mcp.down(name)}
+        if servers == self._servers and not retry:
             return
         previous, self._servers = self._servers, dict(servers)
         waiting = self._syncing
@@ -1124,10 +1138,10 @@ class PluginHost:
             if waiting is not None:
                 await waiting
             for name, spec in previous.items():
-                if servers.get(name) != spec:
+                if servers.get(name) != spec or name in retry:
                     await mcp.detach(name)
             for name, spec in servers.items():
-                if previous.get(name) != spec:
+                if previous.get(name) != spec or name in retry:
                     try:
                         mcp.attach(name, spec)
                     except McpError as error:
@@ -1137,6 +1151,7 @@ class PluginHost:
 
     async def servers_ready(self) -> None:
         """Wait until the last change to the plugins' MCP servers is applied."""
+        self.connect_servers()
         if self._syncing is not None:
             await self._syncing
 

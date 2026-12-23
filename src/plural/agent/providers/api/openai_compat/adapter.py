@@ -1,8 +1,10 @@
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from typing import Final, cast
+from uuid import uuid4
 
 import openai
 from openai import AsyncOpenAI, omit
@@ -20,6 +22,7 @@ from plural.agent.providers.base import (
     ContextOverflow,
     Effort,
     LlmEvent,
+    LlmImage,
     LlmMessage,
     LlmRequest,
     ProviderActivity,
@@ -34,10 +37,14 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
     is_retryable_status,
+    no_connection,
     retry_after_s,
 )
+from plural.agent.providers.windows import WINDOW_RETRY_S, Published, listed
 from plural.protocol.models import Usage
 
+# How long the service may take to list its models; no run waits for it.
+WINDOW_TIMEOUT_S: Final = 5.0
 REASONING_FIELDS: Final = ("reasoning_content", "reasoning")
 
 _STOP_REASONS: Final[dict[str, StopReason]] = {
@@ -82,6 +89,31 @@ class OpenAIProvider:
         self._model = model
         self._max_tokens = max_tokens
         self._effort: Effort | None = effort
+        self._window: int | None = None
+        self._window_asked = False
+        self._window_retry = 0.0
+        # The ids its tool calls have had: they tell one result from another for a whole session.
+        self._call_ids: set[str] = set()
+        # What the vendor publishes of this model's window; the host puts it in.
+        self.published: Published | None = None
+
+    async def context_window(self) -> int | None:
+        """How many tokens the model takes: as the service's list of models says, or as its
+        vendor publishes it. Asked once, or again a while after the service was not reached."""
+        if not self._window_asked and time.monotonic() >= self._window_retry:
+            try:
+                answer = await self._client.with_options(
+                    timeout=WINDOW_TIMEOUT_S, max_retries=0
+                ).models.with_raw_response.list()
+                self._window = listed(json.loads(answer.http_response.text), self._model)
+                self._window_asked = True
+            except openai.APIConnectionError:
+                self._window_retry = time.monotonic() + WINDOW_RETRY_S
+            except (openai.APIError, ValueError):
+                self._window_asked = True  # it has no such list, or keeps it from this key
+        if self._window is None and self.published is not None:
+            self._window = await self.published()
+        return self._window
 
     async def stream(
         self, request: LlmRequest, *, cancel: asyncio.Event
@@ -125,37 +157,40 @@ class OpenAIProvider:
                 )
                 raise ProviderBusy(_describe(error), retry_after_s=wait) from error
             raise ProviderError(_describe(error)) from error
+        except ValueError as error:
+            raise ProviderError(f"openai: the answer cannot be read: {error}") from error
+        for message in request.messages:
+            self._call_ids.update(call.id for call in message.tool_calls)
         for index in sorted(calls):
-            yield ToolCallReady(call=calls[index].request())
+            yield ToolCallReady(call=self._with_own_id(calls[index].request()))
         yield UsageReport(usage=usage)
         yield Stop(reason="tool_use" if calls and stop == "end_turn" else stop)
+
+    def _with_own_id(self, call: ToolCallRequest) -> ToolCallRequest:
+        """Some services send no ids, or count from zero in every answer. Those get one here, of
+        nine letters and digits: one of them takes no other kind."""
+        if not call.id or call.id in self._call_ids:
+            call = call.model_copy(update={"id": uuid4().hex[:9]})
+        self._call_ids.add(call.id)
+        return call
 
 
 def to_messages(system: str, messages: Iterable[LlmMessage]) -> list[ChatCompletionMessageParam]:
     converted: list[ChatCompletionMessageParam] = [{"role": "system", "content": system}]
+    # A tool message carries text only, and the results of a turn must follow it with nothing in
+    # between: the pictures they read come in a message of their own after the last of them.
+    read: list[LlmImage] = []
     for message in messages:
+        if message.role != "tool" and read:
+            converted.append(_shown("[Shown by the tool results above]", read))
+            read = []
         match message.role:
             case "user" if message.images:
-                converted.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": message.content},
-                            *(
-                                {
-                                    "type": "image_url",
-                                    "image_url": {
-                                        "url": f"data:{image.media_type};base64,{image.data}"
-                                    },
-                                }
-                                for image in message.images
-                            ),
-                        ],
-                    }
-                )
+                converted.append(_shown(message.content, message.images))
             case "user":
                 converted.append({"role": "user", "content": message.content})
             case "tool":
+                read.extend(message.images)
                 converted.append(
                     {
                         "role": "tool",
@@ -184,7 +219,25 @@ def to_messages(system: str, messages: Iterable[LlmMessage]) -> list[ChatComplet
                     )
                 else:
                     converted.append({"role": "assistant", "content": message.content})
+    if read:
+        converted.append(_shown("[Shown by the tool results above]", read))
     return converted
+
+
+def _shown(text: str, images: Iterable[LlmImage]) -> ChatCompletionMessageParam:
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": text},
+            *(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{image.media_type};base64,{image.data}"},
+                }
+                for image in images
+            ),
+        ],
+    }
 
 
 def _tool(schema: ToolSchema) -> ChatCompletionToolParam:
@@ -232,8 +285,16 @@ def _usage(usage: CompletionUsage) -> Usage:
     )
 
 
+# How the services that speak this API say that a conversation no longer fits: only some of them
+# send OpenAI's code with it.
+TOO_LONG: Final = ("context length", "context window", "available context")
+
+
 def _overflows(error: openai.APIError) -> bool:
-    return isinstance(error, openai.BadRequestError) and error.code == "context_length_exceeded"
+    if not isinstance(error, openai.APIStatusError) or error.status_code not in (400, 413):
+        return False
+    said = error.message.lower()
+    return error.code == "context_length_exceeded" or any(text in said for text in TOO_LONG)
 
 
 def _busy(error: openai.APIError) -> bool:
@@ -245,4 +306,6 @@ def _busy(error: openai.APIError) -> bool:
 def _describe(error: openai.APIError) -> str:
     if isinstance(error, openai.APIStatusError):
         return f"openai {error.status_code}: {error.message}"
-    return f"openai: {type(error).__name__}"
+    if isinstance(error, openai.APIConnectionError):
+        return f"openai: {no_connection(error, error.request.url.host)}"
+    return f"openai: {error.message}"

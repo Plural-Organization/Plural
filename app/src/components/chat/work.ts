@@ -23,6 +23,7 @@ const VERBS: Record<string, [running: string, done: string]> = {
   grep: ["Searching", "Searched"],
   glob: ["Finding files", "Found files"],
   ls: ["Listing", "Listed"],
+  remember: ["Remembering", "Remembered"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };
@@ -33,8 +34,9 @@ export function verb(name: string, running: boolean): string {
   return pair ? t(pair[running ? 0 : 1]) : name;
 }
 
-// Calls of Claude Code and Codex that only wait on or poll another call.
-const NOISE = new Set(["TaskStop", "TaskOutput", "BashOutput", "KillShell", "KillBash", "wait", "wait_agent", "write_stdin", "TodoWrite", "update_plan", "sleep"]);
+// Calls of Claude Code and Codex that only wait on or poll another call, and the lists of steps,
+// which stand above the message box.
+const NOISE = new Set(["TaskStop", "TaskOutput", "BashOutput", "KillShell", "KillBash", "wait", "wait_agent", "write_stdin", "TodoWrite", "steps", "update_plan", "sleep"]);
 const SLEEP = /^\s*sleep\s+[\d.]+\s*$/;
 
 /** A call that says nothing to someone reading the session. */

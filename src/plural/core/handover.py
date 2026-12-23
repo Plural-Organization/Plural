@@ -1,5 +1,8 @@
 """Who may hand the host's seat to whom, and what each answer does (ADR 0019)."""
 
+import re
+from typing import Final
+
 from plural.core.errors import Conflict, Forbidden, Invalid, NotFound
 from plural.protocol.events import (
     HostHandedOver,
@@ -14,6 +17,16 @@ from plural.protocol.models import (
     Role,
     SessionState,
 )
+
+_RELEASE: Final = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def is_older(version: str, than: str) -> bool:
+    """Whether a release is from before another. A version that is not one says nothing."""
+    ours, theirs = _RELEASE.match(than), _RELEASE.match(version)
+    if ours is None or theirs is None:
+        return False
+    return tuple(map(int, theirs.groups())) < tuple(map(int, ours.groups()))
 
 
 def offer(state: SessionState, *, participant_id: str) -> HostHandoverOffered:

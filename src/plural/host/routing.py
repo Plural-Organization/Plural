@@ -13,16 +13,17 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from plural.agent.providers.base import LLMProvider
-from plural.agent.providers.preset import CLI_ADAPTERS
+from plural.agent.providers.preset import CLI_ADAPTERS, is_anthropic
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError, build_provider, provider_secrets, resolve_api_key
 
 ANTHROPIC_FAST: Final = "claude-haiku-5-5"
-OPENAI_FAST: Final = "gpt-5-mini"
+# It must call tools over Chat Completions: a briefing and a plugin's question carry the agent's.
+OPENAI_FAST: Final = "gpt-5.4-mini"
 OPENAI_COMPATIBLE_FAST: Final[Mapping[str, str]] = {
-    "generativelanguage.googleapis.com": "gemini-2.5-flash",
+    "generativelanguage.googleapis.com": "gemini-3.8-flash",
 }
-CHEAP_HINTS: Final = ("haiku", "mini", "flash", "nano", "lite", "small")
+CHEAP_HINTS: Final = ("haiku", "mini", "flash", "nano", "lite", "small", "luna")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,8 @@ def fast_settings(settings: HostSettings, environ: Mapping[str, str]) -> HostSet
         return None
     match provider:
         case "anthropic":
+            if settings.base_url is not None and not is_anthropic(settings.base_url):
+                return None  # another vendor's models behind Anthropic's API
             return settings.model_copy(update={"model": ANTHROPIC_FAST})
         case "openai":
             model = _openai_fast(settings.base_url)
@@ -75,6 +78,8 @@ def build_helper(settings: HostSettings, environ: Mapping[str, str] | None = Non
     fast = fast_settings(settings, variables)
     if fast is None:
         return None
+    # How hard to think was chosen for the main model; this one may not take it.
+    fast = fast.model_copy(update={"effort": None})
     key = resolve_api_key(fast, variables)
     try:
         provider = build_provider(fast, key)

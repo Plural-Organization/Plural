@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { SessionState } from "@plural/client";
-import { Requests } from "../src/components/chat/Requests.tsx";
+import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 vi.mock("~/i18n", () => ({
@@ -25,7 +25,7 @@ const base = {
 };
 
 const render = (state: object) =>
-  renderToStaticMarkup(<Requests state={state as SessionState} isHost meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
+  renderToStaticMarkup(<Requests state={state as SessionState} requests={waitingRequests(state as SessionState, true, false, "p_me")} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
 
 test("a long option and its description are shown whole, as radio rows", () => {
   const html = render({

@@ -12,10 +12,10 @@ beforeEach(() => {
 
 const link = (room: string, over: Record<string, unknown> = {}) => ({ url: `wss://relay.example/${room}`, room, invite: null, token: null, join: null, key: null as string | null, ...over });
 
-test("the key outlives the eight passes kept", async () => {
+test("the key outlives the passes kept", async () => {
   const { knownKey, rememberRoom, savedRooms } = await import("../src/lib/saved.ts");
   rememberRoom(link("first", { key: KEY }), "t", "Alia");
-  for (let index = 0; index < 10; index += 1) rememberRoom(link(`r${index}`, { key: OTHER }), "t", "Alia");
+  for (let index = 0; index < 14; index += 1) rememberRoom(link(`r${index}`, { key: OTHER }), "t", "Alia");
   expect(savedRooms().some((room) => room.room === "first")).toBe(false);
   expect(knownKey("first")).toBe(KEY);
 });
@@ -25,7 +25,7 @@ test("an invite without a key, for a room known by one, still connects by that k
   const { addJoined, connectLink, joined } = await import("../src/state/joined.ts");
   addJoined(link("r_1", { invite: "a", key: KEY }), "Alia");
   rememberRoom(link("r_1", { key: KEY }), "t1", "Alia");
-  for (let index = 0; index < 10; index += 1) rememberRoom(link(`r${index}`), "t", "Alia");
+  for (let index = 0; index < 14; index += 1) rememberRoom(link(`r${index}`), "t", "Alia");
   addJoined(link("r_1", { invite: "b" }), "Alia");
   expect(joined()[0]?.link.key).toBe(KEY);
   expect(connectLink(joined()[0]!).key).toBe(KEY);

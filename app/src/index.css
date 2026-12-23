@@ -172,6 +172,8 @@
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-ping: status-ping 2s infinite;
+  /* A room waiting for you nods, a short lift held still most of the cycle. */
+  --animate-room-nod: room-nod 2.4s ease-in-out infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
@@ -188,6 +190,9 @@
   --animate-reveal: reveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-contrast: var(--attention-contrast);
   --color-warning-surface: var(--warning-surface);
   --color-error-foreground: var(--error-foreground);
   --color-tool-error-icon: var(--tool-error-icon);
@@ -321,6 +326,16 @@
   @keyframes check-draw {
     from {
       stroke-dashoffset: 12;
+    }
+  }
+  @keyframes room-nod {
+    0%,
+    20%,
+    100% {
+      translate: 0 0;
+    }
+    10% {
+      translate: 0 -2px;
     }
   }
   @keyframes status-ping {
@@ -459,6 +474,12 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  /* Something waits for this person: an approval, a question, someone asking in. Not a warning, which
+     stays amber. No hue of its own: the strongest ink on the page, so color is left to the states
+     (green works, blue is done, fuchsia is a guest) and a wait is told by its weight and its square dot. */
+  --attention: var(--color-zinc-900);
+  --attention-foreground: var(--color-zinc-900);
+  --attention-contrast: var(--color-white);
   --update: var(--primary);
   --update-foreground: var(--primary);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
@@ -478,9 +499,22 @@
   --terminal-foreground: var(--foreground);
   --terminal-cursor: rgb(38 56 78);
   --terminal-selection-background: rgb(37 63 99 / 20%);
+  /* What fills the context. The order is what keeps neighbours apart for color-blind eyes. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
 
   @variant dark {
     color-scheme: dark;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
     /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
        over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
        states provide separation without milky gray fills. */
@@ -524,6 +558,9 @@
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+    --attention: var(--color-neutral-100);
+    --attention-foreground: var(--color-neutral-100);
+    --attention-contrast: var(--color-zinc-950);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--app-chrome-background);
     --sidebar-control-surface: var(--muted);
@@ -731,6 +768,10 @@ body {
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* With a mouse the system draws every scrollbar all the time, on a track as high as the view: only a thin
+       thumb is left of it, the same as the app draws itself. A trackpad's still shows only while scrolling. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-scrollbar-thumb) transparent;
   }
   /* One focus ring the keyboard can see on any surface: 2px in the full ring colour. A control
      that draws its own (outline-none with a ring) keeps it, since utilities come after this layer. */
@@ -829,6 +870,22 @@ code {
   .working-dots circle { animation: none; opacity: 0.6; }
 }
 
+/* What a working agent does now, with a light running over it while it works. */
+.room-shimmer {
+  background: linear-gradient(90deg, var(--color-success) 0%, color-mix(in oklab, var(--color-success) 35%, white) 45%, var(--color-success) 90%) 0 0 / 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: room-shimmer 2.6s linear infinite;
+}
+@keyframes room-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-shimmer { animation: none; background: none; color: var(--color-success); }
+}
+
 
 /* The app draws its own titlebar: these areas move the window, controls inside them do not. */
 .drag-region {
@@ -876,19 +933,15 @@ body {
   content: "…";
 }
 
-/* The first-run stage: a soft wash of the primary colour from the top, over the grain. */
-.onboarding-stage {
-  background:
-    radial-gradient(60% 45% at 50% -5%, color-mix(in srgb, var(--foreground) 7%, transparent), transparent 70%),
-    var(--background);
-}
-.onboarding-stage::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: var(--surface-grain);
-  background-size: var(--surface-grain-size);
+/* The agents at work in the window that opens first (components/setup/FirstRun.tsx): a task, a question, a yes. */
+.first-run-scene > * { animation: first-run-1 9s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-play-state: var(--visible-animation-state, running); }
+.first-run-scene > :nth-child(2) { animation-name: first-run-2; }
+.first-run-scene > :nth-child(3) { animation-name: first-run-3; }
+@keyframes first-run-1 { 0%, 3% { opacity: 0; transform: translateY(10px); } 10%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes first-run-2 { 0%, 20% { opacity: 0; transform: translateY(10px); } 27%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes first-run-3 { 0%, 42% { opacity: 0; transform: translateY(10px); } 49%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .first-run-scene > * { animation: none; }
 }
 
 @utility surface-grain {
@@ -1139,31 +1192,6 @@ body {
   .settings-scrim, .settings-panel, .settings-page { animation: none; }
 }
 
-/* First-run intro: the name and the tagline rise into place on a soft glow. Opacity and position
-   only: no blur or shadow filters, which a modest GPU would redraw on every frame. */
-.intro {
-  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.intro[data-leaving] {
-  opacity: 0;
-}
-.intro-glow {
-  background: radial-gradient(circle, rgb(124 92 255 / 34%), rgb(56 110 255 / 14%) 45%, transparent 70%);
-  animation: settings-fade 900ms ease-out both;
-}
-.intro-word {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 150ms both;
-}
-.intro-tag {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 400ms both;
-}
-.intro-skip {
-  animation: settings-fade 600ms ease-out 900ms both;
-}
-@keyframes intro-rise {
-  from { opacity: 0; transform: translateY(12px); }
-}
-
 /* Joining someone's session: the link's preview settles in when it reads, and a guest waiting at
    the door knocks. Both stay still for people who prefer less motion. */
 .join-preview {
@@ -1299,15 +1327,6 @@ body {
 [data-code="title"] { color: var(--syntax-title); }
 [data-code="property"] { color: var(--syntax-property); }
 [data-code="comment"] { color: var(--syntax-comment); }
-
-/* While the usage-data notice waits in the corner, the setup leaves room under it so nothing hides. */
-body:has(.usage-notice) .onboarding-body {
-  padding-bottom: 15.5rem;
-}
-/* The setup's Back and Continue bar stays clear too: the notice sits above it. */
-body:has(.onboarding-footer) .usage-notice {
-  bottom: 4.5rem;
-}
 
 /* Long timelines: rows scrolled out of view are not laid out or painted until they come near. The
    remembered height (`auto`) keeps the scrollbar steady after a row has been seen once. */
@@ -1474,6 +1493,19 @@ body:has(.onboarding-footer) .usage-notice {
 
 /* A context page (ADR 0027): blocks laid out like a notebook page. */
 @layer components {
+  /* The caret of a reply being written sits at the end of its last line, not on a row of its own
+     below it, so it does not jump as the reply grows. */
+  .chat-markdown[data-streaming] > :last-child:not(ul, ol)::after,
+  .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 0.375rem;
+    height: 1rem;
+    margin-inline-start: 0.125rem;
+    vertical-align: -0.125rem;
+    border-radius: 0.125rem;
+    background: color-mix(in oklab, var(--color-foreground) 60%, transparent);
+  }
   .context-page {
     font-size: 0.9375rem;
     line-height: 1.7;
@@ -1547,14 +1579,14 @@ body:has(.onboarding-footer) .usage-notice {
   }
 }
 
-/* A problem shown over the app comes in from above. */
+/* A problem comes into its stack at the bottom right from below. */
 @utility toast-in {
   animation: toast-in 180ms ease-out;
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-0.5rem);
+    transform: translateY(0.5rem);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1909,52 +1941,33 @@ body:has(.onboarding-footer) .usage-notice {
   animation-play-state: paused;
 }
 
-/* The walk through the workspace (components/Tour.tsx): the window dims, the step's element stays lit with a
-   pulse, and a card beside it says what it is for. */
-.tour { position: fixed; inset: 0; z-index: 1000; }
-.tour-dim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.55); backdrop-filter: blur(3px); animation: tour-fade 0.25s ease both; }
-.tour-spot {
-  position: fixed; border-radius: 14px; pointer-events: none;
-  box-shadow: 0 0 0 1.5px var(--primary), 0 0 0 6px color-mix(in oklab, var(--primary) 22%, transparent), 0 0 0 100vmax rgb(0 0 0 / 0.55);
-  transition: top 0.35s var(--ease-tour), left 0.35s var(--ease-tour), width 0.35s var(--ease-tour), height 0.35s var(--ease-tour);
-  animation: tour-fade 0.25s ease both;
+/* A lesson's hint (components/Guide.tsx): the real button is ringed, a card beside it says what it is for, and
+   the app under them works as always. Under the app's own windows, except for a step inside the settings. */
+.guide { --ease-guide: cubic-bezier(0.16, 1, 0.3, 1); position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.guide[data-in-sheet] { position: absolute; z-index: 20; }
+.guide-ring {
+  position: absolute; border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--foreground), 0 0 0 6px color-mix(in oklab, var(--foreground) 18%, transparent);
+  transition: top 0.3s var(--ease-guide), left 0.3s var(--ease-guide), width 0.3s var(--ease-guide), height 0.3s var(--ease-guide);
+  animation: guide-fade 0.25s ease both;
 }
-.tour-spot::after { content: ""; position: absolute; inset: -1.5px; border-radius: inherit; animation: tour-pulse 2.2s ease-out infinite; }
-.tour-card {
-  --ease-tour: cubic-bezier(0.16, 1, 0.3, 1);
-  position: fixed; width: min(22rem, calc(100vw - 24px)); padding: 16px 18px; border-radius: 18px;
+.guide-ring::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; animation: guide-pulse 2.2s ease-out infinite; }
+.guide-card {
+  position: absolute; width: min(21.25rem, calc(100% - 24px)); padding: 14px 16px; border-radius: 18px; pointer-events: auto;
   border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: 0 28px 70px -18px rgb(0 0 0 / 0.55), 0 0 0 1px color-mix(in oklab, var(--primary) 10%, transparent);
+  box-shadow: 0 24px 60px -18px rgb(0 0 0 / 0.5), 0 4px 14px -6px rgb(0 0 0 / 0.25);
+  transition: top 0.3s var(--ease-guide), left 0.3s var(--ease-guide);
+  animation: guide-in 0.3s var(--ease-guide) both;
 }
-.tour { --ease-tour: cubic-bezier(0.16, 1, 0.3, 1); }
-.tour-pop { transition: top 0.35s var(--ease-tour), left 0.35s var(--ease-tour); animation: tour-pop 0.3s var(--ease-tour) both; }
-.tour-center { left: 50%; top: 50%; width: min(25rem, calc(100vw - 24px)); padding: 20px 22px; border-radius: 24px; transform: translate(-50%, -50%); animation: tour-rise 0.4s var(--ease-tour) both; }
-.tour-mark { display: grid; place-items: center; width: 52px; height: 52px; margin-top: 12px; border-radius: 16px; background: color-mix(in oklab, var(--primary) 15%, transparent); color: var(--primary); }
-.tour-dots { display: inline-flex; align-items: center; gap: 5px; }
-.tour-dots i { width: 6px; height: 6px; border-radius: 999px; background: color-mix(in oklab, var(--muted-foreground) 35%, transparent); transition: width 0.3s var(--ease-tour), background-color 0.3s; }
-.tour-dots i[data-past="true"] { background: color-mix(in oklab, var(--primary) 45%, transparent); }
-.tour-dots i[data-on="true"] { width: 18px; background: var(--primary); }
-@keyframes tour-fade { from { opacity: 0; } }
-@keyframes tour-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
-@keyframes tour-rise { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(0.97); } }
-@keyframes tour-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
-
+@keyframes guide-fade { from { opacity: 0; } }
+@keyframes guide-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes guide-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--foreground) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
 
 /* A newer Plural for desktop is out: the dot on the settings button (components/SettingsButton.tsx). */
 .update-dot { animation: update-pulse 2.4s ease-out infinite; }
 @keyframes update-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
 
-/* A step of setup comes in from the side it lies on: from the right going on, from the left going back. */
-.onboarding-step { animation: onboarding-step-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.onboarding-step[data-back] { animation-name: onboarding-step-back; }
-@keyframes onboarding-step-in { from { opacity: 0; transform: translateX(28px); } }
-@keyframes onboarding-step-back { from { opacity: 0; transform: translateX(-28px); } }
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-step { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tour-dim, .tour-spot, .tour-pop, .tour-center { animation: none; }
-  .tour-spot, .tour-pop { transition: none; }
-  .tour-spot::after, .update-dot { animation: none; }
+  .guide-ring, .guide-card { animation: none; transition: none; }
+  .guide-ring::after, .update-dot { animation: none; }
 }

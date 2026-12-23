@@ -237,6 +237,11 @@ def main() -> int:
         BASELINE.write_text(json.dumps(saved, indent=2) + "\n")
     if args.check:
         found = regressions(numbers, machine)
+        if found:
+            # One bad moment of the machine is not a slowdown: a real one is there again.
+            print("over the limit, measured once more", flush=True)
+            slow = [line.split(":")[0] for line in found]
+            found = regressions(measure(args.rounds, slow), machine)
         for line in found:
             print(f"slower than the baseline: {line}", file=sys.stderr)
         return 1 if found else 0

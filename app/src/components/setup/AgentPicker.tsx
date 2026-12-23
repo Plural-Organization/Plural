@@ -10,6 +10,7 @@ import { agent, signInCommand } from "~/state/agent";
 import { ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { CopyBox } from "./CopyBox";
 
 type Group = "apps" | "keys" | "local";
 
@@ -90,7 +91,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
             <SearchField.Group>
               <SearchField.SearchIcon />
               <SearchField.Input placeholder={t("Search providers")} />
-              <SearchField.ClearButton />
+              <SearchField.ClearButton aria-label={t("Clear search")} />
             </SearchField.Group>
           </SearchField>
         ) : null}
@@ -105,7 +106,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
                 role="radio"
                 aria-checked={picked === item.id}
                 onClick={() => setPicked(item.id)}
-                title={item.hint}
+                title={t(item.hint)}
                 className={cn(
                   "provider-card group relative flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border p-2.5 pe-3 text-left outline-none transition-[translate,border-color,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0 active:scale-[0.99]",
                   current && "rim-light",
@@ -157,15 +158,20 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
     }
   };
 
+  // What Plural cannot do here itself is done in a terminal, with this.
+  const byHand = tool === null ? null : !tool.installed ? (tool.canInstall ? null : tool.command) : signInCommand(tool) === null && state !== "ready" ? tool.login : null;
+
   const modelChanged = model !== (preset.saved?.model || preset.models[0] || "");
+  const typed = preset.needsKey ? key.trim() : "";
   const useIt = async () => {
-    if (preset.needsKey && key.trim() !== "") {
-      const saved = await act("key", () => agent.key(preset.id, key), false);
+    // A key is saved once it answered: a mistyped one does not take the place of one that works.
+    const tested = await act("use", () => agent.test(catalog, preset, model || null, typed), false);
+    if (!tested) return;
+    if (typed !== "") {
+      const saved = await act("key", () => agent.key(preset.id, typed), false);
       if (!saved) return;
       setKey("");
     }
-    const tested = await act("use", () => agent.test(catalog, preset, model || null), false);
-    if (!tested) return;
     const used = await act("use", () => agent.use(catalog, preset, model || null));
     if (used) setResult({ ok: true, message: current ? t("Saved. New sessions use {model}.", { model: model || preset.label }) : t("{name} answers. It is now the agent for new sessions.", { name: preset.label }) });
   };
@@ -192,10 +198,12 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
               </Chip>
             ) : null}
           </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">{preset.hint}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">{t(preset.hint)}</p>
         </div>
       </div>
       {preset.readiness.detail && state !== "ready" ? <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning-foreground">{preset.readiness.detail}</p> : null}
+
+      {byHand ? <CopyBox text={byHand} label="Copy the command" /> : null}
 
       {preset.needsKey ? (
         <TextField value={key} onChange={setKey} type="password" name={`key-${preset.id}`}>
@@ -239,7 +247,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
         ) : null}
         {tool !== null && tool.installed && signInCommand(tool) !== null ? (
           <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} title={tool.login} onClick={() => void act("sign", () => agent.signIn(tool.id), false)}>
-            {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {t("Sign in again")}
+            {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {state === "needs_sign_in" ? t("Sign in") : t("Sign in again")}
           </Button>
         ) : null}
         {state === "needs_sdk" && preset.extra ? (
@@ -248,7 +256,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
           </Button>
         ) : null}
         <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => agent.test(catalog, preset, model || null), false)}>
+          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => agent.test(catalog, preset, model || null, typed), false)}>
             {busy === "test" ? <Spinner size="xs" /> : <PlayIcon />} {t("Test")}
           </Button>
           <Button

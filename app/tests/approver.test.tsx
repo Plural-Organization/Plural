@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { SessionState } from "@plural/client";
-import { Requests } from "../src/components/chat/Requests.tsx";
+import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
 import { HandoverBanner } from "../src/components/chat/HandoverBanner.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
@@ -33,7 +33,7 @@ const state = {
 } as unknown as SessionState;
 
 const render = (over: { isHost?: boolean; approver?: boolean }) =>
-  renderToStaticMarkup(<Requests state={state} isHost={over.isHost ?? false} approver={over.approver ?? false} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
+  renderToStaticMarkup(<Requests state={state} requests={waitingRequests(state, over.isHost ?? false, over.approver ?? false, "p_me")} approver={over.approver ?? false} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
 
 test("an approver may allow once or refuse somebody else's call, and nothing that lasts", () => {
   const html = render({ approver: true });
@@ -50,9 +50,12 @@ test("an approver is not asked about their own prompt or about a folder outside 
   expect(html).not.toContain("outside the session");
 });
 
-test("a guest nobody named sees no calls to answer, and the host sees every one", () => {
+test("a guest nobody named sees no calls to answer, and the host sees them one at a time", () => {
   expect(render({})).not.toContain("The agent wants to run");
-  expect(render({ isHost: true }).match(/The agent wants to run/g)).toHaveLength(2);
+  const host = render({ isHost: true });
+  expect(host.match(/The agent wants to run/g)).toHaveLength(1);
+  // The rest wait behind it, counted: two calls and the other request in this state.
+  expect(host).toContain("1 of 3");
 });
 
 test("the host sees who it waits for, and may take the offer back until they say yes", () => {

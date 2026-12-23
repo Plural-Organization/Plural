@@ -12,18 +12,18 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
     ("settings", "environ", "expected"),
     [
         (HostSettings(provider="anthropic"), NO_ENV, ("anthropic", "claude-haiku-5-5")),
-        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-5-mini")),
+        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-5.4-mini")),
         (
-            HostSettings(provider="openai", model="gemini-2.5-pro", base_url=GEMINI),
+            HostSettings(provider="openai", model="gemini-4-neon", base_url=GEMINI),
             NO_ENV,
-            ("openai", "gemini-2.5-flash"),
+            ("openai", "gemini-3.8-flash"),
         ),
         (
             HostSettings(provider="claude_code"),
             {"ANTHROPIC_API_KEY": "k"},
             ("anthropic", "claude-haiku-5-5"),
         ),
-        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-5-mini")),
+        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-5.4-mini")),
     ],
 )
 def test_the_fast_role_uses_a_cheaper_model_the_host_can_reach(
@@ -40,6 +40,14 @@ def test_the_fast_role_uses_a_cheaper_model_the_host_can_reach(
         (HostSettings(provider="anthropic", model="claude-haiku-5-5"), NO_ENV),
         (
             HostSettings(provider="openai", model="x", base_url="https://openrouter.ai/api/v1"),
+            NO_ENV,
+        ),
+        (
+            HostSettings(
+                provider="anthropic",
+                model="MiniMax-M2.7",
+                base_url="https://api.minimax.io/anthropic",
+            ),
             NO_ENV,
         ),
         (HostSettings(provider="claude_code"), NO_ENV),
@@ -75,3 +83,12 @@ def test_a_helper_needs_working_credentials() -> None:
     assert helper is not None
     assert helper.label == "claude-haiku-5-5"
     assert "sk-ant-test-key-123" in helper.secrets
+
+
+def test_the_fast_model_is_not_told_the_main_models_effort() -> None:
+    helper = build_helper(
+        HostSettings(provider="codex_cli", effort="high"), {"OPENAI_API_KEY": "k" * 20}
+    )
+    assert helper is not None
+    assert helper.label == "gpt-5.4-mini"
+    assert helper.provider._effort is None  # type: ignore[attr-defined]  # pyright: ignore

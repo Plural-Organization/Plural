@@ -1,8 +1,9 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Final, Protocol, Self, runtime_checkable
 
+from plural.security.paths import real_path
 from plural.security.secrets import is_credential_store, is_denied_path, is_write_protected
 
 IGNORED_DIRECTORIES: Final = frozenset(
@@ -114,10 +115,14 @@ class Workspace:
     grants: tuple[Grant, ...] = ()
     # Write-protected files the host approved a change to, for one call.
     unlocked: tuple[Path, ...] = ()
+    # The repository the project is a folder of; the project itself when it is not in one.
+    checkout: Path | None = None
 
     @classmethod
     def at(cls, path: Path) -> Self:
-        return cls(path.expanduser().resolve(strict=True))
+        root = real_path(path.expanduser().resolve(strict=True))
+        above = (folder for folder in (root, *root.parents) if (folder / ".git").exists())
+        return cls(root, checkout=next(above, root))
 
     def granting(self, folder: Path, *, write: bool) -> Self:
         return replace(self, grants=(*self.grants, Grant(folder, write)))
@@ -127,37 +132,29 @@ class Workspace:
 
     def write_protected(self, raw: str) -> Path | None:
         """The file a write to `raw` would change, when only the host may approve that change."""
-        candidate = (self.root / raw).resolve()
-        base = self.root if candidate.is_relative_to(self.root) else self._grant_root(candidate)
-        if base is None:
+        candidate = real_path(self.root / raw)
+        if not candidate.is_relative_to(self.root) and self._grant_for(candidate) is None:
             return None
-        return candidate if is_write_protected(candidate.relative_to(base)) else None
+        return candidate if is_write_protected(self._judged(candidate)) else None
 
     def outside(self, raw: str) -> Path | None:
         """The folder a path needs opened, or None when it is inside the workspace or a grant."""
-        candidate = (self.root / raw).resolve()
+        candidate = real_path(self.root / raw)
         if candidate.is_relative_to(self.root) or self._grant_for(candidate) is not None:
             return None
         return candidate if candidate.is_dir() else candidate.parent
 
     def resolve(self, raw: str, *, write: bool = False) -> Path:
-        candidate = (self.root / raw).resolve()
-        if candidate.is_relative_to(self.root):
-            base = self.root
-        else:
+        candidate = real_path(self.root / raw)
+        if not candidate.is_relative_to(self.root):
             grant = self._grant_for(candidate)
             if grant is None:
                 raise PathOutsideWorkspace(f"{raw} is outside the workspace")
             if write and not grant.write:
                 raise PathOutsideWorkspace(f"{raw} is open for reading only")
-            base = grant.root
-        if _denied(candidate, base):
+        if self.closed(candidate):
             raise PathDenied(f"{raw} is protected")
-        if (
-            write
-            and candidate not in self.unlocked
-            and is_write_protected(candidate.relative_to(base))
-        ):
+        if write and candidate not in self.unlocked and is_write_protected(self._judged(candidate)):
             raise PathDenied(f"{raw} makes other programs run things: the host approves changes")
         return candidate
 
@@ -169,23 +166,28 @@ class Workspace:
 
     def is_denied(self, path: Path) -> bool:
         # A walk lists links by their own name; judge the file they open, like `resolve` does.
-        path = path.resolve()
-        if path.is_relative_to(self.root):
-            return _denied(path, self.root)
-        grant = self._grant_for(path)
-        return grant is None or _denied(path, grant.root)
+        path = real_path(path)
+        if not path.is_relative_to(self.root) and self._grant_for(path) is None:
+            return True
+        return self.closed(path)
 
-    def _grant_root(self, path: Path) -> Path | None:
-        grant = self._grant_for(path)
-        return None if grant is None else grant.root
+    def closed(self, path: Path) -> bool:
+        """Whether nobody may open it, a whole folder or one file, whatever the host says."""
+        # A credential store is judged by where it is: a folder opened above it does not open it.
+        return is_denied_path(self._judged(path)) or is_credential_store(path)
 
     def _grant_for(self, path: Path) -> Grant | None:
         return next((grant for grant in self.grants if path.is_relative_to(grant.root)), None)
 
-
-def _denied(path: Path, base: Path) -> bool:
-    # A credential store is judged by where it is: a folder opened above it does not open it.
-    return is_denied_path(path.relative_to(base)) or is_credential_store(path)
+    def _judged(self, path: Path) -> PurePath:
+        """What the rules about names are asked about. The project may itself stand in a folder
+        they close, as a session's own worktree does, so in it that is the path from its root,
+        and in the rest of its repository the path from there. Anywhere else it is the whole path:
+        a folder opened there may be a part of what they close, as `.git` is of `.git/config`."""
+        for top in (self.root, self.checkout):
+            if top is not None and path.is_relative_to(top):
+                return path.relative_to(top)
+        return path
 
 
 class NoBash(Exception):

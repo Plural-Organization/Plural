@@ -2,10 +2,12 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
-import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
+import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
@@ -20,9 +22,14 @@ function timeLeft(timeoutAt: string, now: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// How many requests wait in all, when only the first one is shown. Each card reads it to say "1 of N".
+const Waiting = createContext(0);
+
 /** One thing that waits for an answer: what is asked, why, what it touches, then the answers at
  * the end of the card with the one that goes ahead last. */
 function Card({ icon, tone = "neutral", title, detail, actions, children }: { icon: ReactNode; tone?: "neutral" | "warning"; title: ReactNode; detail?: ReactNode; actions: ReactNode; children?: ReactNode }) {
+  const waiting = useContext(Waiting);
+  const stray = useStrayClicks();
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root density="spacious" className="ask-banner">
@@ -35,9 +42,10 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
               <div className="text-sm leading-snug text-pretty text-foreground">{title}</div>
               {detail ? <div className="text-xs leading-relaxed text-muted-foreground">{detail}</div> : null}
             </div>
+            {waiting > 1 ? <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs text-muted-foreground tabular-nums">{t("1 of {n}", { n: waiting })}</span> : null}
           </div>
           {children ? <div className="flex min-w-0 flex-col gap-2 ps-7.5">{children}</div> : null}
-          <div className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
+          <div onClickCapture={stray} className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
         </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
@@ -47,8 +55,12 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
 function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
   const folder = approval.folder;
-  const who = participantName(state, approval.provenance.initiator_id);
-  const guest = approval.provenance.initiator_role !== "host";
+  const guest = approvalAskedBy(state, approval);
+  const warnings = warningsOf(approval).map((warning) => (
+    <p key={warning} className="text-xs text-destructive-foreground">
+      {warning}
+    </p>
+  ));
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
@@ -75,6 +87,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
     </>
   );
   if (folder) {
+    const who = participantName(state, approval.provenance.initiator_id);
     return (
       <Card
         icon={<FolderOpenIcon />}
@@ -90,7 +103,32 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         actions={actions}
       >
         <pre className="max-h-24 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{folder.folder}</pre>
-        {folder.broad ? <p className="text-xs text-destructive-foreground">{t("This is your whole disk or home folder, not a project.")}</p> : null}
+        {warnings}
+      </Card>
+    );
+  }
+  if (call.name === "remember") {
+    const note = typeof call.args["note"] === "string" ? call.args["note"].trim() : "";
+    const before = typeof call.args["replaces"] === "string" ? call.args["replaces"].trim() : "";
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    return (
+      <Card
+        icon={<BrainIcon />}
+        title={note === "" ? t("Forget this?") : t("Remember this?")}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : t("Every later session in this project will know it"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {note === "" ? t("Forget") : t("Remember")}
+            </Button>
+          </>
+        }
+      >
+        {before !== "" ? <p className="text-xs break-words text-muted-foreground line-through">{before}</p> : null}
+        {note !== "" ? <p className="text-sm break-words">{note}</p> : null}
       </Card>
     );
   }
@@ -103,20 +141,16 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
           {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
-      detail={[guest ? t("{who}'s prompt started this run", { who }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
-      {approval.warnings.map((warning) => (
-        <p key={warning} className="text-xs text-destructive-foreground">
-          {warning}
-        </p>
-      ))}
+      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
+      {warnings}
     </Card>
   );
 }
 
-/** What waits for this person's answer, in the order it is shown and the keys answer it. */
+/** What waits for this person's answer. The session keeps the one on screen first (useKeepShown). */
 export function waitingRequests(state: SessionState, isHost: boolean, approver: boolean, meId: string | null): InboxRequest[] {
   return isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
 }
@@ -262,8 +296,7 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, isHost, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; isHost: boolean; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
-  const requests = waitingRequests(state, isHost, approver, meId);
+export function Requests({ state, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -281,9 +314,13 @@ export function Requests({ state, isHost, approver = false, meId = null, asks, s
       {asks.map((ask) => (
         <Ask key={ask.ask_id} ask={ask} answer={answer} />
       ))}
-      {requests.map((request) => (
-        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
-      ))}
+      {/* Only the first request, the one the keys answer: a run of parallel tool calls would otherwise
+          stack a card each and push the composer off the screen. The next one rises in its place. */}
+      {requests.length > 0 ? (
+        <Waiting.Provider value={requests.length}>
+          <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+        </Waiting.Provider>
+      ) : null}
     </>
   );
 }

@@ -7,35 +7,48 @@ from plural.agent.providers.preset import Preset
 PRESETS: Final[tuple[Preset, ...]] = (
     Preset(
         id="openai",
+        vendor="openai",
+        # Later ones do not call tools here; see `models`.
+        offers_new=False,
         label="OpenAI",
         adapter="openai",
         needs_key=True,
-        models=("gpt-5", "gpt-5-mini"),
+        # The newest that calls tools over Chat Completions with nothing said about effort: later
+        # ones do it only at no effort or not at all, and need the Responses API.
+        models=("gpt-5.4",),
         hint="GPT models with an OpenAI API key",
         key_env=("OPENAI_API_KEY",),
     ),
     Preset(
         id="gemini",
+        vendor="google",
         label="Google Gemini",
         adapter="openai",
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         needs_key=True,
-        models=("gemini-2.5-pro", "gemini-2.5-flash"),
+        models=("gemini-4-neon", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash"),
         hint="Gemini through its OpenAI-compatible endpoint",
         key_env=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     ),
     Preset(
         id="openrouter",
+        vendor="openrouter",
         label="OpenRouter",
         adapter="openai",
         base_url="https://openrouter.ai/api/v1",
         needs_key=True,
-        models=("anthropic/claude-sonnet-5-5", "openai/gpt-5"),
+        models=(
+            "anthropic/claude-sonnet-5.6",
+            "anthropic/claude-fable-5.2",
+            "openai/gpt-6.3-astra",
+            "google/gemini-4-neon",
+        ),
         hint="Many models behind one key",
         key_env=("OPENROUTER_API_KEY",),
     ),
     Preset(
         id="groq",
+        vendor="groq",
         label="Groq",
         adapter="openai",
         base_url="https://api.groq.com/openai/v1",
@@ -46,6 +59,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="deepseek",
+        vendor="deepseek",
         label="DeepSeek",
         adapter="openai",
         base_url="https://api.deepseek.com",
@@ -56,6 +70,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="nvidia",
+        vendor="nvidia",
         label="NVIDIA NIM",
         adapter="openai",
         base_url="https://integrate.api.nvidia.com/v1",
@@ -70,6 +85,9 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="azure",
+        vendor="azure",
+        # A deployment has a name of its own.
+        offers_new=False,
         label="Azure OpenAI",
         adapter="openai",
         needs_key=True,
@@ -97,6 +115,9 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="amazon_bedrock",
+        vendor="amazon-bedrock",
+        # Which of them a region and this endpoint take is not in the list.
+        offers_new=False,
         label="Amazon Bedrock API key",
         adapter="openai",
         needs_key=True,
@@ -106,6 +127,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="ant_ling",
+        vendor="bailing",
         label="Ant Ling",
         adapter="openai",
         base_url="https://api.ant-ling.com/v1",
@@ -115,6 +137,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="baseten",
+        vendor="baseten",
         label="Baseten",
         adapter="openai",
         base_url="https://inference.baseten.co/v1",
@@ -123,6 +146,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="cerebras",
+        vendor="cerebras",
         label="Cerebras",
         adapter="openai",
         base_url="https://api.cerebras.ai/v1",
@@ -133,6 +157,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="cloudflare_workers_ai",
+        vendor="cloudflare-workers-ai",
         label="Cloudflare Workers AI",
         adapter="openai",
         needs_key=True,
@@ -141,6 +166,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="fireworks",
+        vendor="fireworks-ai",
         label="Fireworks",
         adapter="openai",
         base_url="https://api.fireworks.ai/inference/v1",
@@ -151,6 +177,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="huggingface",
+        vendor="huggingface",
         label="Hugging Face",
         adapter="openai",
         base_url="https://router.huggingface.co/v1",
@@ -161,6 +188,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="kimi_coding",
+        vendor="kimi-code-plan-global",
         label="Kimi For Coding",
         adapter="openai",
         base_url="https://api.kimi.com/coding/v1",
@@ -170,6 +198,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="mistral",
+        vendor="mistral",
         label="Mistral",
         adapter="openai",
         base_url="https://api.mistral.ai/v1",
@@ -180,6 +209,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="moonshotai",
+        vendor="moonshotai",
         label="Moonshot AI",
         adapter="openai",
         base_url="https://api.moonshot.ai/v1",
@@ -190,6 +220,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="moonshotai_cn",
+        vendor="moonshotai-cn",
         label="Moonshot AI China",
         adapter="openai",
         base_url="https://api.moonshot.cn/v1",
@@ -200,6 +231,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="qwen_token_plan",
+        vendor="alibaba-token-plan",
         label="Qwen Token Plan",
         adapter="openai",
         base_url="https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
@@ -209,6 +241,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="qwen_token_plan_cn",
+        vendor="alibaba-token-plan-cn",
         label="Qwen Token Plan China",
         adapter="openai",
         base_url="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
@@ -218,6 +251,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="qwen_token_plan_individual",
+        vendor="alibaba-token-plan",
         label="Qwen Token Plan Individual",
         adapter="openai",
         base_url="https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
@@ -227,6 +261,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="together",
+        vendor="togetherai",
         label="Together AI",
         adapter="openai",
         base_url="https://api.together.ai/v1",
@@ -237,6 +272,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="xai",
+        vendor="xai",
         label="xAI",
         adapter="openai",
         base_url="https://api.x.ai/v1",
@@ -247,6 +283,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="xiaomi",
+        vendor="xiaomi",
         label="Xiaomi MiMo",
         adapter="openai",
         base_url="https://api.xiaomimimo.com/v1",
@@ -256,6 +293,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="xiaomi_token_plan_cn",
+        vendor="xiaomi-token-plan-cn",
         label="Xiaomi Token Plan China",
         adapter="openai",
         base_url="https://token-plan-cn.xiaomimimo.com/v1",
@@ -265,6 +303,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="xiaomi_token_plan_ams",
+        vendor="xiaomi-token-plan-ams",
         label="Xiaomi Token Plan Amsterdam",
         adapter="openai",
         base_url="https://token-plan-ams.xiaomimimo.com/v1",
@@ -274,6 +313,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="xiaomi_token_plan_sgp",
+        vendor="xiaomi-token-plan-sgp",
         label="Xiaomi Token Plan Singapore",
         adapter="openai",
         base_url="https://token-plan-sgp.xiaomimimo.com/v1",
@@ -283,6 +323,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="zai",
+        vendor="zai-coding-plan",
         label="Z.AI Coding Plan",
         adapter="openai",
         base_url="https://api.z.ai/api/coding/paas/v4",
@@ -292,6 +333,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
     ),
     Preset(
         id="zai_coding_cn",
+        vendor="zhipuai-coding-plan",
         label="Z.AI Coding Plan China",
         adapter="openai",
         base_url="https://open.bigmodel.cn/api/coding/paas/v4",

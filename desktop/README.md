@@ -84,7 +84,7 @@ Every session this app hosts or joined, on one screen. Each card says what the a
 
 ### Quick prompt
 
-`⌥Space` opens a prompt box from anywhere on the Mac. Type, pick the session, press Enter.
+`⌥Space` opens a prompt box from anywhere on the computer. Type, pick the session, press Enter.
 
 ![The quick prompt over mission control, with two sessions to send to](docs/images/quick-prompt.png)
 
@@ -99,6 +99,10 @@ When the agent needs a decision, it stops and asks. Pick an answer with the mous
 The Changes tab reads git in the session's folder, also when it holds several repositories: pick one, switch its branch, fetch and pull. It shows changed files with line counts, staging, discarding (it always asks first) and a commit box that can write the message for you. Click a file and every change opens in a wide view, in one column or side by side, with the code coloured and the changed words marked; there each change can be staged or discarded by itself.
 
 ![The changes of a repository side by side, beside the Changes tab](docs/images/changes.png)
+
+### Terminal
+
+The host can open terminals in the session's folder: a card on the right, with a tab for each. They are your own shell, and nobody in the session sees them or can ask for them; the agent does not read them either. A local address a program prints can be shown in the preview, and text you select can be added to your message; both say that everyone in the session will see it. What runs goes on while the card is closed, and ends with the session or the app. There are no terminals in a browser or in a session you joined.
 
 ### Branches
 
@@ -178,7 +182,7 @@ The packaged app is signed ad hoc and not notarized yet, so macOS asks for confi
 
 ## Updating
 
-On a Mac the installed app updates itself: **Settings, About, Updates** and **File, Check for Updates…** look at the newest release of Plural, and **Update and restart** downloads the zip of this chip, checks it against the release's `.sha256`, unpacks it beside the app and swaps it in after the app quits. The built-in Electron updater needs a Developer ID signature; this one does not, and a file the app downloads itself carries no quarantine mark. It needs the folder holding `Plural.app` to be writable (Applications is, for an admin), and a release without a checksum file is announced but not installed. The new app replaces the engine's daemon when it opens.
+On a Mac the installed app updates itself, and never restarts by itself. When it starts, and every few hours, it looks at the newest release of Plural and downloads the zip of this chip in the background, checks it against the release's `.sha256` and unpacks it beside the app. Then a card in the sidebar says it is ready, with **Restart** and **Later**; **Settings, About, Updates** and **File, Check for Updates…** offer the restart too. Whoever does not restart gets the new version when they quit: the apps are swapped after the old one has ended (not when the computer shuts down, which could cut the swap in half). A restart stops the sessions this app runs, as quitting does, and asks first when a program still runs in a terminal. The built-in Electron updater needs a Developer ID signature; this one does not, and a file the app downloads itself carries no quarantine mark. It needs the folder holding `Plural.app` to be writable (Applications is, for an admin), and a release without a checksum file is not installed. The new app replaces the engine's daemon when it opens.
 
 ## How the app finds the engine
 
@@ -199,14 +203,14 @@ English, Russian (Русский), Kazakh (Қазақша) and Chinese (中文).
 
 ## Keyboard shortcuts
 
-On Windows and Linux, `⌘` is `Ctrl`.
+On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gives other keys to the first ones here: the quick prompt, search (`⌘K`), a new session, joining, mission control, back and forward (`⌘[` `⌘]`), the sidebar, session details, the board, the preview and the microphone.
 
 | Shortcut | Where | What it does |
 | --- | --- | --- |
 | `⌘N` | Anywhere | New session in the most recent project (or pick a folder) |
 | `⌘J` | Anywhere | Join a session with a link |
 | `⌘⇧M` | Anywhere | Show or hide mission control |
-| `⌥Space` | Anywhere on the Mac | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator, `off` turns it off |
+| `⌥Space` | Any app | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator over the one in Settings, `off` turns it off |
 | `⌘B` | Anywhere | Show or hide the sidebar |
 | `⌥↑` `⌥↓` | Anywhere | Previous or next channel, discussion, session or message in the sidebar; it opens when you let go, `Esc` cancels |
 | `⇧↑` `⇧↓` | Outside a field with text | The same |
@@ -216,6 +220,7 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
+| `` ⌃` `` | Session you host | Show or hide the terminal |
 | `⌘⇧B` | Session | Show or hide the board |
 | `⌘⇧V` | Message box | Start or stop the microphone |
 | Hold `⌥` | Message box | Talk while held, when "Hold ⌥ to talk" is on in Settings, Chat |

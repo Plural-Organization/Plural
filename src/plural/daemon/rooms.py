@@ -26,6 +26,7 @@ READY_TIMEOUT_S = 60.0
 TAKEOVER_TIMEOUT_S = 15 * 60.0
 STOP_TIMEOUT_S = 8.0
 CONTROL_TIMEOUT_S = 90.0
+COMPLAINT_BYTES = 4096
 # Under this much memory the idle host's ~65 MB weighs more than the second it saves a new room:
 # an 8 GB Mac is already swapping. A margin over 8 GiB, since the OS reports a little less.
 WARM_HOST_MIN_MEMORY = 12 * 2**30
@@ -83,11 +84,20 @@ class HostControl:
 
     def __init__(self, process: asyncio.subprocess.Process) -> None:
         assert process.stdout is not None
+        assert process.stderr is not None
         self._process = process
         self._pending: dict[str, asyncio.Future[dict[str, object]]] = {}
         # Told the host's new links when it moves or renews its token, unasked.
         self.on_links: Callable[[Mapping[str, object]], None] | None = None
         self.reading = asyncio.create_task(self._read(process.stdout))
+        # The end of what the host wrote to stderr, for the log when it stops by itself.
+        self.complaint = b""
+        self.listening = asyncio.create_task(self._listen(process.stderr))
+
+    async def _listen(self, stream: asyncio.StreamReader) -> None:
+        """Reads stderr for as long as the host runs: a full pipe would stop it mid-work."""
+        while chunk := await stream.read(COMPLAINT_BYTES):
+            self.complaint = (self.complaint + chunk)[-COMPLAINT_BYTES:]
 
     async def _read(self, stream: asyncio.StreamReader) -> None:
         try:
@@ -232,12 +242,16 @@ class Rooms:
             self._idle = None
             log.info("daemon.warm_host_unavailable", error=str(error))
 
-    async def _spawn(self, arguments: list[str]) -> asyncio.subprocess.Process:
-        """A host process for these `host` arguments: the idle one if there is one."""
+    async def _spawn(
+        self, arguments: list[str], takeover: str | None
+    ) -> asyncio.subprocess.Process:
+        """A host process for these `host` arguments: the idle one if there is one. A link to take
+        a room over with holds a person's pass, so it is not among the arguments a process shows."""
         idle, self._idle = self._idle, None
         if idle is not None and idle.returncode is None and idle.stdin is not None:
             try:
-                idle.stdin.write(json.dumps(["host", *arguments]).encode() + b"\n")
+                told = [*arguments, "--takeover", takeover] if takeover else arguments
+                idle.stdin.write(json.dumps(["host", *told]).encode() + b"\n")
                 await idle.stdin.drain()
             except OSError:
                 await self._stop(idle)
@@ -253,6 +267,7 @@ class Rooms:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env={**os.environ, "PLURAL_TAKEOVER": takeover} if takeover else None,
         )
         self._replenish()
         return process
@@ -281,13 +296,15 @@ class Rooms:
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
+        notes_in: Path | None = None,
     ) -> Room:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
         with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
         With `local` the room stays on this computer: no relay, and a link only it reaches.
         With `relay_on_request` it is off the relay until `set_relay`, unless others come to it.
         `channel` shares the room on the hub, with `audience` there; without it the room is private,
-        and `organization` says which one it is listed under on this computer."""
+        and `organization` says which one it is listed under on this computer.
+        `notes_in` is the project whose notes the agent keeps, when that is not `folder`."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
@@ -304,6 +321,7 @@ class Rooms:
                 channel,
                 audience,
                 organization,
+                notes_in,
             )
         finally:
             self._starting -= 1
@@ -321,6 +339,7 @@ class Rooms:
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
+        notes_in: Path | None = None,
     ) -> Room:
         arguments = ["--json", "--workspace", str(folder)]
         if local:
@@ -328,8 +347,6 @@ class Rooms:
             arguments += ["--local", "--port", str(free_port())]
         if resume:
             arguments += ["--room", resume]
-        if takeover:
-            arguments += ["--takeover", takeover]
         if title:
             arguments += ["--title", title]
         if name:
@@ -342,19 +359,36 @@ class Rooms:
                 arguments += ["--audience", audience]
         if organization:
             arguments += ["--organization", organization]
+        if notes_in:
+            arguments += ["--notes-in", str(notes_in)]
         try:
-            process = await self._spawn(arguments)
+            process = await self._spawn(arguments, takeover)
         except OSError as error:
             raise RoomError("host_missing", f"could not run {self._command[0]}: {error}") from error
-        assert process.stdout is not None
+        try:
+            return await self._greet(process, folder, title, agent, takeover, organization, local)
+        except BaseException:
+            # Also when whoever asked is gone (a phone that lost its connection): nobody would
+            # know this host, and it holds the session.
+            await self._stop(process)
+            raise
+
+    async def _greet(
+        self,
+        process: asyncio.subprocess.Process,
+        folder: Path,
+        title: str | None,
+        agent: AgentConfig | None,
+        takeover: str | None,
+        organization: str | None,
+        local: bool,
+    ) -> Room:
+        """The room of a host that was just started, once it is ready and runs its agent."""
         try:
             ready = await asyncio.wait_for(
                 self._read_ready(process), TAKEOVER_TIMEOUT_S if takeover else READY_TIMEOUT_S
             )
-        except (TimeoutError, RoomError) as error:
-            await self._stop(process)
-            if isinstance(error, RoomError):
-                raise
+        except TimeoutError as error:
             raise RoomError("host_timeout", "the host did not start in time") from error
         room = Room(
             room=str(ready["room"]),
@@ -371,11 +405,7 @@ class Rooms:
         )
         room.control.on_links = room.readdress
         if agent is not None:
-            try:
-                room.agent = await room.control.configure(agent)
-            except RoomError:
-                await self._stop(process)
-                raise
+            room.agent = await room.control.configure(agent)
         self._rooms[room.room] = room
         room.watcher = asyncio.create_task(self._forget_when_done(room))
         return room
@@ -399,10 +429,14 @@ class Rooms:
                             return message
 
     async def _forget_when_done(self, room: Room) -> None:
-        await room.process.wait()
+        code = await room.process.wait()
         room.control.reading.cancel()
         self._rooms.pop(room.room, None)
-        log.info("daemon.room_ended", room=room.room)
+        # A program the host left behind may still hold the pipe: what came by now will do.
+        await asyncio.wait({room.control.listening}, timeout=1)
+        room.control.listening.cancel()
+        complaint = room.control.complaint.decode(errors="replace").strip()
+        log.info("daemon.room_ended", room=room.room, code=code, error=complaint[-300:] or None)
 
     async def set_agent(self, room_id: str, agent: AgentConfig) -> str | None:
         """Switch a room's agent. None if there is no such room."""

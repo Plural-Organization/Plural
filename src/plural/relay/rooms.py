@@ -18,6 +18,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from plural.protocol.relay import (
     MAX_RELAY_FRAME_BYTES,
+    NO_ROOM,
     RELAY_MESSAGES,
     RelayClosed,
     RelayFrame,
@@ -47,6 +48,8 @@ CLOSE_SLOW = 4408
 KEPT_ROOMS_PER_HOSTED = 4
 # Said with CLOSE_RATE_LIMITED to a host or computer that sent more than the relay carries.
 TOO_MUCH_REASON = "this computer sent more than the relay carries at once: it will reconnect"
+# Said with it to a guest who was not let in yet; the client shows it to the person.
+TOO_MANY_REASON = "Too many connections from this network at once. Plural keeps trying."
 # A relay run with --require-account: the host sent no certificate, or one that does not hold.
 CLOSE_ACCOUNT_REQUIRED = 4402
 CLOSE_ACCOUNT_INVALID = 4403
@@ -272,7 +275,7 @@ class Rooms:
     async def serve_host(self, socket: WebSocket, room_id: str) -> None:
         await socket.accept()
         peer = self._peer(socket)
-        if not self._gate.take(peer):
+        if not self._gate.take(peer, host=True):
             await socket.close(CLOSE_RATE_LIMITED)
             return
         await self._serve_host(socket, room_id, peer)
@@ -281,7 +284,7 @@ class Rooms:
         await socket.accept()
         peer = self._peer(socket)
         if not self._gate.admit(peer, host=False):
-            await socket.close(CLOSE_RATE_LIMITED)
+            await socket.close(CLOSE_RATE_LIMITED, TOO_MANY_REASON)
             return
         try:
             await self._serve_guest(socket, room_id, peer)
@@ -495,7 +498,7 @@ class Rooms:
             await socket.close(CLOSE_NO_HOST)
             return
         if len(room.guests) >= self._limits.max_guests_per_room:
-            await socket.close(CLOSE_RATE_LIMITED)
+            await socket.close(CLOSE_RATE_LIMITED, NO_ROOM)
             return
         connection_id = f"g_{secrets.token_hex(8)}"
         outbox = room.guests[connection_id] = Outbox(
@@ -504,14 +507,17 @@ class Rooms:
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         seen = {"room": room_id, "host": room.public_key, "peer": peer, "conn": connection_id}
         self.journal.record("guest_joined", **seen)
+        silence = self._limits.opening_timeout_s
         try:
             while True:
-                text = await receive_text(socket)
+                # Who opens a connection and says nothing holds one of the room's places.
+                text = await asyncio.wait_for(receive_text(socket), silence)
+                silence = None
                 if len(text.encode()) > self._limits.max_message_bytes:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
                 if not bucket.take():
-                    await socket.close(CLOSE_RATE_LIMITED)
+                    await socket.close(CLOSE_RATE_LIMITED, TOO_MUCH_REASON)
                     return
                 frame = RelayFrame(conn=connection_id, data=text).model_dump_json()
                 if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
@@ -526,8 +532,8 @@ class Rooms:
                     return
         except WebSocketDisconnect:
             pass
-        except ValueError:
-            # Not the protocol: a binary frame, or JSON that is not a relay message.
+        except (ValueError, TimeoutError):
+            # Not the protocol: a binary frame, or nothing at all.
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
         finally:

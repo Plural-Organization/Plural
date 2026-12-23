@@ -1,15 +1,22 @@
+import asyncio
 import json
+import os
+import subprocess
+import sys
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
 from pydantic import JsonValue
+from tests.system_env import full_disk, unix_only
 
 from plural.agent.sandbox import local
 from plural.agent.sandbox.base import PathDenied, PathOutsideWorkspace, Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, args_schema
+from plural.agent.tools.core import search
 from plural.agent.tools.registry import ToolRegistry, builtin_tools
-from plural.agent.tools.truncation import OUTPUTS_KEPT, FullOutputs
+from plural.agent.tools.truncation import OUTPUTS_KEPT, FullOutputs, truncate_head, truncate_tail
 
 
 @pytest.fixture
@@ -60,6 +67,31 @@ async def test_edit_requires_unique_match(ctx: ToolCtx) -> None:
         await run(ctx, "edit", path="src/app.py", old="missing", new="x")
 
 
+async def test_a_miss_by_indentation_says_where_the_text_is(ctx: ToolCtx) -> None:
+    (ctx.workspace.root / "src" / "deep.py").write_text("def f():\n        if x:\n        go()\n")
+    with pytest.raises(ToolError, match="lines 2-3 differ from it only in indentation"):
+        await run(ctx, "edit", path="src/deep.py", old="    if x:\n    go()", new="go()")
+
+
+async def test_grep_shows_what_is_around_a_match_or_only_the_files(ctx: ToolCtx) -> None:
+    lines = [f"line {number}" for number in range(1, 21)]
+    lines[4] = lines[6] = lines[15] = "needle"
+    (ctx.workspace.root / "long.txt").write_text("\n".join(lines))
+    around = await run(ctx, "grep", pattern="needle", context=1)
+    assert around.splitlines() == [
+        "long.txt-4: line 4",
+        "long.txt:5: needle",
+        "long.txt-6: line 6",
+        "long.txt:7: needle",
+        "long.txt-8: line 8",
+        "--",
+        "long.txt-15: line 15",
+        "long.txt:16: needle",
+        "long.txt-17: line 17",
+    ]
+    assert await run(ctx, "grep", pattern="needle", files_only=True) == "long.txt (3)"
+
+
 async def test_edit_replace_all(ctx: ToolCtx) -> None:
     (ctx.workspace.root / "src" / "names.py").write_text("a = 1\nb = a\nc = a\n")
     with pytest.raises(ToolError, match="matches 3 times"):
@@ -99,6 +131,17 @@ async def test_a_file_changed_after_reading_is_not_overwritten(ctx: ToolCtx) -> 
     await run(ctx, "edit", path="src/app.py", old="value = 1", new="value = 2")
     await run(ctx, "edit", path="src/app.py", old="value = 2", new="value = 3")
     assert target.read_text().endswith("value = 3\n")
+
+
+@unix_only
+async def test_a_change_the_disk_has_no_room_for_leaves_the_file(ctx: ToolCtx) -> None:
+    target = ctx.workspace.root / "src" / "app.py"
+    target.write_text("value = 1\n" * 1000)
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        await run(ctx, "edit", path="src/app.py", old="1", new="2", replace_all=True)
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        await run(ctx, "write", path="src/app.py", content="value = 2\n" * 1000)
+    assert target.read_text() == "value = 1\n" * 1000
 
 
 async def test_write_grep_glob(ctx: ToolCtx) -> None:
@@ -180,6 +223,14 @@ async def test_bash_reports_when_the_captured_output_is_truncated(
         await run(ctx, "read", path="output:1")
 
 
+def test_a_line_too_long_is_cut_where_the_output_is_not_wanted() -> None:
+    assert truncate_head("first\n" + "x" * 90, max_bytes=20) == "first\n[truncated 1 lines]"
+    cut = truncate_head("abcdef\nlast", max_bytes=4)
+    assert cut == "abcd\n[truncated 1 lines and one long line]"
+    assert truncate_tail("abcdef", max_bytes=4) == "[truncated one long line]\ncdef"
+    assert truncate_tail("first\nlast", max_bytes=5) == "[truncated 1 lines]\nlast"
+
+
 def test_only_the_latest_outputs_are_kept() -> None:
     outputs = FullOutputs()
     refs = [outputs.keep(str(n)) for n in range(OUTPUTS_KEPT + 1)]
@@ -210,6 +261,120 @@ async def test_a_search_with_more_matches_than_it_shows_says_so(ctx: ToolCtx) ->
     )
     few = await run(ctx, "grep", pattern="hit 44[0-9]")
     assert "[the first" not in few
+
+
+SLOW_PATTERN = r"(.+)+\x00"
+
+
+async def test_a_search_that_would_never_end_is_stopped_and_holds_nobody_up(
+    ctx: ToolCtx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (ctx.workspace.root / "notes.txt").write_text("An ordinary line of an ordinary project.\n")
+    monkeypatch.setattr(search, "LIMIT_S", 1)
+    searching = asyncio.create_task(run(ctx, "grep", pattern=SLOW_PATTERN))
+    turns = 0
+    while not searching.done():
+        await asyncio.sleep(0.01)
+        turns += 1
+    with pytest.raises(ToolError, match="simpler pattern"):
+        await searching
+    assert turns > 20
+
+
+def test_a_search_left_alone_ends_itself() -> None:
+    asked = search.Search(SLOW_PATTERN, False, 0, [__file__])
+    code = (
+        "from plural.agent.tools.core import search\nsearch.LIMIT_S = -4\nsearch.main()"  # In 1 s.
+    )
+    ended = subprocess.run(
+        [sys.executable, "-c", code],
+        input=json.dumps(asdict(asked)).encode(),
+        capture_output=True,
+        timeout=30,
+    )
+    assert (ended.returncode, ended.stdout) == (1, b"")
+
+
+async def test_a_search_goes_past_what_cannot_be_read(ctx: ToolCtx) -> None:
+    root = ctx.workspace.root
+    (root / "a.txt").symlink_to("nowhere")
+    (root / "film.bin").write_bytes(b"\0needle\n")
+    with (root / "huge.log").open("wb") as file:
+        file.write(b"needle\n")
+        file.truncate(60_000_000)
+    (root / "z.txt").write_text("needle\n")
+    assert await run(ctx, "grep", pattern="needle") == (
+        "z.txt:1: needle\n[not searched, too large or unreadable: 2]"
+    )
+    (root / "b.txt").symlink_to("b.txt")
+    assert "z.txt:1: needle" in await run(ctx, "grep", pattern="needle")
+    assert "z.txt" in await run(ctx, "glob", pattern="*.txt")
+
+
+async def test_a_link_that_leads_to_itself_stops_no_tool(
+    ctx: ToolCtx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (ctx.workspace.root / "ok.txt").write_text("needle\n")
+    (ctx.workspace.root / "round").write_text("")
+    resolve = Path.resolve
+
+    def as_python_312_does(self: Path, strict: bool = False) -> Path:
+        if self.name == "round":
+            raise RuntimeError("Symlink loop")
+        return resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", as_python_312_does)
+    assert "ok.txt" in await run(ctx, "ls", path=".")
+    assert "ok.txt" in await run(ctx, "glob", pattern="*.txt")
+    assert "ok.txt:1" in await run(ctx, "grep", pattern="needle")
+
+
+@unix_only
+async def test_only_files_with_contents_are_read(ctx: ToolCtx) -> None:
+    root = ctx.workspace.root
+    os.mkfifo(root / "pipe")
+    with pytest.raises(OSError, match="not a file with contents"):
+        await asyncio.wait_for(run(ctx, "read", path="pipe"), 2)
+    assert "(no matches)" in await run(ctx, "grep", pattern="x")
+    # Outside the project: on Linux the name of an open file leads to the file itself.
+    log = root.parent / f"{root.name}.log"
+    log.write_text("private\n")
+    opened = replace(ctx, workspace=ctx.workspace.granting(Path("/dev"), write=False))
+    with log.open("rb") as held:
+        for name in (f"/dev/fd/{held.fileno()}", "/dev/zero"):
+            with pytest.raises((OSError, PathOutsideWorkspace)):
+                await run(opened, "read", path=name)
+
+
+async def test_a_file_too_large_to_read_at_once_says_what_to_do(ctx: ToolCtx) -> None:
+    with (ctx.workspace.root / "huge.log").open("wb") as file:
+        file.truncate(60_000_000)
+    with pytest.raises(OSError, match="use a command that takes the part"):
+        await run(ctx, "read", path="huge.log")
+
+
+async def test_a_file_keeps_its_line_ends(ctx: ToolCtx) -> None:
+    file = ctx.workspace.root / "a.bat"
+    file.write_bytes(b"one\r\ntwo\r\nthree\r\n")
+    await run(ctx, "edit", path="a.bat", old="one\ntwo\n", new="1\n2\n")
+    await run(ctx, "edit", path="a.bat", old="three", new="3\r\n4\n5")
+    assert file.read_bytes() == b"1\r\n2\r\n3\r\n4\r\n5\r\n"
+    diff = await run(ctx, "write", path="a.bat", content="1\n2\nend\n")
+    assert file.read_bytes() == b"1\r\n2\r\nend\r\n"
+    assert "\n-1" not in diff
+    # With both kinds in one file, nothing but the place that is changed.
+    mixed = ctx.workspace.root / "mixed.txt"
+    mixed.write_bytes(b"one\ntwo\r\nthree\r\nfour\n")
+    await run(ctx, "edit", path="mixed.txt", old="two\nthree", new="2\n3")
+    await run(ctx, "edit", path="mixed.txt", old="four\n", new="4\n5\n")
+    assert mixed.read_bytes() == b"one\n2\r\n3\r\n4\n5\n"
+
+
+async def test_a_file_in_another_encoding_can_be_replaced(ctx: ToolCtx) -> None:
+    file = ctx.workspace.root / "old.txt"
+    file.write_bytes("привет\n".encode("cp1251"))
+    assert "+hello" in await run(ctx, "write", path="old.txt", content="hello\n")
+    assert file.read_bytes() == b"hello\n"
 
 
 async def test_reading_past_the_end_says_how_long_the_file_is(ctx: ToolCtx) -> None:

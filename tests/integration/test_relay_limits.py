@@ -4,6 +4,7 @@ import urllib.request
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import pytest
 import uvicorn
@@ -12,10 +13,19 @@ from tests.e2e.support import free_port
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
-from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
+from plural.client import reconnect
+from plural.client.reconnect import JoinLink, SessionClient
+from plural.protocol.commands import ClientInfo
+from plural.protocol.relay import NO_ROOM, RelayClosed, RelayFrame, RelayOpen
 from plural.relay.app import create_app
 from plural.relay.limits import PeerGate, RelayLimits, peer_of
-from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
+from plural.relay.rooms import (
+    CLOSE_NO_HOST,
+    CLOSE_RATE_LIMITED,
+    CLOSE_ROOM_TAKEN,
+    TOO_MANY_REASON,
+    TOO_MUCH_REASON,
+)
 from plural.security.tokens import TokenSigner
 
 
@@ -219,11 +229,44 @@ async def test_a_flood_of_connections_from_one_address_is_slowed() -> None:
     limits = RelayLimits(connect_burst=3, connects_per_second=0.001, max_guests_per_peer=100)
     async with running_relay(limits) as relay:
         host = await relay.host("r_1")
-        sockets = [await relay.guest("r_1") for _ in range(2)]
+        sockets = [await relay.guest("r_1") for _ in range(3)]
         refused = await relay.guest("r_1")
         assert await closed_with(refused) == CLOSE_RATE_LIMITED
         assert await alive(host)
         assert await alive(sockets[0])
+
+
+async def test_guests_who_knock_too_often_do_not_keep_out_the_hosts_of_their_network() -> None:
+    limits = RelayLimits(connect_burst=3, connects_per_second=0.001)
+    async with running_relay(limits) as relay:
+        for _ in range(3):
+            assert await closed_with(await relay.guest("r_away")) == CLOSE_NO_HOST
+        assert await closed_with(await relay.guest("r_away")) == CLOSE_RATE_LIMITED
+        assert await alive(await relay.host("r_1"))
+
+
+async def test_a_client_asks_rarely_for_a_room_whose_host_is_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    asleep = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        await asleep(0)
+
+    async with running_relay(RelayLimits()) as relay:
+        client = SessionClient(
+            JoinLink(url=f"ws://{relay.url}/r_away", room="r_away", invite="i"),
+            name="Alia",
+            client=ClientInfo(kind="test", version="0"),
+        )
+        monkeypatch.setattr(reconnect, "asyncio", SimpleNamespace(sleep=sleep))
+        listening = asyncio.ensure_future(anext(client.events()))
+        while len(waits) < 9:
+            await asleep(0.01)
+        listening.cancel()
+    assert waits[:9] == [0.25, 0.5, 1, 2, 4, 8, 15, 15, 15]
 
 
 async def test_a_proxy_header_tells_clients_apart_only_when_proxies_are_configured() -> None:
@@ -299,3 +342,27 @@ async def test_the_oldest_room_nobody_holds_makes_way_when_the_relay_keeps_too_m
         # r_0 was forgotten, so another key may open it; r_1 is still kept for its host.
         assert await alive(await relay.host("r_0"))
         assert await closed_with(await relay.host("r_2")) == CLOSE_ROOM_TAKEN
+
+
+async def test_a_full_room_says_so_before_the_guest_is_let_in() -> None:
+    async with running_relay(RelayLimits(max_guests_per_room=1)) as relay:
+        await relay.host("r_1")
+        await settle(relay, 1)
+        first, second = await relay.guest("r_1"), await relay.guest("r_1")
+        with pytest.raises(ConnectionClosed) as refused:
+            await second.recv()
+        assert refused.value.rcvd is not None
+        assert (refused.value.rcvd.code, refused.value.rcvd.reason) == (4429, NO_ROOM)
+        assert await alive(first)
+    # A close reason has 123 bytes.
+    assert all(len(text.encode()) <= 123 for text in (NO_ROOM, TOO_MANY_REASON, TOO_MUCH_REASON))
+
+
+async def test_a_guest_who_says_nothing_does_not_keep_a_place() -> None:
+    async with running_relay(RelayLimits(opening_timeout_s=0.2)) as relay:
+        await relay.host("r_1")
+        await settle(relay, 1)
+        silent, speaking = await relay.guest("r_1"), await relay.guest("r_1")
+        await speaking.send("hello")
+        assert await closed_with(silent) == 4400
+        assert await alive(speaking)

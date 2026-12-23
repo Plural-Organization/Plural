@@ -3,6 +3,8 @@ a bare one so that nothing of the developer's reaches it."""
 
 import os
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 
 import pytest
 
@@ -23,3 +25,17 @@ BARE_ENV: dict[str, str] = (
 unix_only = pytest.mark.skipif(
     sys.platform == "win32", reason="checks Unix file modes or runs a script as a program"
 )
+
+
+@contextmanager
+def full_disk() -> Generator[None]:
+    """Lets no file grow past 4096 bytes, so writing a longer one runs out in the middle."""
+    assert sys.platform != "win32"
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (4096, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))

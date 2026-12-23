@@ -1,4 +1,5 @@
 import asyncio
+import random
 import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -6,17 +7,25 @@ from typing import Final, Self
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from pydantic import ValidationError
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from plural.client.connection import CommandRejected, Wire
 from plural.client.projection import Projection
 from plural.protocol.codec import ProtocolError, decode_event, decode_record
 from plural.protocol.commands import ClientInfo, Command, HubProof, SessionHello
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
-from plural.protocol.events import Event, JoinRefused, SessionSnapshot, SessionWelcome
+from plural.protocol.events import Event, JoinRefused, SessionLive, SessionSnapshot, SessionWelcome
 
 INITIAL_DELAY_S: Final = 0.25
 MAX_DELAY_S: Final = 2.0
+# A computer that is away may be so for days, and the relay counts every knock from this network.
+AWAY_MAX_DELAY_S: Final = 15.0
+# With no place in the room everybody waits for one: rarely, and not all at the same moment.
+NO_ROOM_DELAY_S: Final = 10.0
+# The relay's close code for one connection too many (`relay/rooms.py`).
+CLOSE_RATE_LIMITED: Final = 4429
+# And for a room whose host is not connected.
+CLOSE_NO_HOST: Final = 4404
 HOST_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 FATAL: Final = frozenset({ErrorCode.UNAUTHORIZED, ErrorCode.FORBIDDEN, ErrorCode.VERSION_MISMATCH})
 
@@ -54,6 +63,20 @@ class JoinLink:
         )
 
 
+def ran_out(error: ErrorInfo) -> bool:
+    """The token only ran out. A host from before 0.4.15 says so in words alone."""
+    return error.expired or (
+        error.code is ErrorCode.UNAUTHORIZED and error.message == "token expired"
+    )
+
+
+def _closed_with(error: BaseException | None, code: int) -> bool:
+    """Whether the relay closed the connection with this code, itself or as the cause of `error`."""
+    if isinstance(error, ConnectionClosed):
+        return error.rcvd is not None and error.rcvd.code == code
+    return error is not None and _closed_with(error.__cause__, code)
+
+
 class SessionClient:
     def __init__(
         self,
@@ -86,6 +109,7 @@ class SessionClient:
     async def events(self) -> AsyncIterator[Event]:
         delay = INITIAL_DELAY_S
         while True:
+            longest = MAX_DELAY_S
             try:
                 opening = Wire.open(self._link.url, room=self._link.room, key=self._key)
                 async with await opening as wire:
@@ -98,26 +122,42 @@ class SessionClient:
                         if event is not None:
                             yield event
             except CommandRejected as error:
-                if error.error.code in FATAL:
+                if self._another_way(error.error):
+                    self._token = None
+                elif error.error.code in FATAL:
                     raise
-            except (OSError, TimeoutError, WebSocketException):
-                pass
+                elif error.error.code is ErrorCode.RATE_LIMITED:
+                    delay = NO_ROOM_DELAY_S * (1 + random.random())
+            except (OSError, TimeoutError, WebSocketException) as error:
+                if _closed_with(error, CLOSE_RATE_LIMITED):
+                    delay = NO_ROOM_DELAY_S * (1 + random.random())
+                elif _closed_with(error, CLOSE_NO_HOST):
+                    longest = AWAY_MAX_DELAY_S
             finally:
                 self._wire = None
             await asyncio.sleep(delay)
-            delay = min(delay * 2, MAX_DELAY_S)
+            delay = min(delay * 2, longest)
+
+    def _another_way(self, refusal: ErrorInfo) -> bool:
+        """Whether this person may get in without the token just refused: with a new pass from the
+        hub, or by the room's link when the token only ran out. A one-time invite is spent."""
+        if self._token is None or refusal.code is not ErrorCode.UNAUTHORIZED:
+            return False
+        return self._hub is not None or (self._link.join is not None and ran_out(refusal))
 
     def _hello(self) -> SessionHello:
         return SessionHello(
             client=self._client,
             name=self._name,
             invite=None if self._token else self._link.invite,
-            join=None if self._token else self._link.join,
+            # Beside a token too: when that ran out, it lets the same person into an open room.
+            join=self._link.join,
             hub=self._hub(self._link.room, self._link.url)
             if self._hub and not self._token
             else None,
             token=self._token,
-            since=self.projection.state.last_seq if self.projection.ready else None,
+            # Without a token it may be somebody else who comes in now: they get the whole state.
+            since=self.projection.state.last_seq if self._token and self.projection.ready else None,
             handovers=self.projection.state.handovers,
         )
 
@@ -139,6 +179,8 @@ class SessionClient:
                 self.projection.base_policy = base
             case SessionSnapshot(state=state, streaming=streaming):
                 self.projection.load(state, streaming)
+            case SessionLive(streaming=streaming):
+                self.projection.streaming = dict(streaming)
             case _:
                 self.projection.observe(event)
         return event

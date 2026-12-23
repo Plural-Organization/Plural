@@ -10,26 +10,32 @@ the workspace may not be the host.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import json
+import math
 import os
 import re
+import secrets
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, TextIO, cast
 
+import anyio
 import httpx2
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from plural.agent.providers.base import ToolSchema
 from plural.agent.tools.base import PreparedCall, ToolError, ToolResult
-from plural.agent.tools.truncation import truncate_head
+from plural.agent.tools.core.bash import sandbox_env, settle_login_path
+from plural.agent.tools.truncation import FullOutputs, truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
 from plural.security.locks import lock as take_lock
+from plural.security.private import owner_only
+from plural.security.secrets import MASK, MIN_SECRET_LENGTH, SECRET_ENV_NAME
 
 if TYPE_CHECKING:
     from mcp import Client
@@ -41,10 +47,39 @@ log = structlog.get_logger(__name__)
 PROJECT_FILE: Final = ".mcp.json"
 GLOBAL_FILE: Final = (".plural", "mcp.json")
 CONNECT_TIMEOUT_S: Final = 45.0
+# The client's own steps to end a launched server that ignores each of them take 6.5 seconds.
+END_TIMEOUT_S: Final = 7.0
 CALL_TIMEOUT_S: Final = 120.0
 MAX_TOOL_NAME: Final = 64
 SERVER_NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+# How much of what a server wrote before it stopped is read back to say why it stopped.
+STDERR_TAIL: Final = 4096
+# What the SDK says for any refusal over HTTP that carries no JSON-RPC error of its own.
+HTTP_REFUSED: Final = "Server returned an error response"
 UNSAFE: Final = re.compile(r"[^A-Za-z0-9_-]")
+# The names of options, variables, headers and query fields whose value is a secret.
+_SECRET_NAME: Final = rf"(?:{SECRET_ENV_NAME.pattern}|AUTH|PASS|PWD|(?<![A-Z])PAT(?![A-Z]))"
+SECRET_OPTION: Final = re.compile(rf"(?=[\w.-]*?{_SECRET_NAME})-[\w.-]++", re.IGNORECASE)
+AUTH_SCHEME: Final = r"(?:Bearer|Basic|Token)\s+"
+# `--api-key=x`, `API_KEY=x`, `?apiKey=x`, `"apiKey": "x"`, `Authorization: Bearer x`. The value
+# ends where a shell would go on to another command: what a server runs is never masked with it.
+NAMED_SECRET: Final = re.compile(
+    rf"""(?<![\w.-])(?=[\w.-]*?{_SECRET_NAME})([\w.-]++["']?\s*+[:=]\s*+["']?(?:{AUTH_SCHEME})?)"""
+    r"""([^\s"'`;|&<>()]+)""",
+    re.IGNORECASE,
+)
+# The password of an address, or the token that stands in its place.
+LOGIN: Final = re.compile(r"(://(?:[^\s/?#@:]*:)?)([^\s/?#]+)(?=@)")
+ORIGIN: Final = re.compile(r"(\w+://)?(?:[^/?#]*@)?([^/?#]*).*", re.DOTALL)
+LAUNCH_SHOWN: Final = 500
+# What an interpreter is given to run, by the end of its name.
+SCRIPTS: Final = frozenset(
+    f".{end}"
+    for end in (
+        *("py", "pyz", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "sh", "bash", "zsh"),
+        *("rb", "php", "pl", "lua", "ps1", "bat", "cmd", "go", "rs", "jar", "exe", "wasm"),
+    )
+)
 BROWSER_SERVER: Final = "playwright"
 PLAYWRIGHT_MCP: Final = "@playwright/mcp@0.0.83"
 BUILTINS_OFF: Final = "disabledBuiltins"
@@ -67,7 +102,22 @@ class ToolInfo:
 
     @classmethod
     def of(cls, tool: McpTool_) -> ToolInfo:
-        return cls(tool.name, tool.description, dict(tool.input_schema or {}))
+        return cls(tool.name, tool.description, _schema(tool.input_schema))
+
+
+def _schema(raw: object) -> dict[str, Any]:
+    """A tool's arguments as they are read here and by the model's service. Servers in some
+    languages write an empty map or list as null, which neither takes."""
+
+    def without_nulls(value: Any) -> Any:
+        if isinstance(value, dict):
+            entries = cast("dict[str, Any]", value)
+            return {k: without_nulls(v) for k, v in entries.items() if v is not None}
+        if isinstance(value, list):
+            return [without_nulls(item) for item in cast("list[Any]", value)]
+        return value
+
+    return {"type": "object", **(without_nulls(raw) if isinstance(raw, dict) else {})}
 
 
 class ServerSpec(BaseModel):
@@ -89,17 +139,48 @@ class ServerSpec(BaseModel):
 
     @property
     def secrets(self) -> tuple[str, ...]:
-        return tuple(
-            value for value in (*self.env.values(), *self.headers.values()) if len(value) >= 8
-        )
+        """What the room must never see: the values of env and headers, and what the command line
+        or the address holds of that kind. A token goes without the `Bearer` before it."""
+        given = (*self.env.values(), *self.headers.values(), *_masked(self._launch())[1])
+        bare = (re.sub(f"^{AUTH_SCHEME}", "", value, flags=re.IGNORECASE) for value in given)
+        return tuple(value for value in bare if len(value) >= MIN_SECRET_LENGTH)
+
+    def _launch(self) -> list[str]:
+        return [self.url] if self.url else [self.command or "", *self.args]
 
     def where(self) -> str:
-        return self.url or " ".join([self.command or "", *self.args]).strip()
+        """What it runs or reaches, with the secrets in it masked."""
+        return " ".join(_masked(self._launch())[0]).strip()
 
     def digest(self) -> str:
         """Names this exact configuration: a saved tool list is only good for the same one."""
         launch = self.model_dump(exclude={"disabled"}, exclude_defaults=True)
         return hashlib.sha256(json.dumps(launch, sort_keys=True).encode()).hexdigest()[:24]
+
+
+# The room sees a digest of a configuration but not its secrets. With this in it, a guess at a
+# short one cannot be checked against it.
+_SALT: Final = secrets.token_bytes(16)
+
+
+def _masked(launch: Iterable[str]) -> tuple[list[str], list[str]]:
+    """A command line, or an address, without its secrets, and the secrets."""
+    shown, secrets = list[str](), list[str]()
+
+    def mask(found: re.Match[str]) -> str:
+        secrets.append(found[2])
+        return found[1] + MASK
+
+    expected = False
+    for part in launch:
+        if expected and not part.startswith("--"):
+            secrets.append(part)
+            shown.append(MASK)
+            expected = False
+        else:
+            shown.append(LOGIN.sub(mask, NAMED_SECRET.sub(mask, part)))
+            expected = SECRET_OPTION.fullmatch(part) is not None
+    return shown, secrets
 
 
 def read_tool_cache(path: Path) -> dict[str, list[ToolInfo]]:
@@ -110,7 +191,7 @@ def read_tool_cache(path: Path) -> dict[str, list[ToolInfo]]:
             continue
         try:
             found[key] = [
-                ToolInfo(str(e["name"]), e.get("description"), dict(e.get("input_schema") or {}))
+                ToolInfo(str(e["name"]), e.get("description"), _schema(e.get("input_schema")))
                 for e in cast("list[dict[str, Any]]", entries)
             ]
         except (KeyError, TypeError, ValueError):
@@ -171,13 +252,52 @@ def parse_servers(raw: Mapping[str, JsonValue]) -> dict[str, ServerSpec]:
     return found
 
 
-def write_config(path: Path, servers: Mapping[str, ServerSpec]) -> None:
-    data = _raw(path)
-    data["mcpServers"] = {
-        name: spec.model_dump(exclude_defaults=True) for name, spec in servers.items()
-    }
+def write_config(path: Path, changes: Mapping[str, ServerSpec | None]) -> None:
+    """Sets these servers in the file, or takes out the ones that are None. Everything else in it
+    stays: other servers, and the fields of these that Plural does not know."""
+    data = _editable(path)
+    servers = data.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise McpError(f"mcpServers in {path} is not a list of servers by name; nothing is changed")
+    entries = cast("dict[str, object]", servers)
+    for name, spec in changes.items():
+        if spec is None:
+            entries.pop(name, None)
+            continue
+        entry = entries.get(name)
+        kept = cast("dict[str, object]", entry) if isinstance(entry, dict) else {}
+        unknown = {key: value for key, value in kept.items() if key not in ServerSpec.model_fields}
+        entries[name] = spec.model_dump(exclude_defaults=True) | unknown
+    _write(path, data)
+
+
+def _editable(path: Path) -> dict[str, object]:
+    """What a person's file holds, to be written back with a change. One that cannot be read is
+    left alone: it holds servers, and their keys, that writing it anew would lose."""
+    try:
+        loaded: object = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise McpError(
+            f"{path} cannot be read, so nothing is changed in it: {error}. Plain JSON has no "
+            "comments and no comma after the last item"
+        ) from None
+    if not isinstance(loaded, dict):
+        raise McpError(f"{path} holds no JSON object, so nothing is changed in it")
+    return cast("dict[str, object]", loaded)
+
+
+def _write(path: Path, data: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # Before the file is opened: opening it empties it.
+    text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    with path.open("wb") as file:
+        if path.name != PROJECT_FILE:
+            # The person's own servers, with the keys they are called with. A project's file is
+            # the team's and keeps the rights it has.
+            owner_only(file.fileno())
+        file.write(text)
 
 
 def _raw(path: Path) -> dict[str, object]:
@@ -195,10 +315,9 @@ def disabled_builtins(path: Path) -> frozenset[str]:
 
 
 def write_disabled_builtins(path: Path, names: Iterable[str]) -> None:
-    data = _raw(path)
+    data = _editable(path)
     data[BUILTINS_OFF] = sorted(names)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _write(path, data)
 
 
 def read_approvals(path: Path) -> set[str]:
@@ -257,12 +376,19 @@ def browser_spec(browser: str, home: Path) -> ServerSpec:
     return ServerSpec(command="npx", args=args)
 
 
+def _runs(path: Path) -> bool:
+    return path.suffix.lower() in SCRIPTS or bool(path.stat().st_mode & 0o111)
+
+
 def tool_name(server: str, tool: str) -> str:
     name = f"mcp__{server}__{UNSAFE.sub('_', tool)}"
     if len(name) <= MAX_TOOL_NAME:
         return name
-    digest = hashlib.sha1(name.encode()).hexdigest()[:6]
-    return f"{name[: MAX_TOOL_NAME - 7]}_{digest}"
+    return _with_digest(name, name)
+
+
+def _with_digest(name: str, of: str) -> str:
+    return f"{name[: MAX_TOOL_NAME - 7]}_{hashlib.sha1(of.encode()).hexdigest()[:6]}"
 
 
 @dataclass(slots=True)
@@ -278,6 +404,9 @@ class _Server:
     client: Client | None = None
     task: asyncio.Task[None] | None = None
     stop: asyncio.Event = field(default_factory=asyncio.Event)
+    # Ends a connection that is still being made. Never `task.cancel()`: it breaks off the client's
+    # own cleanup, and leaves the process it launched with a task that waits for it for ever.
+    starting: anyio.CancelScope | None = None
     up: asyncio.Event = field(default_factory=asyncio.Event)
     wake: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Calls under way, and when the last one ended, on the event loop's clock.
@@ -286,7 +415,16 @@ class _Server:
     # Parks it again once it has been idle long enough, for a server that may.
     nap: asyncio.Task[None] | None = None
 
+    def digest(self) -> str | None:
+        """What the host is asked to enable, by name; only the workspace's servers are asked for."""
+        if self.scope is not SkillScope.PROJECT:
+            return None
+        return hashlib.sha256(_SALT + self.spec.digest().encode()).hexdigest()[:24]
+
     def view(self) -> McpServerView:
+        # Everybody in the room gets this, so what a server runs is said only of the workspace's
+        # own, which the host has to judge before enabling them.
+        launch = self.spec.where() if self.scope is SkillScope.PROJECT else ""
         return McpServerView(
             name=self.name,
             transport=self.spec.transport,
@@ -294,18 +432,19 @@ class _Server:
             status=self.status,
             tools=len(self.tools),
             error=self.error,
-            launch=self.spec.where()[:500],
+            launch=launch if len(launch) <= LAUNCH_SHOWN else f"{launch[: LAUNCH_SHOWN - 1]}…",
+            digest=self.digest(),
         )
 
 
 class McpTool:
     """An MCP tool as the agent sees it. Every call is an exec: the host is asked first."""
 
-    def __init__(self, hub: McpHub, server: str, info: ToolInfo) -> None:
+    def __init__(self, hub: McpHub, server: str, info: ToolInfo, name: str) -> None:
         self._hub = hub
         self._server = server
         self._info = info
-        self._name = tool_name(server, info.name)
+        self._name = name
 
     @property
     def name(self) -> str:
@@ -325,7 +464,9 @@ class McpTool:
             name=self._name,
             risk=ToolRisk.EXEC,
             subject=f"{self._server}/{self._info.name}",
-            execute=lambda ctx: self._hub.call(self._server, self._info.name, args),
+            execute=lambda ctx: self._hub.call(
+                self._server, self._info.name, args, outputs=ctx.outputs
+            ),
         )
 
 
@@ -356,7 +497,6 @@ class McpHub:
         self._logs = logs
         self._on_change = on_change
         self._servers: dict[str, _Server] = {}
-        self._logfiles: list[IO[str]] = []
         # Servers a host plugin brought, by name: they live while it is loaded, never in a file.
         self._attached: set[str] = set()
 
@@ -377,25 +517,37 @@ class McpHub:
     def tools(self) -> Iterable[McpTool]:
         for server in self._servers.values():
             if server.status is McpStatus.READY:
+                shared = Counter(tool_name(server.name, tool) for tool in server.tools)
                 for info in server.tools.values():
-                    yield McpTool(self, server.name, info)
+                    name = tool_name(server.name, info.name)
+                    if shared[name] > 1 and UNSAFE.search(info.name):
+                        # `read file` beside `read_file`: each can be called.
+                        name = _with_digest(name, info.name)
+                    yield McpTool(self, server.name, info, name)
 
     def _key(self, spec: ServerSpec) -> str:
-        """Names a workspace server's configuration, and the workspace script it runs if any:
+        """Names a workspace server's configuration, and the workspace scripts in its command:
         a changed script needs the host's approval again."""
         scripts = hashlib.sha256()
-        for part in (spec.command, *spec.args[:1]):
-            script = self._script(part)
-            if script is not None:
-                scripts.update(script.read_bytes())
+        launched = (spec.command or "", *spec.args)
+        for index, part in enumerate(launched):
+            for named in (part, part.partition("=")[2]):
+                script = self._script(named)
+                # Past the first argument, or after a "=", may also stand what the server works
+                # on, like a database: it changes all the time, and is no reason to ask again.
+                if script is not None and ((index < 2 and named is part) or _runs(script)):
+                    scripts.update(script.read_bytes())
         return f"{self._workspace}#{spec.digest()}#{scripts.hexdigest()[:24]}"
 
-    def _script(self, part: str | None) -> Path | None:
-        if not part or Path(part).is_absolute():
+    def _script(self, part: str) -> Path | None:
+        if not part:
             return None
         root = self._workspace.resolve()
-        path = (root / part).resolve()
-        return path if path.is_relative_to(root) and path.is_file() else None
+        try:
+            path = (root / part).resolve()
+            return path if path.is_relative_to(root) and path.is_file() else None
+        except (OSError, ValueError):
+            return None  # an argument that is no path at all
 
     def _allowed(self, server: _Server) -> bool:
         return server.scope is not SkillScope.PROJECT or self._key(server.spec) in self._approved
@@ -454,12 +606,10 @@ class McpHub:
             nap.cancel()
         await asyncio.gather(*naps, return_exceptions=True)
         for server in self._servers.values():
-            server.stop.set()
+            self._end(server)
         tasks = [server.task for server in self._servers.values() if server.task is not None]
         if tasks:
-            await asyncio.wait(tasks, timeout=5)
-        for handle in self._logfiles:
-            handle.close()
+            await asyncio.wait(tasks, timeout=END_TIMEOUT_S)
 
     async def add(self, name: str, spec: ServerSpec, scope: SkillScope) -> None:
         if not SERVER_NAME.match(name):
@@ -467,9 +617,7 @@ class McpHub:
         if name in self._servers:
             raise McpError(f"{name} is already connected; remove it first")
         path = self.global_file if scope is SkillScope.GLOBAL else self.project_file
-        servers = await asyncio.to_thread(read_config, path)
-        servers[name] = spec
-        await asyncio.to_thread(write_config, path, servers)
+        await asyncio.to_thread(write_config, path, {name: spec})
         server = _Server(name=name, spec=spec, scope=scope)
         self._servers[name] = server
         await self._approve(server, approved=True)
@@ -501,6 +649,11 @@ class McpHub:
     def attached(self) -> frozenset[str]:
         return frozenset(self._attached)
 
+    def down(self, name: str) -> bool:
+        """Whether a server is missing or did not start: reloading its plugin tries it again."""
+        server = self._servers.get(name)
+        return server is None or server.status is McpStatus.FAILED
+
     async def remove(self, name: str) -> None:
         if name in self._attached:
             raise McpError(f"{name} comes from a plugin; remove or change the plugin instead")
@@ -509,13 +662,13 @@ class McpHub:
         servers = await asyncio.to_thread(read_config, path)
         if name in self._builtin and name not in servers:
             raise McpError(f"{name} is built in; turn it off instead")
+        await asyncio.to_thread(write_config, path, {name: None})
         await self._halt(server)
-        servers.pop(name, None)
-        await asyncio.to_thread(write_config, path, servers)
         del self._servers[name]
         self._on_change()
 
-    async def toggle(self, name: str, *, enabled: bool) -> None:
+    async def toggle(self, name: str, *, enabled: bool, digest: str | None = None) -> None:
+        """`digest` is that of the view the person decided by, when their client sent it."""
         if name in self._attached:
             raise McpError(f"{name} comes from a plugin; remove or change the plugin instead")
         server = self._get(name)
@@ -524,10 +677,16 @@ class McpHub:
         if name in servers:
             # What is approved and started is the file as it is now, not as it was at start.
             server.spec = servers[name]
+            if enabled and digest is not None and digest != server.digest():
+                self._on_change()
+                raise McpError(
+                    f"{name} has changed since it was shown; look at what it runs now and turn it "
+                    "on again"
+                )
             # Rewritten only for a real change: enabling a workspace server is usually an approval.
             if servers[name].disabled == enabled:
-                servers[name] = servers[name].model_copy(update={"disabled": not enabled})
-                await asyncio.to_thread(write_config, path, servers)
+                switched = servers[name].model_copy(update={"disabled": not enabled})
+                await asyncio.to_thread(write_config, path, {name: switched})
         elif server.scope is SkillScope.PROJECT:
             raise McpError(f"{name} is no longer in {PROJECT_FILE}")
         elif name in self._builtin:
@@ -559,8 +718,7 @@ class McpHub:
         fresh = {name: spec for name, spec in found.items() if name not in self._servers}
         if not fresh:
             return ()
-        servers = (await asyncio.to_thread(read_config, self.global_file)) | fresh
-        await asyncio.to_thread(write_config, self.global_file, servers)
+        await asyncio.to_thread(write_config, self.global_file, fresh)
         for name, spec in fresh.items():
             server = _Server(name=name, spec=spec, scope=SkillScope.GLOBAL)
             self._servers[name] = server
@@ -569,7 +727,14 @@ class McpHub:
         self._on_change()
         return tuple(fresh)
 
-    async def call(self, server_name: str, tool: str, args: dict[str, Any]) -> ToolResult:
+    async def call(
+        self,
+        server_name: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        outputs: FullOutputs | None = None,
+    ) -> ToolResult:
         server = self._servers.get(server_name)
         if server is None:
             raise ToolError(f"the {server_name} MCP server is not connected")
@@ -578,6 +743,9 @@ class McpHub:
         try:
             if server.parked:
                 await self._wake(server)
+            elif server.task is not None:
+                # Another call of the same moment may have just started it.
+                await server.up.wait()
             if server.client is None or server.status is not McpStatus.READY:
                 raise ToolError(f"the {server_name} MCP server is not connected")
             try:
@@ -589,8 +757,9 @@ class McpHub:
                     f"{server_name}/{tool} did not answer in {CALL_TIMEOUT_S:g}s"
                 ) from None
             except Exception as error:
+                await self._park_if_closed(server, error)
                 raise ToolError(f"{server_name}/{tool} failed: {error}") from None
-            return _result(result)
+            return _result(result, outputs)
         finally:
             server.calls -= 1
             server.used = asyncio.get_running_loop().time()
@@ -621,13 +790,41 @@ class McpHub:
             log.info("mcp.server_parked", server=server.name, idle_s=after)
             return
 
+    async def _park_if_closed(self, server: _Server, error: Exception) -> None:
+        """A server that ended by itself is started again by the next call. The last of the calls
+        under way does it: over HTTP one lost answer says nothing of the others."""
+        from mcp import MCPError
+        from mcp.types import CONNECTION_CLOSED
+
+        if not isinstance(error, MCPError) or error.code != CONNECTION_CLOSED:
+            return
+        async with server.wake:
+            if server.calls == 1 and server.task is not None and not server.stop.is_set():
+                server.parked = True
+                await self._halt(server)
+                log.warning("mcp.server_ended", server=server.name)
+
     async def _wake(self, server: _Server) -> None:
         """Start a server whose tools were offered from the saved list, for its first call."""
         async with server.wake:
             if not server.parked:
                 return
+            if not self._allowed(server):
+                # Its script was changed since the host enabled it.
+                server.parked, server.status, server.tools = False, McpStatus.OFF, {}
+                self._on_change()
+                raise ToolError(
+                    f"what the {server.name} MCP server runs has changed since the host enabled "
+                    "it; the host has to enable it again"
+                )
             self._launch(server, keep_tools=True)
             await server.up.wait()
+
+    async def settled(self, name: str) -> McpServerView:
+        """The server once its first connection has ended, ready or failed."""
+        server = self._get(name)
+        await server.up.wait()
+        return server.view()
 
     def _get(self, name: str) -> _Server:
         server = self._servers.get(name)
@@ -639,84 +836,101 @@ class McpHub:
 
     def _launch(self, server: _Server, *, keep_tools: bool = False) -> None:
         server.stop = asyncio.Event()
+        server.starting = starting = anyio.CancelScope()
         server.up = asyncio.Event()
         server.parked = False
         server.error = None
         if not keep_tools:
             server.status, server.tools = McpStatus.CONNECTING, {}
-        server.task = asyncio.create_task(self._run(server), name=f"mcp:{server.name}")
+        server.task = asyncio.create_task(self._run(server, starting), name=f"mcp:{server.name}")
+
+    def _end(self, server: _Server) -> None:
+        server.stop.set()
+        if server.starting is not None and not server.up.is_set():
+            server.starting.cancel()
 
     async def _halt(self, server: _Server) -> None:
-        server.stop.set()
+        self._end(server)
         if server.task is not None:
-            await asyncio.wait([server.task], timeout=5)
+            await asyncio.wait([server.task], timeout=END_TIMEOUT_S)
             server.task = None
 
-    def _transport(self, server: _Server) -> Any:
+    def _errlog(self, server: _Server) -> TextIO | None:
+        """Where a launched server's stderr goes, for this start only: a URL has none."""
+        if server.spec.url:
+            return None
+        self._logs.mkdir(parents=True, exist_ok=True)
+        return (self._logs / f"mcp-{server.name}.log").open("a", encoding="utf-8")
+
+    def _transport(self, server: _Server, errlog: TextIO | None) -> Any:
         from mcp.client.stdio import StdioServerParameters, stdio_client
         from mcp.client.streamable_http import streamable_http_client
 
         spec = server.spec
-        if spec.url:
+        if spec.url or errlog is None:
             return streamable_http_client(
-                spec.url,
+                spec.url or "",
                 http_client=httpx2.AsyncClient(headers=spec.headers, timeout=CALL_TIMEOUT_S),
             )
-        self._logs.mkdir(parents=True, exist_ok=True)
-        errlog = (self._logs / f"mcp-{server.name}.log").open("a", encoding="utf-8")
-        self._logfiles.append(errlog)
+        # The login shell's PATH, as the agent's own commands get: opened from the Dock the host
+        # has launchd's short one, without the node or uv that nvm, mise or a profile set up.
+        path = {"PATH": found} if (found := sandbox_env().get("PATH")) else {}
         params = StdioServerParameters(
-            command=spec.command or "", args=spec.args, env=spec.env or None, cwd=self._workspace
+            command=spec.command or "", args=spec.args, env=path | spec.env, cwd=self._workspace
         )
         return stdio_client(params, errlog=errlog)
 
-    async def _run(self, server: _Server) -> None:
-        client: Client | None = None
+    async def _run(self, server: _Server, starting: anyio.CancelScope) -> None:
+        errlog: TextIO | None = None
+        wrote_from = 0
         try:
-            client_class = await asyncio.to_thread(_client_class)
-            client = client_class(self._transport(server))
-            await asyncio.wait_for(client.__aenter__(), timeout=CONNECT_TIMEOUT_S)
-            tools: dict[str, ToolInfo] = {}
-            cursor: str | None = None
-            while True:
-                listing = await asyncio.wait_for(
-                    client.list_tools(cursor=cursor), timeout=CONNECT_TIMEOUT_S
-                )
-                tools |= {tool.name: ToolInfo.of(tool) for tool in listing.tools}
-                cursor = listing.next_cursor
-                if not cursor:
-                    break
-            changed = server.tools != tools
-            server.client, server.tools, server.status = client, tools, McpStatus.READY
-            await self._remember(server.spec, tools)
-            server.up.set()
-            if (after := self._naps(server)) is not None:
-                server.used = asyncio.get_running_loop().time()
-                if server.nap is not None:
-                    server.nap.cancel()
-                server.nap = asyncio.create_task(
-                    self._nap(server, after), name=f"nap:{server.name}"
-                )
-            if changed or not server.parked:
-                self._on_change()
-            await server.stop.wait()
+            with starting:
+                client_class = await asyncio.to_thread(_client_class)
+                await settle_login_path()
+                errlog = await asyncio.to_thread(self._errlog, server)
+                wrote_from = errlog.tell() if errlog is not None else 0
+                starting.deadline = anyio.current_time() + CONNECT_TIMEOUT_S
+                async with client_class(self._transport(server, errlog)) as client:
+                    starting.deadline = anyio.current_time() + CONNECT_TIMEOUT_S
+                    tools = await list_tools(client)
+                    starting.deadline = math.inf
+                    await self._ready(server, client, tools)
+                    await server.stop.wait()
+                    server.client = None
+            if starting.cancelled_caught and not server.stop.is_set():
+                raise TimeoutError
         except asyncio.CancelledError:
             raise
         except BaseException as error:
-            server.status = McpStatus.FAILED
-            server.error = _describe(error)
-            log.warning("mcp.server_failed", server=server.name, error=server.error)
-            self._on_change()
+            # What goes wrong once it was told to end is nobody's to mend.
+            if not server.stop.is_set():
+                server.status = McpStatus.FAILED
+                said = await asyncio.to_thread(_last_words, errlog, wrote_from)
+                server.error = _describe(error, url=server.spec.url, said=said)
+                log.warning("mcp.server_failed", server=server.name, error=server.error)
+                self._on_change()
         finally:
             server.up.set()
             server.client = None
-            if client is not None:
-                with contextlib.suppress(BaseException):
-                    await asyncio.wait_for(client.__aexit__(None, None, None), timeout=5)
+            if errlog is not None:
+                errlog.close()
             # A parked server keeps offering its tools; the next call starts it again.
             if server.status is McpStatus.READY and not server.parked:
                 server.status = McpStatus.OFF
                 server.tools = {}
+
+    async def _ready(self, server: _Server, client: Client, tools: dict[str, ToolInfo]) -> None:
+        changed = server.tools != tools
+        server.client, server.tools, server.status = client, tools, McpStatus.READY
+        await self._remember(server.spec, tools)
+        server.up.set()
+        if (after := self._naps(server)) is not None:
+            server.used = asyncio.get_running_loop().time()
+            if server.nap is not None:
+                server.nap.cancel()
+            server.nap = asyncio.create_task(self._nap(server, after), name=f"nap:{server.name}")
+        if changed or not server.parked:
+            self._on_change()
 
     async def _remember(self, spec: ServerSpec, tools: dict[str, ToolInfo]) -> None:
         """Refresh the saved list after a real start; entries of configurations in use stay."""
@@ -736,7 +950,36 @@ class McpHub:
             log.warning("mcp.cache_unwritable", path=str(cache), error=str(error))
 
 
-def _describe(failure: BaseException) -> str:
+async def list_tools(client: Client) -> dict[str, ToolInfo]:
+    """Every page of a server's tools, until the last or one it has named before."""
+    tools: dict[str, ToolInfo] = {}
+    cursor: str | None = None
+    asked = set[str]()
+    while True:
+        listing = await client.list_tools(cursor=cursor)
+        tools |= {tool.name: ToolInfo.of(tool) for tool in listing.tools}
+        cursor = listing.next_cursor
+        if not cursor or cursor in asked:
+            return tools
+        asked.add(cursor)
+
+
+def _last_words(errlog: TextIO | None, start: int) -> str | None:
+    """The last line a server wrote to stderr in this start, which is usually why it stopped."""
+    if errlog is None:
+        return None
+    try:
+        errlog.flush()
+        with Path(errlog.name).open("rb") as written:
+            size = written.seek(0, os.SEEK_END)
+            written.seek(max(start, size - STDERR_TAIL))
+            lines = written.read().decode("utf-8", "replace").splitlines()
+    except (OSError, ValueError):
+        return None
+    return next((line.strip() for line in reversed(lines) if line.strip()), None)
+
+
+def _describe(failure: BaseException, *, url: str | None = None, said: str | None = None) -> str:
     error: BaseException = failure
     while isinstance(error, BaseExceptionGroup):
         group = cast("BaseExceptionGroup[BaseException]", error)
@@ -748,8 +991,17 @@ def _describe(failure: BaseException) -> str:
     if isinstance(error, FileNotFoundError):
         return f"command not found: {error.filename or error}"
     leaf = cast("BaseException", error)
-    text = str(leaf) or type(leaf).__name__
-    return text.splitlines()[0][:200]
+    text = (str(leaf) or type(leaf).__name__).splitlines()[0]
+    if said:
+        # "Connection closed" alone says nothing: the server's own last line says what broke.
+        text = f"{text}: {said}"
+    elif url:
+        # Its path and query stay out: either may hold the token.
+        origin = ORIGIN.sub(r"\1\2", url, count=1)
+        text = text.replace(url, origin)
+        if text == HTTP_REFUSED:
+            text = f"{origin} did not answer as an MCP server; check the address and the token"
+    return text[:300]
 
 
 def _client_class() -> type[Client]:
@@ -758,7 +1010,7 @@ def _client_class() -> type[Client]:
     return Client
 
 
-def _result(result: CallToolResult) -> ToolResult:
+def _result(result: CallToolResult, outputs: FullOutputs | None) -> ToolResult:
     from mcp.types import ImageContent, TextContent
 
     parts: list[str] = []
@@ -771,7 +1023,7 @@ def _result(result: CallToolResult) -> ToolResult:
             parts.append(f"[{getattr(block, 'type', 'content')}]")
     if not parts and result.structured_content is not None:
         parts.append(json.dumps(result.structured_content, ensure_ascii=False, indent=2))
-    text = truncate_head("\n".join(parts)) or "(no output)"
+    text = truncate_head("\n".join(parts), full=outputs) or "(no output)"
     if result.is_error:
         raise ToolError(text)
     return ToolResult(text)

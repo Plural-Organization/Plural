@@ -1,13 +1,18 @@
 import asyncio
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
+import pytest
+from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
+from plural.host.transport import relay_link
 from plural.protocol.commands import TypingSet
-from plural.protocol.events import ParticipantTyping
+from plural.protocol.events import ChatPosted, ParticipantTyping, SessionWelcome
 from tests.doubles import FakeProvider, reply
 from tests.e2e.support import (
     CLIENT,
@@ -110,3 +115,40 @@ async def test_a_restarted_host_takes_its_room_back_and_guests_keep_their_seat(
         await asyncio.gather(serving, return_exceptions=True)
         await second.close()
         await relay.stop()
+
+
+async def test_after_a_line_that_stood_still_too_long_nobody_misses_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flowing = asyncio.Event()
+    flowing.set()
+
+    async def pump(socket: ClientConnection, outbox: asyncio.Queue[str]) -> None:
+        with suppress(ConnectionClosed):
+            while True:
+                text = await outbox.get()
+                await flowing.wait()
+                await socket.send(text)
+
+    class Short(relay_link.Outbox):
+        def __init__(self, _: int, end: Callable[[], None]) -> None:
+            super().__init__(200, end)
+
+    monkeypatch.setattr(relay_link, "Outbox", Short)
+    monkeypatch.setattr(relay_link, "_pump", pump)
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        alia, _ = await session.guest("Alia"), await session.guest("Bek")
+        flowing.clear()
+        actor = session.host.actor
+        said = [f"{number}" for number in range(150)]
+        for text in said:
+            await actor._emit(  # pyright: ignore[reportPrivateUsage]
+                ChatPosted(message_id=f"m_{text}", author_id="p_host", text=text)
+            )
+        flowing.set()
+        await alia.next(SessionWelcome)
+        async with asyncio.timeout(5):
+            while alia.client.projection.state.last_seq < actor.state.last_seq:
+                await asyncio.sleep(0.05)
+        chat = alia.client.projection.state.chat
+        assert [entry.text for entry in chat] == said

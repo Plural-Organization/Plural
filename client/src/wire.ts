@@ -6,15 +6,21 @@ import { Greeting } from "./room-channel";
 
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+const SAMPLE_MS = 1000;
 // A new device of the host's waits for the person to answer the computer's dialog, which gives up after two minutes.
 const PAIRING_TIMEOUT_MS = 150_000;
 // Sealed and in base64 a message is a third longer, and the relay takes MAX_MESSAGE_BYTES.
 const MAX_PLAIN_BYTES = 3_100_000;
 
 export class CommandRejected extends Error {
-  constructor(readonly error: ErrorInfo) {
+  constructor(readonly error: Omit<ErrorInfo, "expired"> & Partial<ErrorInfo>) {
     super(`${error.code}: ${error.message}`);
   }
+}
+
+/** The pass into the room only ran out: its holder still belongs there. A host from before 0.4.15 says so in words alone. */
+export function ranOut(error: unknown): boolean {
+  return error instanceof CommandRejected && (error.error.expired === true || (error.error.code === "unauthorized" && error.error.message === "token expired"));
 }
 
 /** The host answered a knock with no: its reason is meant for the person, as it is. */
@@ -24,7 +30,31 @@ export class JoinRefused extends CommandRejected {
   }
 }
 
-export class ConnectionClosed extends Error {}
+export class ConnectionClosed extends Error {
+  constructor(
+    message: string,
+    /** How the other side closed it, when it did. */
+    readonly closed: { code: number; reason: string } | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** Closed by the relay with no place for one more connection. */
+const RATE_LIMITED = 4429;
+/** Closed by the relay as the room's host is not connected to it. */
+const NO_HOST = 4404;
+/** What a host and a relay from 0.4.15 on say then; a relay from before says nothing. */
+const NO_ROOM = "There is no room in this session right now. You get in as soon as there is.";
+
+/** Why there is no place in the room for now, or null when that is not what `error`, from before the client was let in, is about. */
+export function noRoom(error: unknown): string | null {
+  if (error instanceof CommandRejected) return error.error.code === "rate_limited" ? error.error.message : null;
+  return error instanceof ConnectionClosed && error.closed?.code === RATE_LIMITED ? error.closed.reason || NO_ROOM : null;
+}
+
+/** Whether the room's computer is away, as the relay says. */
+export const hostAway = (error: unknown): boolean => error instanceof ConnectionClosed && error.closed?.code === NO_HOST;
 
 /** A host that proves a key answers at once. One that says nothing runs a Plural from before the channel, or is cut off. */
 export class HostSilent extends ConnectionClosed {
@@ -55,13 +85,21 @@ export class Wire {
   private readonly queue: (Envelope | null)[] = [];
   private waiter: ((value: Envelope | null) => void) | null = null;
   private seal: Seal | null = null;
+  private lost = new ConnectionClosed("connection closed");
+  private over = false;
+  private sampler: ReturnType<typeof setInterval> | undefined;
+  private buffered = 0;
+  private movedAt = 0;
 
   private constructor(
     private readonly socket: WebSocket,
     private readonly room: string,
   ) {
     socket.addEventListener("message", (message) => this.receive(message.data));
-    socket.addEventListener("close", () => this.ended());
+    socket.addEventListener("close", (event) => {
+      this.lost = new ConnectionClosed("connection closed", { code: event.code, reason: event.reason });
+      this.ended();
+    });
     socket.addEventListener("error", () => this.ended());
   }
 
@@ -116,6 +154,8 @@ export class Wire {
   }
 
   async request(command: Command, token: string | null): Promise<void> {
+    // It may have closed while the hello was made ready, which can take a pass from the hub.
+    if (this.over) throw this.lost;
     const envelope: Envelope = {
       v: PROTOCOL_VERSION,
       id: `c_${randomHex(10)}`,
@@ -138,6 +178,11 @@ export class Wire {
     const wait = (ms: number) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
+        const quiet = Date.now() - this.movedAt;
+        if (quiet < REQUEST_TIMEOUT_MS) {
+          wait(REQUEST_TIMEOUT_MS - quiet);
+          return;
+        }
         this.settle(envelope.id, new ConnectionClosed("request timed out"));
         this.close();
       }, ms);
@@ -146,6 +191,7 @@ export class Wire {
       this.pending.set(envelope.id, { resolve, reject, wait });
     });
     wait(REQUEST_TIMEOUT_MS);
+    this.sampler ??= setInterval(() => this.sample(), SAMPLE_MS);
     try {
       const text = JSON.stringify(envelope);
       const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
@@ -155,7 +201,18 @@ export class Wire {
     } finally {
       clearTimeout(timer);
       this.pending.delete(envelope.id);
+      if (this.pending.size === 0) {
+        clearInterval(this.sampler);
+        this.sampler = undefined;
+      }
     }
+  }
+
+  /** What waits to leave gets less: the link is alive, only slow, and an answer waits behind a file on its way out. */
+  private sample(): void {
+    const buffered = this.socket.bufferedAmount;
+    if (buffered < this.buffered) this.movedAt = Date.now();
+    this.buffered = buffered;
   }
 
   async *envelopes(): AsyncGenerator<Envelope> {
@@ -179,14 +236,14 @@ export class Wire {
 
   close(): void {
     this.socket.close();
-    this.seal?.fail();
+    this.seal?.fail(this.lost);
     this.finish();
   }
 
   /** The other side closed. What it sealed before that is still being opened: why it closed, often. */
   private ended(): void {
     if (this.seal === null) this.finish();
-    else void this.seal.drained().then(() => this.finish());
+    else void this.seal.drained(this.lost).then(() => this.finish());
   }
 
   private receive(data: unknown): void {
@@ -222,9 +279,10 @@ export class Wire {
   }
 
   private finish(): void {
+    this.over = true;
     this.push(null);
     for (const [id] of this.pending) {
-      this.settle(id, new ConnectionClosed("connection closed"));
+      this.settle(id, this.lost);
     }
   }
 
@@ -286,13 +344,13 @@ class Seal {
   }
 
   /** Resolves once everything that came in has been read. */
-  async drained(): Promise<void> {
-    this.fail();
+  async drained(lost: ConnectionClosed): Promise<void> {
+    this.fail(lost);
     await this.opening;
   }
 
-  fail(): void {
-    this.welcomed?.reject(new ConnectionClosed("connection closed"));
+  fail(lost: ConnectionClosed): void {
+    this.welcomed?.reject(lost);
     if (this.welcomed !== null) this.ready();
     this.welcomed = null;
   }

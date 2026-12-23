@@ -3,8 +3,9 @@
 import { CheckCircle2Icon, ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { reason, shell, type Account, type LoginEvent } from "~/platform";
+import { unknownYet } from "~/state/setup";
 import type { Claim, Machine } from "~/shell/accounts";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { MyAvatar } from "../MyAvatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -67,7 +68,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         <MyAvatar seed={account.email ?? "you"} className="size-10" />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-sm font-medium">
-            <CheckCircle2Icon className="size-4 text-success" /> Signed in
+            <CheckCircle2Icon className="size-4 text-success" /> {t("Signed in")}
           </p>
           <p className="truncate text-xs text-muted-foreground">{account.email}</p>
         </div>
@@ -79,7 +80,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
             await onChanged();
           }}
         >
-          <LogOutIcon /> Sign out
+          <LogOutIcon /> {t("Sign out")}
         </Button>
       </div>
     );
@@ -108,7 +109,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
               setWaiting(null);
             }}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
         </div>
       </div>
@@ -123,16 +124,16 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         className="h-11 w-full justify-center gap-2.5 rounded-xl text-sm"
         onClick={start}
       >
-        <GoogleMark /> Continue with Google
+        <GoogleMark /> {t("Continue with Google")}
       </Button>
-      {shell().can.host ? <p className="text-center text-2xs text-muted-foreground">Your Plural account links this computer, so your team and relay know it is you.</p> : null}
+      {shell().can.host ? <p className="text-center text-2xs text-muted-foreground">{t("Your Plural account links this computer, so your team knows it is you.")}</p> : null}
       {error !== null ? <p className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p> : null}
     </div>
   );
 }
 
 /** The account as Settings shows it: one row in a card, with every state of the sign-in. */
-export function AccountSection({ account, onChanged, loading = false }: { account: Account | null; onChanged: () => Promise<void>; loading?: boolean }) {
+export function AccountSection({ account, connecting, onChanged, loading = false }: { account: Account | null; connecting: boolean; onChanged: () => Promise<void>; loading?: boolean }) {
   const { waiting, setWaiting, error, setError, start } = useLogin(onChanged);
   const [leaving, setLeaving] = useState(false);
   const slow = useLoadingVisible(loading && account === null);
@@ -232,7 +233,7 @@ export function AccountSection({ account, onChanged, loading = false }: { accoun
     <Section title="Plural account">
       <Row
         media={<MyAvatar seed="you" className="size-9" />}
-        title="Not signed in"
+        title={account === null ? unknownYet(connecting) : "Not signed in"}
         note="Sign in to share sessions through the relay and to join your team."
         footer={error !== null ? <Outcome tone="danger">{t("Sign-in did not finish: {reason}", { reason: error })}</Outcome> : null}
       >
@@ -264,7 +265,7 @@ export function ComputersSection() {
   if (machines === null && problem === null) return null;
   return (
     <Section title="Your computers" note="The computers linked to this account. Removing one signs it out of Plural.">
-      <LinkComputer known={machines?.length ?? 0} onLinked={load} />
+      <LinkComputer known={machines} onLinked={load} />
       {machines?.length === 0 ? <Row title="No computer is linked yet." note="Run `plural login` on a computer to link it." /> : null}
       {machines?.map((machine) => (
         <Row key={machine.id} title={<span className="font-mono text-xs break-all">{machine.id}</span>} note={seen(machine.last_seen_at)}>
@@ -295,22 +296,27 @@ export function ComputersSection() {
 }
 
 function seen(stamp: string | null): string {
-  return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+  return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(lang(), { month: "short", day: "numeric" }) });
 }
 
 const CLAIM_POLL_MS = 3000;
 
+/** Whether a computer appeared that was not linked when the code was made; one may have been removed meanwhile. */
+export const appeared = (before: readonly Machine[], now: readonly Machine[]): boolean => now.some((machine) => !before.some((old) => old.id === machine.id));
+
 /** Link another computer from its terminal with a code that works once; the page notices when the computer appears. */
-function LinkComputer({ known, onLinked }: { known: number; onLinked: () => Promise<void> }) {
+function LinkComputer({ known, onLinked }: { known: Machine[] | null; onLinked: () => Promise<void> }) {
   const [claim, setClaim] = useState<Claim | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const [before] = useState(known);
+  // Null when the list was not known yet: the first answer is then what new ones are told by.
+  const [before, setBefore] = useState<Machine[] | null>(null);
 
   const open = () => {
     setProblem(null);
     setLinked(false);
+    setBefore(known);
     shell()
       .createClaim()
       .then(setClaim, (error: unknown) => setProblem(reason(error)));
@@ -323,7 +329,8 @@ function LinkComputer({ known, onLinked }: { known: number; onLinked: () => Prom
       void shell()
         .machines()
         .then((list) => {
-          if (list.length > before) {
+          if (before === null) setBefore(list);
+          else if (appeared(before, list)) {
             setLinked(true);
             void onLinked();
           }

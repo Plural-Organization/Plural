@@ -10,6 +10,8 @@ export interface TrayItem {
   label: string;
   /** The approval opens a folder: allowing it means read access. */
   folder: boolean;
+  /** The label holds all that the approval's own card says: only then it can be allowed from the menu. */
+  whole: boolean;
 }
 
 export interface TrayPayload {
@@ -65,15 +67,23 @@ function logoImage(points: number): NativeImage {
 export class PluralTray {
   private readonly tray: Tray;
   private payload: TrayPayload | null = null;
+  private quickKeys: string | null = null;
+  private missionKeys: string | null = null;
 
   constructor(
     private readonly onAction: (action: TrayAction) => void,
     private readonly onShow: () => void,
     private readonly onQuit: () => void,
-    private readonly quickAccelerator: string | null,
   ) {
     this.tray = new Tray(logoImage(18));
     this.tray.setToolTip("Plural");
+    this.render();
+  }
+
+  /** The accelerators its menu shows. */
+  setKeys(quick: string | null, mission: string | null): void {
+    this.quickKeys = quick;
+    this.missionKeys = mission;
     this.render();
   }
 
@@ -98,7 +108,7 @@ export class PluralTray {
       for (const item of items.slice(0, 12)) {
         const cut = item.label.length > 72;
         const label = cut ? `${item.label.slice(0, 71)}…` : item.label;
-        if (item.kind === "approval" && cut) {
+        if (item.kind === "approval" && (cut || !item.whole)) {
           // Nobody approves what they cannot read: the session shows the whole request.
           template.push({ label, submenu: [{ label: s.open, click: () => this.onAction({ action: "open", room: item.room, id: item.id }) }, { label: s.reject, click: () => this.onAction({ action: "reject", room: item.room, id: item.id }) }] });
         } else if (item.kind === "approval") {
@@ -121,8 +131,8 @@ export class PluralTray {
     }
     template.push(
       { label: s?.openPlural ?? "Open Plural", click: this.onShow },
-      { label: s?.mission ?? "Mission control", accelerator: "CmdOrCtrl+Shift+M", registerAccelerator: false, click: () => this.onAction({ action: "mission" }) },
-      { label: s?.quick ?? "Quick prompt", ...(this.quickAccelerator ? { accelerator: this.quickAccelerator, registerAccelerator: false } : {}), click: () => this.onAction({ action: "quick" }) },
+      { label: s?.mission ?? "Mission control", ...(this.missionKeys ? { accelerator: this.missionKeys, registerAccelerator: false } : {}), click: () => this.onAction({ action: "mission" }) },
+      { label: s?.quick ?? "Quick prompt", ...(this.quickKeys ? { accelerator: this.quickKeys, registerAccelerator: false } : {}), click: () => this.onAction({ action: "quick" }) },
       { type: "separator" },
       { label: s?.quit ?? "Quit Plural", click: this.onQuit },
     );

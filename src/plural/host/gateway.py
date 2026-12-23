@@ -3,8 +3,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from plural.core.errors import Unauthorized
+from plural.core.errors import TokenExpired, Unauthorized
+from plural.core.joins import WATCHER_PREFIX, only_watches, shown_name
 from plural.core.ports import Clock, IdGenerator
+from plural.host.hub_admission import account_of
 from plural.host.invites import InviteBook, RoomLink
 from plural.protocol.capability import CapabilityClaims
 from plural.protocol.commands import SessionHello
@@ -15,7 +17,7 @@ from plural.protocol.models import (
     Role,
     SessionState,
 )
-from plural.security.tokens import InvalidToken, TokenSigner, TokenVerifier
+from plural.security.tokens import ExpiredToken, InvalidToken, TokenSigner, TokenVerifier
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +30,8 @@ class Admission:
 class NeedsApproval:
     name: str
     client: str
+    # Who comes back, when their token ran out while they were away.
+    person: Participant | None = None
 
 
 class Gateway:
@@ -101,12 +105,17 @@ class Gateway:
 
     def admit(self, hello: SessionHello, state: SessionState) -> Admission | NeedsApproval:
         if hello.token is not None:
-            participant = self.identify(hello.token, state)
+            try:
+                participant = self.identify(hello.token, state)
+            except TokenExpired as expired:
+                return self._again(expired, hello, state)
             return Admission(participant, self._current(hello.token, participant))
         if hello.invite is not None:
             invite = self._invites.redeem(hello.invite)
             participant = Participant(
-                id=self._ids.new("p_"), name=hello.name or "guest", role=invite.role
+                id=self._ids.new(WATCHER_PREFIX if invite.watching else "p_"),
+                name=shown_name(hello.name) or "guest",
+                role=invite.role,
             )
             return Admission(participant, self.issue(participant))
         if hello.join is not None:
@@ -114,11 +123,36 @@ class Gateway:
                 raise Unauthorized(
                     "this room link is no longer valid, ask the host for the new one"
                 )
-            name = hello.name or "guest"
+            name = shown_name(hello.name) or "guest"
             if state.admission is AdmissionMode.OPEN:
                 return self.admit_approved(name, Role.PARTICIPANT)
-            return NeedsApproval(name=name, client=f"{hello.client.kind} {hello.client.version}")
+            return NeedsApproval(name=name, client=_client(hello))
         raise Unauthorized("an invite, the room link or a token is required")
+
+    def _again(
+        self, expired: TokenExpired, hello: SessionHello, state: SessionState
+    ) -> Admission | NeedsApproval:
+        """A token that ran out says who comes back, and no longer lets them in: the link of an open
+        room does, or the host, who is asked as for anyone at the door."""
+        person = expired.person
+        if (
+            person is None
+            or person.id == HOST_PARTICIPANT_ID
+            or account_of(person.id) is not None
+            or only_watches(person)
+        ):
+            # Theirs is another way in: the computer's own link, a pass from the hub, the link to
+            # watch that the host gives out now.
+            raise expired
+        if (
+            state.admission is AdmissionMode.OPEN
+            and hello.join is not None
+            and self._link.matches(hello.join)
+        ):
+            return Admission(person, self.issue(person))
+        if not hello.knock:
+            raise expired
+        return NeedsApproval(name=person.name, client=_client(hello), person=person)
 
     def _current(self, token: str, participant: Participant) -> str:
         """The token to go on with: one an earlier host signed is swapped for one of this host's."""
@@ -129,14 +163,25 @@ class Gateway:
         return token
 
     def identify(
-        self, token: str, state: SessionState, *, device: str | None = None
+        self,
+        token: str,
+        state: SessionState,
+        *,
+        device: str | None = None,
+        bound: str | None = None,
     ) -> Participant:
-        """`device`: the key this connection proved it holds, if any."""
+        """`device`: the key this connection proved it holds, if any. `bound`: who it was let in
+        as. A token that ran out still names that person there: the connection is sent a fresh one
+        in any case, and after the computer slept a command can come before it."""
+        ours, ran_out = True, False
         try:
             claims = self._signer.verifier.verify(token, now=self._clock.now())
             person = claims.participant
+        except ExpiredToken as error:
+            claims, person, ran_out = error.claims, error.claims.participant, True
         except InvalidToken as error:
-            claims, person = self._identify_before(token, error)
+            claims, person, ran_out = self._identify_before(token, error)
+            ours = False
         if claims.device is not None and claims.device != device:
             # Stolen alone, a device's token is worth nothing.
             raise Unauthorized("this token works only from its device")
@@ -145,28 +190,39 @@ class Gateway:
         participant = state.participants.get(person)
         if participant is None:
             raise Unauthorized("access revoked")
+        if ran_out and participant.id != bound:
+            # An earlier host still has its key, so its word alone does not say who is at the door.
+            raise TokenExpired(participant if ours else None)
         return participant
 
-    def _identify_before(self, token: str, refusal: InvalidToken) -> tuple[CapabilityClaims, str]:
-        """A token a host before this one signed. The host's own token (`p_host`) was its holder's,
-        who is a participant now, so it stands for them and never for the host.
+    def _identify_before(
+        self, token: str, refusal: InvalidToken
+    ) -> tuple[CapabilityClaims, str, bool]:
+        """A token a host before this one signed, whom it stands for, and whether it ran out. The
+        host's own token (`p_host`) was its holder's, who is a participant now, so it stands for
+        them and never for the host.
 
         That host still has its key, so a signature is not enough: only a token the room had
-        already seen when it was handed over counts."""
+        already seen when it was handed over counts, or one that ran out, which lets nobody in."""
         known = _digest(token) in self._issued
-        for key, former in self._previous.items() if known else ():
+        for key, former in self._previous.items():
+            ran_out = False
             try:
                 claims = TokenVerifier.from_b64(key).verify(token, now=self._clock.now())
+            except ExpiredToken as error:
+                claims, ran_out = error.claims, True
             except (InvalidToken, ValueError):
                 continue
-            if claims.device is not None:
+            if claims.device is not None or not (known or ran_out):
                 # A device has host rights on that computer, not on this one.
                 break
-            return (
-                claims,
-                former if claims.participant == HOST_PARTICIPANT_ID else claims.participant,
-            )
+            was_host = claims.participant == HOST_PARTICIPANT_ID
+            return claims, former if was_host else claims.participant, ran_out
         raise Unauthorized(str(refusal)) from refusal
+
+
+def _client(hello: SessionHello) -> str:
+    return f"{hello.client.kind} {hello.client.version}"
 
 
 def _digest(token: str) -> str:

@@ -73,8 +73,9 @@ the host's policy for guests (ADR 0004).
 - **The preview of the host's computer.** Someone admitted by a pass gets no link to it while they are
   a viewer. It opens with the grant to write, and a link handed out ends when they are made a viewer
   again. A preview shared as a ready web address is part of the log and is seen like the rest of it.
-- **Briefings.** A request from someone admitted by a pass, whatever their role, waits for the host
-  each time, also when briefing sharing is `team`: a briefing runs on the host's model and money.
+- **Briefings.** A request waits for the host each time, unless the host set briefing sharing to `team`,
+  which means the organization: then someone admitted by a pass gets theirs at once. Anyone else in the
+  room waits for the host also then, as a briefing runs on the host's model and money.
 
 The host tells these people apart by their participant id, so the rules hold after a reconnect and a
 restart.
@@ -111,7 +112,7 @@ for a pass only when it has no token for the room.
   private messages. A team viewer sees the same today, but a team is usually smaller than an
   organization. The step that shares a room has to say this before it happens.
 - A viewer who came through the hub is held tighter than a team viewer: no preview of the host's
-  computer, no briefing without the host.
+  computer.
 - A free guest cannot write to people in a room until the host grants writing, although the plan
   promises guests messages to people. Team chat for viewers is a separate change.
 - Billing does not learn who writes in somebody else's room; no seat is taken by it.
@@ -156,7 +157,7 @@ models reject unknown fields, so the server goes before the host.
 Slice 3 is done when a test shows that a member gets in as a viewer, a stranger and a replayed or
 foreign pass do not, a removed member is disconnected, a room made private keeps nobody who came
 through the hub, a viewer from the hub gets no preview link and loses it on demotion, and their
-briefing request waits for the host even with sharing set to `team`.
+briefing request waits for the host unless sharing is set to `team`.
 
 ## Built
 
@@ -174,7 +175,9 @@ access and removes people. Settled while building it:
 - The host asks the hub before it lets a pass holder in too, not only a token coming back, so "the
   room is shared now" does not rest on the last heartbeat. The ack of the hello waits for the answer.
 - A hub is waited out only once it has answered this host since it started.
-- The preview and briefing rules are about people from the hub only; others keep what they had.
+- No link to the preview before the grant to write is a rule about people from the hub only. Any other
+  viewer sees the host's preview but only looks: the host passes on their GET and HEAD requests and
+  refuses the rest.
 
 Slice 4: `hubProof` and `SessionOptions.hub` in `client/`, and the pass through the daemon on its
 socket only: `daemonHubTransport` in `client/`, the daemon's `/v1/hub/…` forwarding (`daemon/hub.py`,

@@ -5,7 +5,9 @@ import {
   emptyFeed,
   label,
   mentionsMe,
+  parseLink,
   JoinRefused,
+  ranOut,
   Projection,
   SessionClient,
   UnexpectedHost,
@@ -20,12 +22,13 @@ import {
   type Tone,
 } from "@plural/client";
 import { alertMention, alertNotice, flagTitle } from "../lib/alert";
+import { t } from "../i18n";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
-import { forgetRoom, rememberRoom } from "../lib/saved";
+import { forgetRoom, rememberRoom, trustKey } from "../lib/saved";
 import { passFor } from "../state/hub";
 import { hostDevice, offeredDevice } from "../shell/computers";
-import { joined } from "../state/joined";
+import { entered, joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
 
@@ -135,13 +138,12 @@ const FLUSH_FALLBACK_MS = 100;
 export class SessionStore {
   private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
+  /** The invites this app asked the host for and has not been given yet. */
+  private readonly invites = new Set<string>();
   private replied = false;
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
-  private token: string | null;
-  /** The key to know the host by: the link's, or the one a later host proved (ADR 0037). */
-  private key: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private clearPreviewRequests(): void {
@@ -153,13 +155,11 @@ export class SessionStore {
   }
 
   constructor(
-    private readonly link: JoinLink,
+    /** The link that was opened; after a welcome the pass it gave, with the key this host proved (ADR 0037). */
+    private link: JoinLink,
     private readonly name: string,
     private readonly onFatal: (reason: string) => void,
-  ) {
-    this.token = link.token;
-    this.key = link.key;
-  }
+  ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -169,15 +169,17 @@ export class SessionStore {
   readonly snapshot = (): SessionView => this.view;
 
   start(): () => void {
-    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null };
+    const entry = joined().find((item) => item.room === this.link.room);
+    // The room's own link stays beside the pass, which runs out within a day of being away.
+    const link = { ...this.link, join: this.link.join ?? entry?.link.join ?? null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
-    const channel = joined().find((item) => item.room === this.link.room)?.channel;
+    const channel = entry?.channel;
     this.viaChannel = channel !== undefined;
     // Through the hub a browser always offers its key: the host's own computer may pair it from the room (ADR 0039).
     const device = channel !== undefined && shell().kind === "browser" ? offeredDevice : hostDevice;
-    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device, knock: true, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
     this.client = client;
     if (before) this.replied = before.replied;
     this.update({
@@ -208,10 +210,12 @@ export class SessionStore {
             return;
           }
           if (event.type === "session.welcome") {
-            this.token = event.token;
-            this.key = client.hostKey ?? this.key;
+            this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
-            rememberRoom({ ...this.link, key: this.key }, event.token, this.name);
+            // A session this computer hosts opens by its own link: its pass would only push out one of a joined session.
+            if (event.participant.role !== "host" || joined().some((item) => item.room === this.link.room)) rememberRoom(this.link, event.token, this.name);
+            else if (this.link.key !== null) trustKey(this.link.room, this.link.key);
+            entered(this.link.room);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
               track("room_joined", { role: event.participant.role, via: "link" });
@@ -303,7 +307,7 @@ export class SessionStore {
             this.replied = true;
             if (firstReply(this.link.room)) track("agent_replied");
           }
-          if (event.type === "invite.created") {
+          if (event.type === "invite.created" && this.invites.delete(event.client_request_id ?? "")) {
             this.update({ invite: { link: event.link, role: event.role, expiresAt: event.expires_at, reusable: event.reusable } });
           }
           const feed = absorb(this.view.feed, event, client.projection);
@@ -343,10 +347,21 @@ export class SessionStore {
       return;
     }
     const projection = this.client.projection;
+    // An invite this app asked for is the one it copies; the host also sends one on its own, after resetting the links.
+    if (command.type === "invite.create") {
+      const id = crypto.randomUUID();
+      this.invites.add(id);
+      command = { ...command, client_request_id: id };
+    }
     this.client
       .send(command)
       .then(() => trackCommand(command, projection))
-      .catch((error: unknown) => this.notify("danger", messageOf(error)));
+      .catch((error: unknown) => {
+        const text = messageOf(error);
+        // Every command is refused from then on: said once, at the end, with no count.
+        if (ranOut(error)) this.update({ feed: { ...this.view.feed, items: this.view.feed.items.filter((item) => item.kind !== "notice" || item.text !== text) } });
+        this.notify("danger", text);
+      });
   };
 
   readonly request = (command: Command): Promise<void> => {
@@ -463,7 +478,9 @@ export class SessionStore {
       this.update({ stranger: error.key });
       return;
     }
-    if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
+    // The pass is kept when it only ran out, also when the knock that followed brought nothing: it says who comes back.
+    const kept = ranOut(error) || (error instanceof JoinRefused && this.view.projection.waiting);
+    if (!kept && error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
     this.onFatal(error instanceof CommandRejected ? describe(error, this.viaChannel) : messageOf(error));
@@ -481,6 +498,13 @@ export function previewUrl(roomUrl: string, path: string): string {
     throw new Error("the host sent a preview address outside its relay");
   }
   return url.toString();
+}
+
+/** The link a session hosted here is open by. The host's own link carries a pass that is renewed twice a day: a session that is
+ * open goes on with the pass it has, and the newest link opens it once it ended, or when it has another address or host. */
+export function openedBy(opened: string, newest: string, ended: boolean): string {
+  const [before, now] = [parseLink(opened), parseLink(newest)];
+  return !ended && before.url === now.url && before.key === now.key ? opened : newest;
 }
 
 /**
@@ -530,12 +554,16 @@ function firstReply(room: string): boolean {
   return firstOf(REPLIED, room);
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
+  // On an open connection: a host from 0.4.15 on renews its token in time; an older one may not.
+  if (ranOut(error)) return t("Your sign-in to this session has expired. Open the session again.");
   if (error instanceof CommandRejected) {
     // An older host does not know a newer command and answers with its validation dump.
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
       return "The host runs an older Plural that does not have this yet. Run the host from a newer version.";
     }
+    const changed = /^(\S+) has changed since it was shown;/.exec(error.error.message);
+    if (changed) return t("The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.", { name: changed[1]! });
     return error.error.message;
   }
   return error instanceof Error ? error.message : String(error);
@@ -556,7 +584,7 @@ function describe(error: CommandRejected, viaTeam: boolean): string {
   }
   switch (error.error.code) {
     case "unauthorized":
-      return "This link no longer works. Invites are single-use and expire after an hour, so ask the host for a new one.";
+      return "This link no longer works: it expired or the host reset it. Ask the host for a new one.";
     case "forbidden":
       return "The host removed you from this room.";
     case "version_mismatch":

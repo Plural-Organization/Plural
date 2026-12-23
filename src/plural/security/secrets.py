@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from fnmatch import fnmatchcase
 from functools import cache
 from itertools import pairwise
@@ -9,6 +9,8 @@ from pathlib import Path, PurePath, PureWindowsPath
 from typing import Final, cast
 
 from pydantic import BaseModel
+
+from plural.security.paths import real_path
 
 DENIED_PATH_PATTERNS: Final = (
     ".env",
@@ -67,7 +69,11 @@ WRITE_DENIED_DIRECTORIES: Final = frozenset(
         ".vscode",
         ".husky",
         ".githooks",
+        ".agents",
         ".claude",
+        ".codex",
+        ".gemini",
+        ".opencode",
         ".cursor",
         ".devcontainer",
         ".circleci",
@@ -116,6 +122,27 @@ CREDENTIAL_STORES: Final = tuple(
         ".config/google-chrome",
         ".config/chromium",
         ".config/BraveSoftware",
+        # The sign-ins of the agents Plural drives.
+        ".claude/.credentials.json",
+        ".claude/.claude.json",
+        ".claude.json",
+        ".codex/auth.json",
+        ".codex/.credentials.json",
+        ".gemini/oauth_creds.json",
+        ".gemini/gemini-credentials.json",
+        ".gemini/mcp-oauth-tokens.json",
+        ".gemini/mcp-oauth-tokens-v2.json",
+        ".qwen/oauth_creds.json",
+        ".qwen/mcp-oauth-tokens.json",
+        ".kimi/credentials",
+        ".grok/auth.json",
+        ".copilot/config.json",
+        ".config/github-copilot",
+        ".config/cursor/auth.json",
+        ".local/share/opencode/auth.json",
+        ".local/share/opencode/mcp-auth.json",
+        ".local/share/amp/secrets.json",
+        "AppData/Local/github-copilot",
         # Windows keeps the same things under AppData.
         "_netrc",
         "AppData/Roaming/GitHub CLI",
@@ -138,8 +165,16 @@ CREDENTIAL_STORES: Final = tuple(
         "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
     )
 )
-# The two halves of AppData can be moved off the home folder; where they are now is in these.
-_APPDATA_ROOTS: Final = (("APPDATA", "appdata/roaming/"), ("LOCALAPPDATA", "appdata/local/"))
+# Folders of the list that can be kept somewhere else; where they are now is in these.
+_MOVED: Final = (
+    ("APPDATA", "appdata/roaming/"),
+    ("LOCALAPPDATA", "appdata/local/"),
+    ("XDG_CONFIG_HOME", ".config/"),
+    ("XDG_DATA_HOME", ".local/share/"),
+    ("CLAUDE_CONFIG_DIR", ".claude/"),
+    ("CODEX_HOME", ".codex/"),
+    ("GROK_HOME", ".grok/"),
+)
 
 
 def windows_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
@@ -183,30 +218,29 @@ def is_write_protected(path: PurePath) -> bool:
         WRITE_DENIED_DIRECTORIES.intersection(parts)
         or (parts and parts[-1] in WRITE_DENIED_NAMES)
         or (".github", "workflows") in pairwise(parts)
+        # What later sessions are told: a note goes through `remember`, which asks each time.
+        or (".plural", "memory.md") in pairwise(parts)
     )
+
+
+def credential_folders(home: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:
+    """Each folder that holds credential stores, and the stores by their path in it."""
+    yield home, CREDENTIAL_STORES
+    for variable, usual in _MOVED:
+        if moved := os.environ.get(variable):
+            there = [store for store in CREDENTIAL_STORES if store.startswith(usual)]
+            yield _resolved(Path(moved)), tuple(store.removeprefix(usual) for store in there)
 
 
 def is_credential_store(path: Path) -> bool:
     """An absolute path that is, or is inside, a credential store of the home folder."""
     path = local_disk(path)
-    home = _resolved(Path.home())
-    if path.is_relative_to(home):
-        inside = "/".join(_as_written(path.relative_to(home)))
-        if _in_a_store(inside):
-            return True
-    for variable, prefix in _APPDATA_ROOTS:
-        # Only Windows sets these; a half of AppData that was moved is still what it was.
-        if (moved := os.environ.get(variable)) and isinstance(path, PureWindowsPath):
-            root = _resolved(Path(moved))
-            if path.is_relative_to(root):
-                inside = prefix + "/".join(_as_written(path.relative_to(root)))
-                if _in_a_store(inside.rstrip("/")):
-                    return True
+    for folder, stores in credential_folders(_resolved(Path.home())):
+        if path.is_relative_to(folder):
+            inside = "/".join(_as_written(path.relative_to(folder)))
+            if any(inside == store or inside.startswith(f"{store}/") for store in stores):
+                return True
     return False
-
-
-def _in_a_store(inside: str) -> bool:
-    return any(inside == store or inside.startswith(f"{store}/") for store in CREDENTIAL_STORES)
 
 
 def local_disk[P: PurePath](path: P, computer: str | None = None) -> P:
@@ -247,17 +281,18 @@ class Redactor:
     def scrub[M: BaseModel](self, model: M) -> M:
         # Field by field: in encoded JSON a quote or a line break hides a secret from the search.
         raw: object = model.model_dump(mode="json")
-        clean = self._clean(raw)
+        clean = self.clean(raw)
         return model if clean == raw else model.model_validate_json(json.dumps(clean))
 
-    def _clean(self, value: object) -> object:
+    def clean(self, value: object) -> object:
+        """A JSON value with every text in it masked."""
         if isinstance(value, str):
             return self.redact(value)
         if isinstance(value, dict):
             items = cast("dict[str, object]", value).items()
-            return {self.redact(key): self._clean(item) for key, item in items}
+            return {self.redact(key): self.clean(item) for key, item in items}
         if isinstance(value, list):
-            return [self._clean(item) for item in cast("list[object]", value)]
+            return [self.clean(item) for item in cast("list[object]", value)]
         return value
 
     def settled(self, text: str) -> int:
@@ -311,4 +346,4 @@ class RedactedStreams:
 
 @cache
 def _resolved(home: Path) -> Path:
-    return home.resolve()
+    return real_path(home)

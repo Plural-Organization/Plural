@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { XIcon } from "lucide-react";
 import type { HubInboxItem, InboxChoice, JoinLink, OrgMember } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
 import { hub, type Inbox } from "~/state/hub";
 import { isAnswer, startCommand, startItem, waitingItems, waitingOn } from "~/state/inbox";
@@ -275,7 +275,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
         <PersonAvatar profile={undefined} account={item.from_account} name={from} size={20} />
         <span className="font-medium text-foreground">{from}</span>
         <span>{isAnswer(item) ? t("Answer") : t(KIND[item.kind])}</span>
-        <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</time>
+        <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(lang(), { dateStyle: "short", timeStyle: "short" })}</time>
       </header>
       <p className="mt-2 max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap">{item.text}</p>
       {item.attachments?.map((attachment, index) => (

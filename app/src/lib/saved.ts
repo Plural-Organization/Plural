@@ -2,7 +2,8 @@ import type { JoinLink } from "@plural/client";
 
 const ROOMS_KEY = "plural.rooms";
 const NAME_KEY = "plural.name";
-const ROOM_LIMIT = 8;
+/** As many passes as joined sessions are listed: one without its pass cannot be opened again. */
+export const ROOM_LIMIT = 12;
 // The keys rooms are known by, apart from the passes: a room whose pass made way for newer ones is still
 // known by its key, so a link without one cannot have it taken on trust.
 const KEYS_KEY = "plural.hostKeys";

@@ -1,15 +1,19 @@
 // What the page's session store does with the events a host sends: who it alerts, what it keeps across a
 // closed view, and what it refuses. The connection is faked at the client's event stream.
-import { CommandRejected, parseLink, SessionClient, type Event, type Role } from "@plural/client";
+import { CommandRejected, JoinRefused, parseLink, SessionClient, type Event, type Role } from "@plural/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
-import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+import { forgetRoom, rememberRoom } from "../src/lib/saved.ts";
+import { forgetParked, messageOf, openedBy, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+import { entered, joined } from "../src/state/joined.ts";
 
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
-vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
+vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn(), trustKey: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
 vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
+vi.mock("../src/state/joined", () => ({ joined: vi.fn(() => []), entered: vi.fn() }));
 vi.mock("../src/platform", () => ({ clientInfo: () => ({ kind: "desktop", version: "0.0.0" }) }));
 
 beforeEach(() => vi.stubGlobal("window", { location: { origin: "app://plural" } }));
@@ -98,9 +102,67 @@ async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
   return reasons[0]!;
 }
 
+test("a server whose configuration changed is refused in words of the app", () => {
+  // The host's own words (`McpHub.toggle`).
+  const said = "docs has changed since it was shown; look at what it runs now and turn it on again";
+  expect(messageOf(new CommandRejected({ code: "invalid", message: said }))).toMatch(/^The configuration of .* has changed since you saw it, so it was not turned on\./);
+});
+
 test("a link that no longer works is explained, and a removed person is told so", async () => {
-  expect(await refused("unauthorized")).toContain("Invites are single-use");
+  expect(await refused("unauthorized")).toContain("expired or the host reset it");
   expect(await refused("forbidden")).toBe("The host removed you from this room.");
+});
+
+test("a pass that ran out is kept, also when nobody answered the knock; a removal takes it", async () => {
+  const end = async (error: Error, { waiting = false, link = "wss://relay.plrl.host/r_1?token=pass" } = {}) => {
+    vi.clearAllMocks();
+    vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+      yield* [] as never[];
+      this.projection.waiting = waiting;
+      throw error;
+    });
+    const over = vi.fn();
+    new SessionStore(parseLink(link), "Me", over).start();
+    await vi.waitFor(() => expect(over).toHaveBeenCalledOnce());
+    return { said: over.mock.calls[0]![0] as string, kept: vi.mocked(forgetRoom).mock.calls.length === 0 };
+  };
+  expect(await end(new CommandRejected({ code: "unauthorized", message: "token expired", expired: true }))).toMatchObject({ kept: true });
+  const unanswered = new JoinRefused("the host did not answer in time, ask them again");
+  expect(await end(unanswered, { waiting: true })).toEqual({ said: "The host did not answer in time, ask them again.", kept: true });
+  // A device the computer turned away waited for nobody.
+  expect(await end(new JoinRefused("this device has no host rights"))).toMatchObject({ kept: false });
+  expect(await end(new CommandRejected({ code: "unauthorized", message: "access revoked" }))).toMatchObject({ kept: false });
+});
+
+test("an opened room comes back by the link it was joined with, beside its pass", async () => {
+  const link = parseLink("wss://relay.plrl.host/r_1?join=code");
+  vi.mocked(joined).mockReturnValue([{ room: "r_1", link, host: null, name: "Me", joinedAt: 1, seenAt: 1 }]);
+  let hello: unknown;
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+    yield* [] as never[];
+    hello = await this["hello"]({ transcript: null, hostKey: null });
+  });
+  new SessionStore({ ...link, join: null, token: "pass" }, "Me", vi.fn()).start();
+  await vi.waitFor(() => expect(hello).toMatchObject({ token: "pass", join: "code", knock: true }));
+  vi.mocked(joined).mockReturnValue([]);
+});
+
+test("an invite is spent by the first welcome: the view opened again comes in with the pass it gave", async () => {
+  const hellos: unknown[] = [];
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+    hellos.push(await this["hello"]({ transcript: null, hostKey: null }));
+    yield { type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role: "viewer", connected: true, sealed: false }, base_policy: [], agent: "Claude", sandbox: false };
+  });
+  const store = new SessionStore({ ...parseLink("wss://relay.plrl.host/r_1?invite=fresh"), back: "old" }, "Me", vi.fn());
+  store.start()();
+  store.start();
+  await vi.waitFor(() => expect(hellos).toHaveLength(2));
+  // Closed before it was let in: the invite is still good.
+  expect(hellos[1]).toMatchObject({ invite: "fresh", token: null });
+  await vi.waitFor(() => expect(entered).toHaveBeenCalledWith("r_1"));
+  store.start();
+  await vi.waitFor(() => expect(hellos).toHaveLength(3));
+  expect(hellos[2]).toMatchObject({ invite: null, token: "pass" });
 });
 
 function offline() {
@@ -181,4 +243,38 @@ test("a person's own address is the room's with their token", () => {
   } finally {
     close();
   }
+});
+
+test("a session whose sign-in ran out says so once, however many commands it refuses", async () => {
+  const { store, close, send } = offline();
+  send.mockRejectedValue(new CommandRejected({ code: "unauthorized", message: "token expired" }));
+  for (let count = 0; count < 3; count += 1) {
+    store.send({ type: "run.abort" });
+    store.notify("dim", `between ${count}`);
+  }
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  await Promise.resolve();
+  const said = () => store.snapshot().feed.items.filter((item) => item.kind === "notice" && item.tone === "danger");
+  expect(said()).toMatchObject([{ text: "Your sign-in to this session has expired. Open the session again." }]);
+  await expect(store.request({ type: "run.abort" })).rejects.toThrow("Open the session again");
+  close();
+});
+
+test("a session this computer hosts keeps no pass among those of joined ones, unless it was joined from another computer", async () => {
+  const welcome = (role: Role): Event => ({ type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role, connected: true, sealed: true }, base_policy: [], agent: "", sandbox: false });
+  (await deliver("host", [welcome("host")])).close();
+  expect(rememberRoom).not.toHaveBeenCalled();
+  vi.mocked(joined).mockReturnValue([{ room: "r_1", link: { join: null } } as never]);
+  (await deliver("host", [welcome("host")])).close();
+  vi.mocked(joined).mockReturnValue([]);
+  (await deliver("viewer", [welcome("viewer")])).close();
+  expect(rememberRoom).toHaveBeenCalledTimes(2);
+});
+
+test("a renewed pass in the host's link leaves the open session alone, and opens one that ended", () => {
+  const link = (token: string, port = 1, key = "A".repeat(43)) => `ws://127.0.0.1:${port}/r_1?token=${token}&key=${key}`;
+  expect(openedBy(link("old"), link("new"), false)).toBe(link("old"));
+  expect(openedBy(link("old"), link("new"), true)).toBe(link("new"));
+  expect(openedBy(link("old"), link("new", 2), false)).toBe(link("new", 2));
+  expect(openedBy(link("old"), link("new", 1, "B".repeat(43)), false)).toBe(link("new", 1, "B".repeat(43)));
 });

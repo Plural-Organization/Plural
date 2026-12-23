@@ -2,9 +2,11 @@ import asyncio
 import json
 import os
 import secrets
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import datetime
+import sqlite3
+from collections.abc import Callable, Iterable
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -12,21 +14,26 @@ import structlog
 
 from plural.agent.context.context import ContextBuilder, Environment
 from plural.agent.context.telemetry import RequestDump
+from plural.agent.diagnostics import Diagnostics
 from plural.agent.loop.loop import AgentLoop, LoopLimits
 from plural.agent.mcp import BROWSER_IDLE_S, BROWSER_SERVER, McpHub, browser_spec
+from plural.agent.media import own_text
 from plural.agent.providers.base import LLMProvider
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
+from plural.agent.sandbox.seatbelt import build_box
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
-from plural.agent.tools.base import ToolCtx
-from plural.agent.tools.core.bash import read_login_path
+from plural.agent.tools.base import FileLocks, ToolCtx
+from plural.agent.tools.core.bash import Shells, read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
+from plural.agent.tools.extra.mcp_add import McpAddTool
+from plural.agent.tools.extra.memory import ProjectMemory, RememberTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
@@ -37,6 +44,7 @@ from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
+from plural.agent.tools.extra.steps import StepsTool
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
@@ -54,8 +62,9 @@ from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
+from plural.host.follow import Follower
 from plural.host.gateway import Gateway
-from plural.host.handover import HandedAway, HandoverDesk
+from plural.host.handover import SHARED_IN_CHANNEL, HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission, account_of
 from plural.host.hub_skills import HubSkills
@@ -66,11 +75,14 @@ from plural.host.inbox import (
     Inbox,
     McpUpdated,
     RelayStateChanged,
+    ShellsChanged,
     SkillsUpdated,
+    StepsShown,
 )
-from plural.host.invites import InviteBook, RoomAddress, RoomLink
+from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.open_work import still_open
 from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
 from plural.host.people_desk import InboxPeople
@@ -87,11 +99,12 @@ from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
-from plural.host.system import SystemClock, UlidGenerator
+from plural.host.system import SystemClock, UlidGenerator, wait_until
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.host.transport.relay_switch import RelaySwitch
 from plural.host.transport.sealing import SUCCESSIONS, HostSeal
+from plural.host.undo import FileUndo
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
@@ -102,8 +115,10 @@ from plural.security.keys import load_or_create_host_key
 from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
+from plural.storage.checkpoints import checkpoints_dir
+from plural.storage.imports import mask_imported
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
+from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY, WATCHING
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -157,6 +172,10 @@ class Host:
     room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
+    # What the agent left running in the background: it ends with the session.
+    shells: Shells | None = None
+    # The checkers that read what the agent edits; None where they cannot be kept in a box.
+    diagnostics: Diagnostics | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
     displaced: asyncio.Event = field(default_factory=asyncio.Event)
     # Said once the relay has taken this host in, for whoever must not look for it before.
@@ -209,7 +228,7 @@ class Host:
 
     def _require_movable(self) -> None:
         if self.shown is not None and self.shown.channel is not None:
-            raise Conflict("this room is shared in a channel: stop sharing it there first")
+            raise Conflict(SHARED_IN_CHANNEL)
         if self.handover.frozen:
             raise Conflict("this room is being handed over")
 
@@ -248,8 +267,9 @@ class Host:
     async def _renew_host_token(self) -> None:
         """The host's links carry a token that runs out like any other; whoever wrote them down
         (the running-room file, the daemon) is told the new ones."""
+        clock = SystemClock()
         while True:
-            await asyncio.sleep(self.renew_every_s)
+            await wait_until(clock, clock.now() + timedelta(seconds=self.renew_every_s))
             self.host_token = self.renew_host_token()
             if self.moved is not None:
                 self.moved()
@@ -265,11 +285,16 @@ class Host:
 
     async def close(self) -> None:
         self.local.close()
+        # Before what its tools use.
+        await self.agent_run.close()
         if self.mcp is not None:
             await self.mcp.close()
-        await self.agent_run.close()
+        if self.shells is not None:
+            await self.shells.close()
         if self.code_mode is not None:
             await self.code_mode.close()
+        if self.diagnostics is not None:
+            await self.diagnostics.close()
         await self.store.close()
         if self.lock is not None:
             self.lock.release()
@@ -346,8 +371,9 @@ async def remember_session(
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
-    await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
     if await store.meta("created_at") is None:
+        # Said once: a session continued for one task without the relay is not kept here for good.
+        await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
         await store.set_meta("title", settings.title)
@@ -375,10 +401,16 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
             f"session {room} is already running on this computer: join it, or stop that host first"
         ) from error
     store: SqliteEventStore | None = None
+    started = AsyncExitStack()
     try:
-        store = await SqliteEventStore.open(database)
-        host = await _assemble(settings, provider, room, workspace, store, imported)
+        try:
+            store = await SqliteEventStore.open(database)
+        except sqlite3.Error as error:
+            raise ConfigError(f"the session's file {database} cannot be opened: {error}") from error
+        host = await _assemble(settings, provider, room, workspace, store, started, imported)
     except BaseException:
+        # What was already running would outlive a host that is cut off while it is put together.
+        await started.aclose()
         # The store's thread would keep a host that failed to start from exiting.
         if store is not None:
             await store.close()
@@ -386,6 +418,13 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
         raise
     host.lock = lock
     return host
+
+
+def _saved_keys(state_dir: Path) -> Iterable[str]:
+    # Imported here: the agent setup is built on the host, down to this module.
+    from plural.agent_setup.store import AgentStore
+
+    return AgentStore(state_dir).keys().values()
 
 
 async def _foreign(settings: HostSettings) -> BriefingImport | None:
@@ -407,6 +446,7 @@ async def _assemble(
     room: str,
     workspace: Workspace,
     store: SqliteEventStore,
+    started: AsyncExitStack,
     imported: BriefingImport | None = None,
 ) -> Host:
     api_key = resolve_api_key(settings, os.environ)
@@ -425,7 +465,14 @@ async def _assemble(
         switches=state_dir / "skills_on.json",
     )
     read_login_path()
-    tools = builtin_tools()
+    box = await asyncio.to_thread(build_box, workspace.root)
+    # A checker runs the project's own code, so only in the box.
+    diagnostics = (
+        Diagnostics(workspace.root, box) if box is not None and settings.diagnostics else None
+    )
+    shells = Shells()
+    shells.on_change = lambda: inbox.put(ShellsChanged())
+    tools = builtin_tools(shells)
     agent = provider or build_provider(settings, api_key)
     web_search = WebSearchSlot()
     web_search.use(build_web_search(settings, api_key, agent))
@@ -450,7 +497,21 @@ async def _assemble(
         idle={BROWSER_SERVER: BROWSER_IDLE_S} if settings.browser == "launch" else None,
     )
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
+    tools.register(McpAddTool(mcp), exposure=Exposure.DEFERRED)
+    started.push_async_callback(mcp.close)
     mcp.start()
+    redactor = Redactor.from_environment(
+        os.environ,
+        extra=(
+            *provider_secrets(settings, api_key),
+            *(helper.secrets if helper else ()),
+            *mcp.secrets(),
+            *_saved_keys(state_dir),
+        ),
+    )
+    if await mask_imported(store, redactor) and settings.title:
+        # A resumed session is named as it was called until now.
+        settings = settings.model_copy(update={"title": await store.meta("title")})
     plugins = PluginHost(
         state_dir / "plugins",
         workspace=workspace.root,
@@ -465,6 +526,7 @@ async def _assemble(
     registry = ApprovalRegistry()
     gate = HostPolicyGate(
         policy=Policy(guest_run_tokens=settings.guest_run_tokens),
+        workspace=workspace.root,
         registry=registry,
         inbox=inbox,
         ids=ids,
@@ -480,12 +542,17 @@ async def _assemble(
     )
     agents = AgentLibrary(project=workspace.root, home=Path.home())
     await asyncio.to_thread(agents.refresh)
-    delegate = AgentTool(library=agents, tools=tools, gate=gate, environment=environment, ids=ids)
+    delegate = AgentTool(
+        library=agents, tools=tools, gate=gate, environment=environment, ids=ids, shells=shells
+    )
     tools.register(delegate, exposure=Exposure.DEFERRED)
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(PreviewTool(InboxPreview(inbox)))
+    tools.register(StepsTool(lambda steps: inbox.put(StepsShown(steps))))
+    memory = ProjectMemory(settings.notes_in or workspace.root)
+    tools.register(RememberTool(memory))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
@@ -554,7 +621,19 @@ async def _assemble(
         tools.register(AskSessionTool(org_sessions))
     tools.register(ToolSearchTool(tools))
     code_mode = await _code_mode(tools)
+    started.push_async_callback(code_mode.close)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
+    locks = FileLocks()
+    undo = FileUndo(checkpoints_dir(state_dir, room), workspace=workspace, locks=locks)
+    tool_ctx = ToolCtx(
+        workspace=workspace,
+        backend=LocalBackend(),
+        box=None if box is None else LocalBackend(box),
+        locks=locks,
+        keep=undo.keep,
+    )
+    if diagnostics is not None:
+        tool_ctx = replace(tool_ctx, problems=diagnostics.after_edit)
     loop = AgentLoop(
         provider=agent,
         helper=helper.provider if helper else None,
@@ -563,13 +642,14 @@ async def _assemble(
         context=ContextBuilder(
             environment=environment,
             project_notes=await _project_notes(workspace),
+            memory=memory,
             skills=skills,
             agents=agents,
             plugins=plugins,
             org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
-        tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
+        tool_ctx=tool_ctx,
         ids=ids,
         hooks=plugins,
         dump=RequestDump(state_dir / "logs" / "requests" / room)
@@ -583,6 +663,7 @@ async def _assemble(
             keep_recent=settings.compact_keep,
             compact_at=settings.compact_at,
         ),
+        still_open=lambda: still_open(actor.state),
     )
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")
@@ -602,7 +683,9 @@ async def _assemble(
         url=local_url if settings.relay_on_request else settings.room_url(room),
         host_key=signer.verifier.public_b64(),
     )
-    invites = InviteBook(clock=clock, address=address)
+    invites = InviteBook(
+        clock=clock, address=address, watching=kept_watching(await store.meta(WATCHING))
+    )
     link_code = await store.meta("room_link")
     if link_code is None:
         link_code = secrets.token_urlsafe(18)
@@ -636,8 +719,8 @@ async def _assemble(
         workspace=workspace.root,
         ids=ids,
         clock=clock,
-        # The relay is what hands the room to another host; a direct address cannot move.
-        allowed=lambda: relay.link is not None,
+        relay=lambda: relay.link and relay.link.url,
+        in_channel=lambda: shown is not None and shown.channel is not None,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     shown = await open_hub_presence(
@@ -667,14 +750,6 @@ async def _assemble(
         else None
     )
     agent_run = AgentRun(loop, inbox)
-    redactor = Redactor.from_environment(
-        os.environ,
-        extra=(
-            *provider_secrets(settings, api_key),
-            *(helper.secrets if helper else ()),
-            *mcp.secrets(),
-        ),
-    )
     ledger = ChangeLedger(workspace.root)
     briefing = BriefingService(
         agent=agent_run,
@@ -711,6 +786,8 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        sandbox=box is not None,
+        undo=undo,
         confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,
         disconnect_grace_s=settings.disconnect_grace_s,
@@ -723,11 +800,14 @@ async def _assemble(
         idle_compact_at=settings.idle_compact_at,
         briefing=briefing,
         ledger=ledger,
+        shells=shells,
         imported=imported,
         import_url=import_url,
         handover_desk=handover_desk,
         handed_over=handed_over,
         on_displaced=displaced.set,
+        follower=await Follower.of(store, Path.home(), redactor),
+        private=lambda: relay.link is None and (shown is None or shown.channel is None),
     )
     desk.attach(actor.board)
     people.attach(lambda: actor.state)
@@ -757,6 +837,8 @@ async def _assemble(
         handover=handover_desk,
         mcp=mcp,
         code_mode=code_mode,
+        shells=shells,
+        diagnostics=diagnostics,
         web_search=web_search,
         import_url=import_url,
         chat_link=chat_link,
@@ -838,8 +920,9 @@ async def _hub_admission(
 
 
 async def _project_notes(workspace: Workspace) -> str | None:
-    path = workspace.root / "AGENTS.md"
-    try:
-        return await asyncio.to_thread(path.read_text, encoding="utf-8")
-    except FileNotFoundError:
-        return None
+    """What the project tells every agent: AGENTS.md, or CLAUDE.md where there is only that."""
+    root = workspace.root
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        if (notes := await asyncio.to_thread(own_text, root / name, root)) is not None:
+            return notes
+    return None

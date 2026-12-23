@@ -18,6 +18,7 @@ class FakeHub:
     def __init__(self) -> None:
         self.asked: list[tuple[str, str, str, bytes]] = []
         self.refuse: str | None = None
+        self.waits: dict[str, float | None] = {}
         self.page = ConnectorToolPage(
             items=(
                 ConnectorTool(
@@ -43,6 +44,7 @@ class FakeHub:
         timeout: float | None = None,
     ) -> bytes:
         self.asked.append((method, path, query, data))
+        self.waits[method] = timeout
         if method == "GET":
             return self.page.model_dump_json().encode()
         if self.refuse is not None:
@@ -62,6 +64,17 @@ def ctx(initiator: str) -> ToolCtx:
         initiator_id=initiator, initiator_role=Role.PARTICIPANT, origin=Origin.DIRECT
     )
     return ToolCtx(workspace=None, backend=None, provenance=provenance)  # type: ignore[arg-type]
+
+
+def test_a_slow_call_is_waited_for_as_long_as_the_hub_waits() -> None:
+    hub = FakeHub()
+    desk = RoomConnectors(hub, "r_one", lambda: "ch_1")
+    asyncio.run(desk.refresh())
+    tool = next(iter(desk.tools()))
+    run(tool.prepare({}).execute(ctx("acc_a_vlad")))
+    # The hub gives the service 120 seconds and answers for it.
+    assert (hub.waits["POST"] or 0) > 120
+    assert hub.waits["GET"] is None
 
 
 def test_tools_come_from_the_hub_and_calls_carry_who_asked() -> None:

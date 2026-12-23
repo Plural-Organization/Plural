@@ -46,7 +46,7 @@ export type GuestAgent = "host" | "own";
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
-export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "danger";
+export type PermissionMode = "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
 /**
  * Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
  * the room's chat as context; all: every message, /team writes to people only.
@@ -134,11 +134,13 @@ export interface CommandsSchema {
     | McpAdd
     | McpRemove
     | McpToggle
+    | FilesRestore
     | McpRestart
     | McpImport
     | AgentsCreate
     | AgentsRemove
     | AgentsToggle
+    | BackgroundStop
     | CommandRun
     | PluginsReload
     | PluginsCreate
@@ -179,6 +181,7 @@ export interface SessionHello {
   hub?: HubProof | null;
   invite?: string | null;
   join?: string | null;
+  knock?: boolean;
   name?: string | null;
   since?: number | null;
   token?: string | null;
@@ -284,6 +287,7 @@ export interface InviteCreate {
   role?: "host" | "participant" | "viewer";
   ttl_s?: number;
   type?: "invite.create";
+  watching?: boolean;
 }
 /**
  * Ask for the address a chat service sends its chats to.
@@ -581,9 +585,20 @@ export interface McpRemove {
  * via the `definition` "McpToggle".
  */
 export interface McpToggle {
+  digest?: string | null;
   enabled: boolean;
   name: string;
   type?: "mcp.toggle";
+}
+/**
+ * Puts the files the agent changed back to how they were before a prompt.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestore".
+ */
+export interface FilesRestore {
+  before_prompt_id: string;
+  type?: "files.restore";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
@@ -629,6 +644,16 @@ export interface AgentsToggle {
   enabled: boolean;
   name: string;
   type?: "agents.toggle";
+}
+/**
+ * Stops a command the agent left running.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundStop".
+ */
+export interface BackgroundStop {
+  id: string;
+  type?: "background.stop";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

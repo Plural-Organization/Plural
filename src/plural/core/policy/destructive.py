@@ -30,6 +30,7 @@ _WRAPPERS: Final[dict[str, frozenset[str]]] = {
         {"-n", "-I", "-J", "-L", "-P", "-R", "-S", "-a", "-d", "-E", "-s"}
         | {"--max-args", "--max-procs", "--max-lines", "--arg-file", "--delimiter"}
     ),
+    "parallel": frozenset({"-j", "--jobs", "-n", "-N", "-I", "-a", "-C", "-d", "--arg-file"}),
     "timeout": _TIMEOUT,
     "gtimeout": _TIMEOUT,
     "time": frozenset({"-f", "-o"}),
@@ -55,6 +56,13 @@ _WRAPPERS: Final[dict[str, frozenset[str]]] = {
     "do": frozenset(),
     "{": frozenset(),
     "!": frozenset(),
+}
+# Of those, the ones that run it once for each thing they are given.
+_FOR_EACH: Final = frozenset({"xargs", "parallel", "do"})
+# What `find` and `fd` run for each thing they find comes after these.
+_EXEC: Final[dict[str, frozenset[str]]] = {
+    **dict.fromkeys(("find", "gfind"), frozenset({"-exec", "-execdir", "-ok", "-okdir"})),
+    **dict.fromkeys(("fd", "fdfind"), frozenset({"-x", "-X", "--exec", "--exec-batch"})),
 }
 _SHELLS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 # A shell's options that take a value: in `bash -o pipefail -c "…"`, pipefail is not the script.
@@ -146,16 +154,38 @@ def _name(word: str) -> str:
 
 def _words(piece: str) -> list[str]:
     try:
-        words = shlex.split(piece, posix=True)
+        return shlex.split(piece, posix=True)
     except ValueError:
-        words = piece.replace('"', " ").replace("'", " ").split()
+        return piece.replace('"', " ").replace("'", " ").split()
+
+
+def _unwrapped(words: list[str]) -> tuple[list[str], bool]:
+    """The command itself, and whether what stands before it runs it for each of many things."""
+    many = False
     while words and (_name(words[0]) in _WRAPPERS or _ASSIGNMENT.match(words[0])):
         wrapper, words = _name(words[0]), words[1:]
+        many = many or wrapper in _FOR_EACH
         while words and words[0].startswith("-"):
             words = words[2:] if words[0] in _WRAPPERS.get(wrapper, ()) else words[1:]
         if wrapper in {"timeout", "gtimeout"}:
             words = words[1:]  # how long
-    return words
+    return words, many
+
+
+def _executed(args: list[str], switches: frozenset[str]) -> list[list[str]]:
+    """The commands after `-exec` and its like, each up to the `;` or `+` that ends it."""
+    runs: list[list[str]] = []
+    run: list[str] | None = None
+    for word in args:
+        if run is None:
+            if word in switches:
+                run = []
+                runs.append(run)
+        elif word in {";", "+"}:
+            run = None
+        else:
+            run.append(word)
+    return runs
 
 
 def _flag(words: list[str], short: str, *long: str) -> bool:
@@ -210,6 +240,8 @@ def _git(args: list[str]) -> str | None:
         _flag(tail, "D") or (_flag(tail, "d", "--delete") and _flag(tail, "f", "--force"))
     ):
         return DISCARDS
+    if verb == "rm" and _flag(tail, "f", "--force") and "--cached" not in tail:
+        return DISCARDS
     if verb in {"filter-branch", "filter-repo"} or (verb == "reflog" and tail[:1] == ["expire"]):
         return REWRITES
     return None
@@ -236,26 +268,29 @@ def _after(lowered: list[str], args: list[str], switches: set[str]) -> str | Non
     return None
 
 
-def _piece(words: list[str]) -> str | None:
+def _command(words: list[str], *, many: bool) -> str | None:
+    """One command. `many`: it runs for each of many things, so a plain `rm` deletes them all."""
+    words, each = _unwrapped(words)
     if not words:
         return None
+    many = many or each
     name = _name(words[0])
     args = words[1:]
     lowered = [word.lower() for word in args]
     if name == "eval":
-        return destroys(" ".join(args))
+        return destroys(" ".join(args), many=many)
     if name in _SHELLS and _flag(args, "c"):
         # `bash -lc "…"`: what it runs is the first word that is not an option.
-        return destroys(_script(args))
+        return destroys(_script(args), many=many)
     if name == "cmd" and (rest := _after(lowered, args, {"/c", "/k", "//c", "//k"})) is not None:
-        return destroys(rest)
+        return destroys(rest, many=many)
     if (
         name in {"powershell", "pwsh"}
         and (rest := _after(lowered, args, {"-c", "-command", "/c", "/command"})) is not None
     ):
-        return destroys(rest)
+        return destroys(rest, many=many)
     if name in {"rm", "unlink"}:
-        return _rm(args)
+        return DELETES if many else _rm(args)
     if name == "rimraf":
         return DELETES
     if name == "rsync" and any(word.startswith("--del") for word in args):
@@ -264,10 +299,11 @@ def _piece(words: list[str]) -> str | None:
         return DELETES
     if name in {"remove-item", "ri"} and any(word.startswith("-r") for word in lowered):
         return DELETES
-    if name == "find" and (
-        "-delete" in args or ("rm" in args and not {"-exec", "-execdir", "-ok"}.isdisjoint(args))
-    ):
-        return DELETES
+    if name in _EXEC:
+        if "-delete" in args:
+            return DELETES
+        found = (_command(run, many=True) for run in _executed(args, _EXEC[name]))
+        return next((why for why in found if why is not None), None)
     if name == "git":
         return _git(args)
     if name in {"shred", "mkfs", "wipefs", "fdisk", "diskutil", "format"}:
@@ -295,16 +331,17 @@ def _piece(words: list[str]) -> str | None:
     return None
 
 
-def destroys(command: str) -> str | None:
+def destroys(command: str, *, many: bool = False) -> str | None:
     """Why this command needs a person's yes whatever the mode, or None when it does not."""
     if _SQL.search(command) and _DATABASE.search(command):
         return WIPES
     # `> file` over something that exists is left alone: every build writes files that way.
     for piece in _pieces(command):
         words = _words(piece)
-        found = _piece(words)
+        found = _command(words, many=many)
         if found is not None:
             return found
-        if words and _SQL.search(piece) and _name(words[0]) not in _READERS:
+        itself, _ = _unwrapped(words)
+        if itself and _SQL.search(piece) and _name(itself[0]) not in _READERS:
             return WIPES
     return None

@@ -2,6 +2,7 @@
 // computer, and only for an `ask`. A task or a review never has a rule: it starts when the person says so.
 import { useSyncExternalStore } from "react";
 import type { HubInboxItem } from "@plural/client";
+import { onOtherTab } from "~/lib/otherTabs";
 
 /** `queue`: after the current run of a session of theirs. `draft`: their agent reads and writes a reply for them to send. */
 export type RuleDo = "queue" | "draft";
@@ -43,6 +44,10 @@ function write(key: string, value: unknown): void {
 
 let rules = read<InboxRule[]>(KEY, []);
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  rules = read<InboxRule[]>(KEY, []);
+  listeners.forEach((listener) => listener());
+});
 
 export const inboxRules = (): InboxRule[] => rules;
 
@@ -65,6 +70,7 @@ export function useInboxRules(): InboxRule[] {
 }
 
 const handled = new Set<string>(read<string[]>(HANDLED, []));
+onOtherTab([HANDLED], () => read<string[]>(HANDLED, []).forEach((id) => handled.add(id)));
 
 /** An item a rule already dealt with, on this computer: asked once, even after a restart. */
 export function markHandled(id: string): void {

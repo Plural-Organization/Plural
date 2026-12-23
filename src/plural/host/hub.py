@@ -10,9 +10,13 @@ The record carries the room's address when others can reach it through a relay t
 
 import asyncio
 import ipaddress
+import re
 import secrets
+import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import closing
+from datetime import timedelta
 from http.client import HTTPException
 from typing import Protocol
 from urllib.error import HTTPError
@@ -30,6 +34,7 @@ from plural.protocol.commands import HubProof
 from plural.protocol.hub import (
     HubProblem,
     RoomPass,
+    RoomPassClaims,
     RoomPassRequest,
     RoomStatus,
     RoomUrl,
@@ -39,7 +44,15 @@ from plural.protocol.hub import (
 from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization, build_hub_proof
-from plural.storage.sessions import HUB_CHANNEL, UNTITLED, read_session, session_path
+from plural.security.service_time import ahead, service_now
+from plural.security.tokens import b64decode
+from plural.storage.sessions import (
+    HUB_ACCOUNT,
+    HUB_CHANNEL,
+    UNTITLED,
+    read_session,
+    session_path,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -53,6 +66,13 @@ RETRY_MAX_S = 60.0
 # Refusals of an update that waiting cannot fix. Anything else, a full plan or an expired
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
+# What says a room is off the hub already. A refusal (`forbidden`, `wrong_machine`) is not.
+UNLISTED = frozenset({"not_found", "room_archived", "channel_archived"})
+# A hub id, as a session remembers its channel: anything else never goes into a path.
+HUB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# The hub takes a request signed within a minute of its own time. A refusal that shows this
+# computer was further off than this may be about the time, and the request is signed again.
+CLOCK_OFF = timedelta(seconds=30)
 
 Card = dict[str, str | int | None]
 Send = Callable[..., tuple[int, bytes]]
@@ -77,6 +97,11 @@ class Memory(Protocol):
 class RoomHub(Protocol):
     @property
     def machine(self) -> str: ...
+    @property
+    def account(self) -> str | None:
+        """Who is signed in: the account's id and address."""
+        ...
+
     async def request(self, method: str, path: str, body: BaseModel) -> bytes:
         """The hub's answer. Raises `HubUnreachable` or `HubRefused`."""
         ...
@@ -121,6 +146,21 @@ class HubClient:
     def machine(self) -> str:
         return self._account.identity().member_id
 
+    @property
+    def account(self) -> str | None:
+        try:
+            held = self._account.load()
+        except AccountError:
+            return None
+        return None if held is None else f"{held.account} {held.email}"
+
+    def shared_by(self, room: str) -> str | None:
+        """The account that showed a session kept on this computer in its channel."""
+        path = session_path(self._account.path.parent, room)
+        with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT value FROM meta WHERE key = ?", (HUB_ACCOUNT,)).fetchone()
+        return row[0] if row else None
+
     async def request(self, method: str, path: str, body: BaseModel) -> bytes:
         return await self.forward(method, path, body.model_dump_json(exclude_unset=True).encode())
 
@@ -136,13 +176,15 @@ class HubClient:
             ) from None
 
     def join_proof(self, room_pass: str, url: str, room: str) -> HubProof:
-        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for."""
+        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for
+        and for the moment the hub gave it: the host checks that by the hub's clock."""
+        claims = RoomPassClaims.model_validate_json(b64decode(room_pass.split(".")[0]))
         return build_hub_proof(
             self._account.identity(),
             room_pass,
             url,
             room,
-            timestamp=int(time.time()),
+            timestamp=int(claims.iat.timestamp()),
             nonce=secrets.token_hex(8),
         )
 
@@ -164,29 +206,32 @@ class HubClient:
             raise HubRefused(401, "signed_out", str(error)) from error
         if certificate is None or held is None:
             raise HubRefused(401, "signed_out", "sign this computer in with plural login")
-        proof = authorization(
-            self._account.identity(),
-            certificate,
-            method,
-            path,
-            data,
-            timestamp=int(time.time()),
-            nonce=secrets.token_hex(8),
-        )
-        headers = {
-            "authorization": proof,
-            "content-type": "application/json",
-            "user-agent": USER_AGENT,
-        }
-        if idempotency_key is not None:
-            headers["idempotency-key"] = idempotency_key
         url = f"{held.accounts}{path}?{query}" if query else f"{held.accounts}{path}"
-        sent = (
-            (method, url, data, headers)
-            if timeout is None
-            else (method, url, data, headers, timeout)
-        )
-        status, reply = await asyncio.to_thread(self._send, *sent)
+        extra = () if timeout is None else (timeout,)
+
+        async def ask() -> tuple[int, bytes]:
+            proof = authorization(
+                self._account.identity(),
+                certificate,
+                method,
+                path,
+                data,
+                timestamp=int(service_now(url).timestamp()),
+                nonce=secrets.token_hex(8),
+            )
+            headers = {
+                "authorization": proof,
+                "content-type": "application/json",
+                "user-agent": USER_AGENT,
+            }
+            if idempotency_key is not None:
+                headers["idempotency-key"] = idempotency_key
+            return await asyncio.to_thread(self._send, method, url, data, headers, *extra)
+
+        known = ahead(url)
+        status, reply = await ask()
+        if status == 401 and abs(ahead(url) - known) > CLOCK_OFF:
+            status, reply = await ask()  # the refusal told the hub's time
         if status < 300:
             return reply
         try:
@@ -230,6 +275,31 @@ def activity_of(state: SessionState) -> str | None:
         if entry.kind in (EntryKind.ASSISTANT, EntryKind.PROMPT) and entry.text.strip():
             return _line(entry.text) or None
     return None
+
+
+def _another(shared_by: str | None, now: str | None) -> str | None:
+    """The address of who showed a room, when somebody else is signed in now: to them the hub
+    says of a room it still shows that there is none."""
+    if not shared_by or not now or set(shared_by.split(" ", 1)) & set(now.split(" ", 1)):
+        return None
+    return shared_by.split(" ", 1)[1]
+
+
+async def unlist_room(client: HubClient, channel: str, room: str) -> None:
+    """Takes a session being deleted off the hub, so its channel stops showing it.
+    A room the hub no longer shows is already off. Raises `HubUnreachable` or `HubRefused`."""
+    if HUB_ID.fullmatch(channel) is None:
+        return
+    try:
+        await client.forward("DELETE", f"/v1/channels/{channel}/rooms/{room}")
+    except HubRefused as error:
+        sharer = _another(await asyncio.to_thread(client.shared_by, room), client.account)
+        if sharer is not None:
+            raise HubRefused(
+                403, "other_account", f"it was shared as {sharer}, sign in as them first"
+            ) from error
+        if error.code not in UNLISTED:
+            raise
 
 
 class HubPresence:
@@ -292,10 +362,13 @@ class HubPresence:
                 )
                 await self._client.request("PUT", self._path, publication)
                 await self._memory.set_meta(HUB_CHANNEL, self._channel)
+                await self._remember_account()
                 self._share = False
             else:
                 update = SharedRoomUpdate.model_validate(card)
                 await self._client.request("PATCH", self._path, update)
+                if self._sent is None:  # shared by a version that did not remember it
+                    await self._remember_account()
         except HubUnreachable as error:
             log.warning("hub.unreachable", reason=str(error))
             if self._share:
@@ -317,12 +390,21 @@ class HubPresence:
         self._sent, self._sent_at = card, self._clock()
         return None
 
+    async def _remember_account(self) -> None:
+        await self._memory.set_meta(HUB_ACCOUNT, self._client.account or "")
+
     async def _refused(self, error: HubRefused) -> str:
         if self._share:
             # What was asked for now and refused is not retried later behind the person's back.
             self.stopped = 400 <= error.status < 500 and error.status != 429
             return f"This room was not shared: {error}"
         if error.code in GONE:
+            sharer = _another(await self._memory.meta(HUB_ACCOUNT), self._client.account)
+            if sharer is not None:
+                return (
+                    f"Your team sees an old state of this room: it was shared as {sharer}, "
+                    "sign in as them to update it"
+                )
             self.stopped = self._gone = True
             await self._memory.set_meta(HUB_CHANNEL, "")
             return f"This room is no longer shown on the hub: {error}"

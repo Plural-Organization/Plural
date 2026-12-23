@@ -195,6 +195,32 @@ def test_removing_a_member_archives_their_rooms_and_revokes_their_invites() -> N
     assert hub.publish("a_adm", channel, "r_theirs").status_code == 404
 
 
+def test_what_others_took_away_does_not_come_back_by_the_same_invite() -> None:
+    hub = Hub()
+    org = hub.org("a_own")
+
+    def came(who: str, **body: object) -> str:
+        link = hub.invite("a_own", org, max_uses=9, **body).json()["code"]
+        assert hub.join(who, link).status_code == 200
+        return link
+
+    link = came("a_one")
+    assert hub.remove("a_one", org, "a_one").status_code == 204
+    assert hub.join("a_one", link).status_code == 200, "whoever left may come back"
+    assert hub.remove("a_own", org, "a_one").status_code == 204
+    assert hub.join("a_one", link).status_code == 404
+
+    link = came("a_dev", billing_role="contributor")
+    assert hub.member("a_own", org, "a_dev", billing_role="guest").status_code == 200
+    assert hub.join("a_new", link).status_code == 404
+    link = came("a_gst")
+    assert hub.member("a_own", org, "a_gst", billing_role="contributor").status_code == 200
+    assert hub.member("a_own", org, "a_gst", billing_role="guest").status_code == 200
+    assert hub.join("a_new", link).status_code == 200
+
+    assert hub.send("a_own", "DELETE", f"/v1/orgs/{org}").status_code == 204
+
+
 def test_a_demoted_admin_leaves_no_working_invite_behind() -> None:
     hub = Hub()
     org = hub.org("a_own")
@@ -231,6 +257,21 @@ def test_an_invite_expires_when_its_creator_said() -> None:
     hub.now += timedelta(days=2)
     assert hub.join("a_new", short).status_code == 404
     assert hub.send("a_own", "GET", f"/v1/orgs/{org}/invites").json()["items"] == []
+
+
+def test_an_invite_shows_where_it_leads_without_spending_a_use() -> None:
+    hub = Hub()
+    org = hub.org("a_own", "Acme")
+    made = hub.invite("a_own", org, max_uses=1).json()
+    seen = hub.send("a_new", "GET", f"/v1/invites/{made['code']}")
+    assert seen.status_code == 200
+    assert seen.json()["organization_id"] == org
+    assert seen.json()["name"] == "Acme"
+    assert seen.json()["member"] is False
+    assert hub.send("a_own", "GET", f"/v1/invites/{made['code']}").json()["member"] is True
+    assert hub.join("a_new", made["code"]).status_code == 200
+    assert hub.send("a_oth", "GET", f"/v1/invites/{made['code']}").status_code == 404
+    assert hub.send("a_oth", "GET", "/v1/invites/not-a-code-at-all").status_code == 404
 
 
 def test_an_organization_cannot_revoke_anothers_invite() -> None:
@@ -344,6 +385,7 @@ def test_a_hub_without_payments_says_which_limits_apply_and_sells_nothing() -> N
     found = hub.send("a_own", "GET", path).json()
     assert (found["available"], found["subscription"]) == (False, None)
     assert found["source"] in ("free", "trial")
+    assert found["rooms"] == 0
     assert hub.send("a_mem", "GET", path).status_code == 403
     reply = hub.send("a_own", "POST", f"{path}/checkout", {"interval": "month"})
     assert (reply.status_code, reply.json()["error"]["code"]) == (503, "billing_off")

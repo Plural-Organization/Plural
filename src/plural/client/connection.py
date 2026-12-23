@@ -129,6 +129,7 @@ class Wire:
         await self._socket.close()
 
     async def _read(self) -> None:
+        lost = ConnectionError("connection closed")
         try:
             async for raw in self._socket:
                 try:
@@ -141,8 +142,8 @@ class Wire:
                         future.set_result(envelope)
                 else:
                     self._incoming.put_nowait(envelope)
-        except ConnectionClosed:
-            pass
+        except ConnectionClosed as error:
+            lost.__cause__ = error
         except ChannelError:
             # Not the host's words, or not in their order: someone stands in between.
             await self._socket.close()
@@ -150,4 +151,4 @@ class Wire:
             self._incoming.put_nowait(None)
             for future in self._pending.values():
                 if not future.done():
-                    future.set_exception(ConnectionError("connection closed"))
+                    future.set_exception(lost)

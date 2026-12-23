@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { AGENT_MENTION, canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type BriefingSharing, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -27,29 +27,33 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ContextMap } from "../chat/ContextMap";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tip } from "../ui/tip";
+import { Segmented } from "../ui/segmented";
+import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
-import { McpStore } from "./McpStore";
+import { holdsKeys, mcpTarget, mcpToggle } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
-import { ChangesTab } from "./ChangesTab";
+import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
 import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 
 export type DetailsTab = "people" | "skills" | "plugins" | "mcp" | "agents" | "rules" | "usage" | "trace" | "changes";
 
 export const TABS: { id: DetailsTab; label: string; icon: typeof UsersIcon }[] = [
-  { id: "people", label: "People", icon: UsersIcon },
+  { id: "people", label: "Room", icon: UsersIcon },
   { id: "changes", label: "Changes", icon: GitCompareArrowsIcon },
   { id: "skills", label: "Skills", icon: SparklesIcon },
   { id: "plugins", label: "Plugins", icon: BlocksIcon },
@@ -76,11 +80,14 @@ interface DetailsProps {
   /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
   changes: Changes | null;
   onOpenDiff: (file: string | null, commit: string | null) => void;
+  /** The session was ended from here, with the worktree it worked in. */
+  onSessionEnded: () => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
 }
 
 export function DetailsPanel(props: DetailsProps) {
+  const keys = useShortcutKeys();
   const { onTab } = props;
   // A joined session has no folder here, so it has no Changes tab.
   const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
@@ -95,6 +102,7 @@ export function DetailsPanel(props: DetailsProps) {
               <button
                 type="button"
                 role="tab"
+                data-tour={item.id === "people" ? "people-tab" : item.id === "changes" ? "changes-tab" : undefined}
                 onClick={() => onTab(item.id)}
                 aria-label={t(item.label)}
                 aria-selected={tab === item.id}
@@ -108,7 +116,7 @@ export function DetailsPanel(props: DetailsProps) {
             </Tip>
           ))}
         </div>
-        <Tip label={t("Close")} keys="⌘I">
+        <Tip label={t("Close")} keys={keys("details")}>
           <Button size="icon-xs" variant="ghost-muted" className="no-drag" aria-label={t("Close")} onClick={props.onClose}>
             <XIcon />
           </Button>
@@ -117,7 +125,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} /> : null}
+        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /></div> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
@@ -139,7 +147,7 @@ function Heading({ title, action }: { title: string; action?: ReactNode }) {
   );
 }
 
-function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title: ReactNode; detail?: ReactNode; badge?: ReactNode; actions?: ReactNode }) {
+function Row({ icon, title, detail, badge, actions, children }: { icon?: ReactNode; title: ReactNode; detail?: ReactNode; badge?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className="group flex items-start gap-2.5 rounded-xl px-2 py-2 hover:bg-accent/60">
       {icon ? <span className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span> : null}
@@ -148,6 +156,7 @@ function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title:
           <span className="truncate">{title}</span> {badge}
         </p>
         {detail ? <p className="line-clamp-2 text-2xs text-muted-foreground">{detail}</p> : null}
+        {children}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">{actions}</div> : null}
     </div>
@@ -158,15 +167,51 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">{children}</p>;
 }
 
-function Field({ value, onChange, placeholder, mono = false }: { value: string; onChange: (value: string) => void; placeholder: string; mono?: boolean }) {
-  return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", mono && "font-mono")} />;
+function Field({ value, onChange, placeholder, mono = false, invalid = false }: { value: string; onChange: (value: string) => void; placeholder: string; mono?: boolean; invalid?: boolean }) {
+  return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} aria-invalid={invalid || undefined} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive", mono && "font-mono")} />;
 }
 
-function People({ projection, isHost, send, onHandover }: DetailsProps) {
+/** One of the room's settings: what it is, its choices side by side, and what the picked one means. */
+function Setting<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; means: string }[]; onChange: (id: T) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5 px-1">
+      <p className="text-xs text-foreground/85">{label}</p>
+      <Segmented label={label} value={value} options={options.map((option) => ({ id: option.id, label: option.label, title: option.means }))} onChange={onChange} />
+      <p className="text-2xs text-muted-foreground">{options.find((option) => option.id === value)?.means}</p>
+    </div>
+  );
+}
+
+/** The room's settings, for its host, in sight beside the session rather than in its menu. */
+function RoomSettings({ projection, send }: DetailsProps) {
+  const state = projection.state;
+  const tag = `@${AGENT_MENTION.label}`;
+  return (
+    <section aria-label={t("Room settings")} className="mt-4 flex flex-col gap-4 border-t pt-4">
+      <p className="px-1 text-xs font-medium text-muted-foreground">{t("Room settings")}</p>
+      <Setting label={t("Who the agent answers")} value={state.chat_mode} onChange={(mode) => send({ type: "session.set_chat_mode", mode })} options={[{ id: "all", label: t("Everyone"), means: t("Every message") }, { id: "mention", label: tag, means: t("Only {tag}, the rest is team chat", { tag }) }]} />
+      <Setting label={t("Guests' prompts")} value={state.prompt_mode} onChange={(mode) => send({ type: "session.set_prompt_mode", mode })} options={[{ id: "open", label: t("Straight in"), means: t("Go straight to the agent") }, { id: "review", label: t("I review"), means: t("Wait for my review") }]} />
+      <Setting label={t("Whose agent answers guests")} value={state.guest_agent ?? "host"} onChange={(mode) => send({ type: "session.set_guest_agent", mode })} options={[{ id: "host", label: t("Mine"), means: t("Mine, on this computer") }, { id: "own", label: t("Theirs"), means: t("Their own, if they lend one") }]} />
+      <Setting label={t("Room link")} value={state.admission} onChange={(mode) => send({ type: "link.set_admission", mode })} options={[{ id: "approve", label: t("Ask me"), means: t("Ask me before letting someone in") }, { id: "open", label: t("Anyone"), means: t("Let anyone with the link in") }]} />
+      <Setting<BriefingSharing> label={t("Briefings of this session")} value={state.briefing_sharing} onChange={(mode) => send({ type: "session.set_briefing_sharing", mode })} options={BRIEFING_CHOICES.map((choice) => ({ id: choice.id, label: t(choice.short), means: t(choice.label) }))} />
+    </section>
+  );
+}
+
+/** Why what was typed under "Add by hand" cannot be sent, in the person's language. */
+const MCP_PROBLEMS = {
+  quote: () => t("A quote is left open: close it, or the command reaches the server in pieces."),
+  header: () => t('After a URL only headers go, each as -H "Name: value".'),
+  command: () => t("There are only variables here: add the command to run after them."),
+} as const;
+
+function People(props: DetailsProps) {
+  const { projection, isHost, send, onHandover } = props;
   const state = projection.state;
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
     <>
+      <div data-tour="people">
       <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
@@ -231,6 +276,8 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
           />
         );
       })}
+      </div>
+      {isHost ? <RoomSettings {...props} /> : people.length === 0 ? null : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );
 }
@@ -242,7 +289,7 @@ function Skills({ projection, isHost, send, skillHits }: DetailsProps) {
     <>
       {isHost ? (
         <div className="mb-4">
-          <Heading title="Find on skills.sh" />
+          <Heading title={t("Find on skills.sh")} />
           <form
             className="flex gap-1.5"
             onSubmit={(event) => {
@@ -251,22 +298,22 @@ function Skills({ projection, isHost, send, skillHits }: DetailsProps) {
             }}
           >
             <Field value={query} onChange={setQuery} placeholder="react, testing, docs…" />
-            <Button size="icon-sm" variant="outline" type="submit">
+            <Button size="icon-sm" variant="outline" type="submit" aria-label={t("Search")}>
               <SearchIcon />
             </Button>
           </form>
           {skillHits ? (
             <div className="mt-2">
-              {skillHits.hits.length === 0 ? <Empty>Nothing for “{skillHits.query}”.</Empty> : null}
+              {skillHits.hits.length === 0 ? <Empty>{t("Nothing found for “{query}”.", { query: skillHits.query })}</Empty> : null}
               {skillHits.hits.slice(0, 8).map((hit) => (
                 <Row
                   key={hit.package}
                   icon={<SparklesIcon className="size-4" />}
                   title={hit.name}
-                  detail={`${hit.package} · ${hit.installs.toLocaleString()} installs`}
+                  detail={`${hit.package} · ${t("Installs: {count}", { count: hit.installs.toLocaleString(lang()) })}`}
                   actions={
                     <Button size="xs" variant="outline" onClick={() => send({ type: "skills.install", package: hit.package, scope: "project" })}>
-                      <PlusIcon /> Add
+                      <PlusIcon /> {t("Add")}
                     </Button>
                   }
                 />
@@ -275,18 +322,18 @@ function Skills({ projection, isHost, send, skillHits }: DetailsProps) {
           ) : null}
         </div>
       ) : null}
-      <Heading title={`${skills.length} skills the agent can use`} />
-      {skills.length === 0 ? <Empty>No skills yet.</Empty> : null}
+      <Heading title={t("{count} {count:skill|skills} the agent can use", { count: skills.length })} />
+      {skills.length === 0 ? <Empty>{t("No skills yet.")}</Empty> : null}
       {skills.map((skill) => (
         <Row
           key={skill.name}
           icon={<SparklesIcon className="size-4" />}
           title={skill.name}
-          badge={skill.builtin ? <Badge variant="secondary" size="sm">built-in</Badge> : skill.scope === "global" ? <Badge variant="outline" size="sm">global</Badge> : null}
+          badge={skill.builtin ? <Badge variant="secondary" size="sm">{t("built-in")}</Badge> : skill.scope === "global" ? <Badge variant="outline" size="sm">{t("on this computer")}</Badge> : null}
           detail={skill.description}
           actions={
             isHost && !skill.builtin ? (
-              <Button size="icon-xs" variant="ghost-destructive" title="Remove" onClick={() => send({ type: "skills.remove", name: skill.name })}>
+              <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "skills.remove", name: skill.name })}>
                 <Trash2Icon />
               </Button>
             ) : undefined
@@ -305,10 +352,10 @@ function Plugins({ projection, isHost, send }: DetailsProps) {
       {isHost ? (
         <div className="mb-4">
           <Heading
-            title="Make a plugin"
+            title={t("Make a plugin")}
             action={
               <Button size="xs" variant="ghost-muted" onClick={() => send({ type: "plugins.reload" })}>
-                <RefreshCwIcon /> Reload
+                <RefreshCwIcon /> {t("Reload")}
               </Button>
             }
           />
@@ -324,24 +371,24 @@ function Plugins({ projection, isHost, send }: DetailsProps) {
           >
             <Field value={name} onChange={setName} placeholder="my-plugin" mono />
             <Button size="sm" type="submit">
-              <PlusIcon /> Create
+              <PlusIcon /> {t("Create")}
             </Button>
           </form>
-          <p className="mt-1.5 text-2xs text-muted-foreground">Writes a starter plugin into the project. Ask the agent to fill it in, then Reload.</p>
+          <p className="mt-1.5 text-2xs text-muted-foreground">{t("Writes a starter plugin into the project. Ask the agent to fill it in, then reload.")}</p>
         </div>
       ) : null}
       <Heading title={plugins.length === 1 ? t("1 plugin") : t("{count} plugins", { count: plugins.length })} />
-      {plugins.length === 0 ? <Empty>No plugins loaded.</Empty> : null}
+      {plugins.length === 0 ? <Empty>{t("No plugins loaded.")}</Empty> : null}
       {plugins.map((plugin) => (
         <Row
           key={plugin.name}
           icon={<BlocksIcon className="size-4" />}
           title={plugin.name}
-          badge={plugin.status === "loaded" ? <Badge variant="success" size="sm">loaded</Badge> : <Badge variant="error" size="sm">failed</Badge>}
+          badge={plugin.status === "loaded" ? <Badge variant="success" size="sm">{t("loaded")}</Badge> : <Badge variant="error" size="sm">{t("failed")}</Badge>}
           detail={plugin.error ?? ([...plugin.commands.map((command) => `/${command}`), ...plugin.tools.map((tool) => `${tool}()`)].join(" ") || plugin.path)}
           actions={
             isHost ? (
-              <Button size="icon-xs" variant="ghost-destructive" title="Remove" onClick={() => send({ type: "plugins.remove", name: plugin.name })}>
+              <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "plugins.remove", name: plugin.name })}>
                 <Trash2Icon />
               </Button>
             ) : undefined
@@ -352,19 +399,27 @@ function Plugins({ projection, isHost, send }: DetailsProps) {
   );
 }
 
+// Its controls are a library of their own, which nothing on the way to a session needs.
+const McpStore = lazy(() => import("./McpStore").then((module) => ({ default: module.McpStore })));
+
 function Mcp({ projection, isHost, send }: DetailsProps) {
-  const [store, setStore] = useState(false);
+  const [store, setStore] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const servers = projection.state.mcp;
+  const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
-    const where = target.trim();
-    if (!name.trim() || !where) return;
-    const remote = /^https?:\/\//.test(where);
-    const [command, ...args] = where.split(/\s+/);
-    send(remote ? { type: "mcp.add", name: name.trim(), url: where, scope: "project" } : { type: "mcp.add", name: name.trim(), command: command ?? where, args, scope: "project" });
+    if (!name.trim()) return;
+    const parsed = mcpTarget(target);
+    if (!parsed.ok) {
+      setProblem(parsed.problem === "empty" ? null : MCP_PROBLEMS[parsed.problem]());
+      return;
+    }
+    const scope = holdsKeys(parsed) ? "global" : "project";
+    send("url" in parsed ? { type: "mcp.add", name: name.trim(), url: parsed.url, headers: parsed.headers, scope } : { type: "mcp.add", name: name.trim(), command: parsed.command, args: parsed.args, env: parsed.env, scope });
     setName("");
     setTarget("");
+    setProblem(null);
   };
   return (
     <>
@@ -389,49 +444,77 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
               ))}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">Browse the MCP store</span>
-              <span className="block text-2xs text-muted-foreground">Context7, GitHub, Linear, Notion, Higgsfield and more</span>
+              <span className="block text-sm font-medium">{t("Browse the MCP store")}</span>
+              <span className="block text-2xs text-muted-foreground">{t("{names} and more", { names: "Context7, GitHub, Linear, Notion, Higgsfield" })}</span>
             </span>
             <ChevronRightIcon className="size-4 text-muted-foreground transition group-hover:translate-x-0.5" />
           </button>
-          <McpStore open={store} onOpenChange={setStore} servers={projection.state.mcp} send={send} />
+          {store !== null ? (
+            <Suspense fallback={null}>
+              <McpStore open={store} onOpenChange={setStore} servers={projection.state.mcp} send={send} />
+            </Suspense>
+          ) : null}
         </>
       ) : null}
       {isHost ? (
-        <div className="mb-4 flex flex-col gap-1.5">
-          <Heading title="Add by hand" />
-          <Field value={name} onChange={setName} placeholder="name" mono />
-          <Field value={target} onChange={setTarget} placeholder="https://… or npx -y @scope/server" mono />
-          <Button size="sm" className="self-end" onClick={add}>
-            <PlusIcon /> Add
+        <form
+          className="mb-4 flex flex-col gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            add();
+          }}
+        >
+          <Heading title={t("Add by hand")} />
+          <Field value={name} onChange={setName} placeholder={t("name")} mono />
+          <Field
+            value={target}
+            onChange={(value) => {
+              setTarget(value);
+              setProblem(null);
+            }}
+            placeholder={t("{url} or {command}", { url: 'https://… -H "Authorization: Bearer …"', command: "KEY=… npx -y @scope/server" })}
+            mono
+            invalid={problem !== null}
+          />
+          {problem ? (
+            <p role="alert" className="text-2xs text-destructive">
+              {problem}
+            </p>
+          ) : null}
+          {holdsKeys(mcpTarget(target)) ? <p className="text-2xs text-muted-foreground">{t("The key is kept on this computer and not in the project, so every session here gets this server.")}</p> : null}
+          <Button type="submit" size="sm" className="self-end" disabled={!name.trim() || !target.trim()}>
+            <PlusIcon /> {t("Add")}
           </Button>
-        </div>
+        </form>
       ) : null}
       <Heading title={servers.length === 1 ? t("1 server") : t("{count} servers", { count: servers.length })} />
-      {servers.length === 0 ? <Empty>No MCP servers.</Empty> : null}
+      {servers.length === 0 ? <Empty>{t("No MCP servers.")}</Empty> : null}
       {servers.map((server) => (
         <Row
           key={server.name}
           icon={<CircleDotIcon className={cn("size-4", server.status === "ready" ? "text-success" : server.status === "failed" ? "text-destructive" : server.status === "connecting" ? "text-warning" : "")} />}
           title={server.name}
-          badge={<Badge variant="outline" size="sm">{server.tools} tools</Badge>}
-          detail={server.error ?? `${server.transport} · ${server.status}`}
+          badge={<Badge variant="outline" size="sm">{t("{count} {count:tool|tools}", { count: server.tools })}</Badge>}
+          detail={server.error ?? `${server.transport} · ${t(server.status)}`}
           actions={
             isHost ? (
               <>
-                <Button size="icon-xs" variant="ghost" title={server.status === "off" ? "Turn on" : "Turn off"} onClick={() => send({ type: "mcp.toggle", name: server.name, enabled: server.status === "off" })}>
+                <Button size="icon-xs" variant="ghost" title={server.status === "off" ? t("Turn on") : t("Turn off")} onClick={() => send(mcpToggle(server, server.status === "off"))}>
                   <PowerIcon />
                 </Button>
-                <Button size="icon-xs" variant="ghost" title="Restart" onClick={() => send({ type: "mcp.restart", name: server.name })}>
+                <Button size="icon-xs" variant="ghost" title={t("Restart")} onClick={() => send({ type: "mcp.restart", name: server.name })}>
                   <RefreshCwIcon />
                 </Button>
-                <Button size="icon-xs" variant="ghost-destructive" title="Remove" onClick={() => send({ type: "mcp.remove", name: server.name })}>
+                <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "mcp.remove", name: server.name })}>
                   <Trash2Icon />
                 </Button>
               </>
             ) : undefined
           }
-        />
+        >
+          {/* What the host allows by turning it on, so it is never cut. */}
+          {server.launch ? <p className="font-mono text-2xs break-all text-muted-foreground">{server.launch}</p> : null}
+        </Row>
       ))}
     </>
   );
@@ -447,20 +530,20 @@ function Agents({ projection, isHost, send, items }: DetailsProps) {
     <>
       <CrewStage agents={agents} items={items} />
       <Heading
-        title={`${agents.length} sub-agents`}
+        title={t("{count} {count:sub-agent|sub-agents}", { count: agents.length })}
         action={
           isHost ? (
             <Button size="xs" variant="ghost-muted" onClick={() => setOpen((value) => !value)}>
-              <PlusIcon /> New
+              <PlusIcon /> {t("New sub-agent")}
             </Button>
           ) : undefined
         }
       />
       {open ? (
         <div className="mb-3 flex flex-col gap-1.5 rounded-xl border bg-card p-2.5">
-          <Field value={name} onChange={setName} placeholder="name, like reviewer" mono />
-          <Field value={description} onChange={setDescription} placeholder="when the agent should hand off to it" />
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="its instructions" rows={4} className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          <Field value={name} onChange={setName} placeholder={t("name, like {example}", { example: "reviewer" })} mono />
+          <Field value={description} onChange={setDescription} placeholder={t("when the agent should hand off to it")} />
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t("its instructions")} rows={4} className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           <Button
             size="sm"
             className="self-end"
@@ -473,21 +556,21 @@ function Agents({ projection, isHost, send, items }: DetailsProps) {
               setPrompt("");
             }}
           >
-            Create
+            {t("Create")}
           </Button>
         </div>
       ) : null}
-      {agents.length === 0 ? <Empty>No sub-agents.</Empty> : null}
+      {agents.length === 0 ? <Empty>{t("No sub-agents.")}</Empty> : null}
       {agents.map((agent) => (
         <Row
           key={agent.name}
           icon={<BotIcon className="size-4" />}
           title={agent.name}
-          badge={agent.read_only ? <Badge variant="outline" size="sm">read-only</Badge> : null}
+          badge={agent.read_only ? <Badge variant="outline" size="sm">{t("read-only")}</Badge> : null}
           detail={agent.description}
           actions={
             isHost && agent.scope !== null ? (
-              <Button size="icon-xs" variant="ghost-destructive" title="Remove" onClick={() => send({ type: "agents.remove", name: agent.name })}>
+              <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "agents.remove", name: agent.name })}>
                 <Trash2Icon />
               </Button>
             ) : undefined
@@ -507,16 +590,16 @@ function Rules({ projection, isHost, send }: DetailsProps) {
     <>
       {isHost ? (
         <div className="mb-4 flex flex-col gap-1.5">
-          <Heading title="Add a rule" />
+          <Heading title={t("Add a rule")} />
           <div className="flex gap-1.5">
-            <Field value={tool} onChange={setTool} placeholder="tool" mono />
+            <Field value={tool} onChange={setTool} placeholder={t("tool")} mono />
             <select value={action} onChange={(event) => setAction(event.target.value as typeof action)} className="h-8 rounded-lg border border-input bg-background px-2 text-xs">
-              <option value="allow">allow</option>
-              <option value="ask">ask</option>
-              <option value="deny">deny</option>
+              <option value="allow">{t("allow")}</option>
+              <option value="ask">{t("ask")}</option>
+              <option value="deny">{t("deny")}</option>
             </select>
           </div>
-          <Field value={pattern} onChange={setPattern} placeholder="pattern, like npm test*" mono />
+          <Field value={pattern} onChange={setPattern} placeholder={t("pattern, like {example}", { example: "npm test*" })} mono />
           <Button
             size="sm"
             className="self-end"
@@ -526,12 +609,12 @@ function Rules({ projection, isHost, send }: DetailsProps) {
               setPattern("");
             }}
           >
-            <PlusIcon /> Add
+            <PlusIcon /> {t("Add")}
           </Button>
         </div>
       ) : null}
-      <Heading title={`${rules.length} session rules`} />
-      {rules.length === 0 ? <Empty>No rules: actions follow the permission mode.</Empty> : null}
+      <Heading title={t("{count} session {count:rule|rules}", { count: rules.length })} />
+      {rules.length === 0 ? <Empty>{t("No rules: actions follow the permission mode.")}</Empty> : null}
       {rules.map((rule) => (
         <Row
           key={rule.id}
@@ -539,7 +622,7 @@ function Rules({ projection, isHost, send }: DetailsProps) {
           title={<span className="font-mono text-xs">{ruleLine(rule)}</span>}
           actions={
             isHost ? (
-              <Button size="icon-xs" variant="ghost-destructive" title="Remove" onClick={() => send({ type: "policy.remove", rule_id: rule.id })}>
+              <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "policy.remove", rule_id: rule.id })}>
                 <Trash2Icon />
               </Button>
             ) : undefined
@@ -553,35 +636,21 @@ function Rules({ projection, isHost, send }: DetailsProps) {
 function UsagePane({ projection, isHost, send }: DetailsProps) {
   const state: SessionState = projection.state;
   const context = state.context;
-  const share = context && context.window > 0 ? Math.min(1, context.tokens / context.window) : null;
   return (
     <>
       {context ? (
-        <div className="mb-4 rounded-xl border bg-card p-3">
-          <div className="mb-2 flex items-baseline justify-between text-xs">
-            <span className="font-medium">Context</span>
-            <span className="tabular-nums text-muted-foreground">
-              {shortTokens(context.tokens)} / {shortTokens(context.window)}
-            </span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className={cn("h-full rounded-full", share !== null && share >= context.compact_at ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
-          </div>
-          {isHost ? (
-            <Button size="xs" variant="ghost-muted" className="mt-2" onClick={() => send({ type: "context.compact" })}>
-              Compact now
-            </Button>
-          ) : null}
+        <div className="mb-4 rounded-xl border bg-card p-3 text-xs">
+          <ContextMap context={context} isHost={isHost} compacting={projection.compacting !== null} send={send} />
         </div>
       ) : null}
-      <Heading title="Tokens by model" />
-      {state.usage.length === 0 ? <Empty>Nothing spent yet.</Empty> : null}
+      <Heading title={t("Tokens by model")} />
+      {state.usage.length === 0 ? <Empty>{t("Nothing spent yet.")}</Empty> : null}
       {state.usage.map((line) => (
         <Row
           key={`${line.agent}:${line.model}:${line.role}`}
           icon={<CoinsIcon className="size-4" />}
           title={line.model || line.agent}
-          detail={`${line.role} · ${line.uses} calls · in ${shortTokens(line.usage.input_tokens)} · out ${shortTokens(line.usage.output_tokens)} · cache ${shortTokens(line.usage.cache_read_tokens)}`}
+          detail={`${line.role} · ${t("{count} {count:call|calls} · in {read} · out {written} · cache {cached}", { count: line.uses, read: shortTokens(line.usage.input_tokens + line.usage.cache_write_tokens), written: shortTokens(line.usage.output_tokens), cached: shortTokens(line.usage.cache_read_tokens) })}`}
         />
       ))}
     </>
@@ -589,7 +658,7 @@ function UsagePane({ projection, isHost, send }: DetailsProps) {
 }
 
 function duration(span: Span): string {
-  if (span.ended_ms === null) return "running";
+  if (span.ended_ms === null) return t("running");
   return ms(span.ended_ms - span.started_ms);
 }
 
@@ -606,6 +675,8 @@ const KIND: Record<string, { bar: string; dot: string; label: string }> = {
   approval: { bar: "bg-amber-500/80", dot: "bg-amber-500", label: "Approval" },
   agent: { bar: "bg-sky-500/80", dot: "bg-sky-500", label: "Sub-agent" },
 };
+
+const TRACE_SIDE = { input: "Input", output: "Output", error: "Error" } as const;
 
 interface Node {
   span: Span;
@@ -692,7 +763,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
           {Object.entries(KIND).map(([kind, look]) => (
             <span key={kind} className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.05] px-2 py-0.5 text-3xs text-muted-foreground">
               <span className={cn("size-1.5 rounded-full", look.dot)} />
-              {look.label}
+              {t(look.label)}
             </span>
           ))}
         </div>
@@ -713,7 +784,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
           <select aria-label={t("Which run")} value={runId} onChange={(event) => ask("run", event.target.value)} className="h-7 min-w-0 flex-1 truncate rounded-lg bg-foreground/[0.05] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {runs.map((item) => (
               <option key={item.run_id} value={item.run_id}>
-                {`${new Date(item.started_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${item.actor_id ? name(item.actor_id) : t("someone")} · ${(item.detail || item.name).slice(0, 44)}`}
+                {`${new Date(item.started_ms).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit" })} · ${item.actor_id ? name(item.actor_id) : t("someone")} · ${(item.detail || item.name).slice(0, 44)}`}
               </option>
             ))}
           </select>
@@ -721,12 +792,12 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
       </div>
 
       {found ? (
-        <div className="grid grid-cols-4 gap-px overflow-hidden rounded-xl bg-foreground/8 ring-1 ring-foreground/8">
+        <div className="grid grid-cols-[repeat(4,auto)] gap-px overflow-hidden rounded-xl bg-foreground/8 ring-1 ring-foreground/8">
           {[
-            ["Time", ms(totals.time)],
-            ["Model", String(totals.model)],
-            ["Tools", String(totals.tools)],
-            ["Tokens", `${shortTokens(totals.input)}↓ ${shortTokens(totals.output)}↑`],
+            [t("Time"), ms(totals.time)],
+            [t("Model"), String(totals.model)],
+            [t("Tools"), String(totals.tools)],
+            [t("Tokens"), `${shortTokens(totals.input)}↓ ${shortTokens(totals.output)}↑`],
           ].map(([name, value]) => (
             <div key={name} className="bg-card px-2.5 py-2">
               <p className="text-3xs text-muted-foreground">{name}</p>
@@ -736,7 +807,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
         </div>
       ) : null}
 
-      {!found && !trace?.waiting ? <Empty>Load the trace to see every model call, tool and approval with its timing.</Empty> : null}
+      {!found && !trace?.waiting ? <Empty>{t("Load the trace to see every model call, tool and approval with its timing.")}</Empty> : null}
       {trace?.waiting && !found ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((index) => (
@@ -758,7 +829,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
               <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", !isFolded && "rotate-90")} />
               <span className={cn("size-1.5 shrink-0 rounded-full", run.status === "error" ? "bg-destructive" : run.status === "running" ? "bg-success" : "bg-muted-foreground/50")} />
               <span className="min-w-0 truncate text-xs font-medium">{run.detail || run.name}</span>
-              <span className="shrink-0 text-3xs text-muted-foreground">{nodes.length} steps</span>
+              <span className="shrink-0 text-3xs text-muted-foreground">{t("{count} {count:step|steps}", { count: nodes.length })}</span>
               <span className="ms-auto font-mono text-2xs text-muted-foreground tabular-nums">{duration(run)}</span>
             </button>
             {!isFolded ? (
@@ -795,17 +866,17 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
                               .filter((name) => (name === "error" ? span.error : name === "input" ? span.input : span.output || span.detail))
                               .map((name) => (
                                 <button key={name} type="button" onClick={() => setTab(name)} className={cn("rounded-md px-2 py-0.5 text-3xs capitalize", tab === name ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>
-                                  {name}
+                                  {t(TRACE_SIDE[name])}
                                 </button>
                               ))}
                             <span className="ms-auto truncate text-3xs text-muted-foreground">
-                              {look.label}
+                              {t(look.label)}
                               {span.model ? ` · ${span.model}` : ""}
                               {span.usage && span.usage.input_tokens + span.usage.output_tokens > 0 ? ` · ${shortTokens(span.usage.input_tokens)}↓ ${shortTokens(span.usage.output_tokens)}↑` : ""}
                             </span>
                           </div>
                           <pre className={cn("max-h-56 overflow-auto px-2.5 py-2 font-mono text-3xs leading-relaxed whitespace-pre-wrap", tab === "error" && "text-destructive-foreground")}>
-                            {(tab === "error" ? span.error : tab === "input" ? span.input : span.output || span.detail).slice(0, 6000) || "Nothing here."}
+                            {(tab === "error" ? span.error : tab === "input" ? span.input : span.output || span.detail).slice(0, 6000) || t("Nothing here.")}
                           </pre>
                         </div>
                       ) : null}

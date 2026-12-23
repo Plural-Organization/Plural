@@ -14,7 +14,6 @@ test("a returning person of the old web keeps their panels and sees no first run
   assert.equal(store.data.get("plural.desktop.sidebar.hidden"), "1");
   assert.equal(store.data.get("plural.desktop.details.width"), "320");
   assert.equal(store.data.get("plural.desktop.onboarded"), "1");
-  assert.equal(store.data.get("plural.desktop.intro"), "1");
   assert.equal(store.data.get("plural.rail.width"), "300");
 });
 
@@ -23,7 +22,6 @@ test("a newcomer is still shown the first run, and a half-done setup is not skip
     const store = memory(initial);
     adoptWebSettings(store);
     assert.equal(store.data.get("plural.desktop.onboarded"), undefined);
-    assert.equal(store.data.get("plural.desktop.intro"), undefined);
   }
 });
 

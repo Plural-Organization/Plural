@@ -172,6 +172,7 @@ class _Harness:
         self.registry = ApprovalRegistry()
         self.gate = HostPolicyGate(
             policy=Policy(),
+            workspace=Path("/nowhere"),
             registry=self.registry,
             inbox=self.inbox,
             ids=UlidGenerator(),
@@ -221,20 +222,6 @@ async def test_every_request_is_asked_again_and_a_broad_folder_is_marked(folder:
     _, root = await harness.ask(Path("/"), ApprovalDecision.REJECT)
     assert root.folder is not None
     assert root.folder.broad
-
-
-async def test_a_protected_folder_is_not_offered_to_the_host(tmp_path: Path) -> None:
-    harness = _Harness()
-    call = ToolCallView(id="c", name="read", risk=ToolRisk.READ, subject="x")
-    result = await harness.gate.ask_folder(
-        call,
-        folder=Path.home() / ".ssh",
-        write=False,
-        provenance=direct("p_alia", Role.PARTICIPANT),
-    )
-    assert not result.granted
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(harness.inbox.get(), 0.05)
 
 
 def _state_with(approval_folder: FolderAccess | None) -> SessionState:

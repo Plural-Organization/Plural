@@ -212,16 +212,19 @@ async def test_codex_adds_none_of_its_own_prompt(tmp_path: Path) -> None:
         "    result = {'thread': {'id': 't'}} if msg['method'] == 'thread/start' else {}\n"
         "    print(json.dumps({'id': msg['id'], 'result': result}), flush=True)\n"
         "    if msg['method'] != 'turn/start': continue\n"
-        "    answer = json.dumps({'text': 'ok', 'tool_calls': []})\n"
+        "    for item, delta in (('m1', 'Look'), ('m1', 'ing.'), ('m2', 'ok')):\n"
+        "        print(json.dumps({'method': 'item/agentMessage/delta', 'params': {\n"
+        "            'itemId': item, 'delta': delta}}), flush=True)\n"
+        "    answer = 'ok'\n"
         "    print(json.dumps({'method': 'turn/completed', 'params': {'turn': {\n"
         "        'status': 'completed', 'items': [{'type': 'agentMessage', 'text': answer}]}}}),\n"
         "        flush=True)\n"
     )
     cli.chmod(0o755)
-    provider = CodexCliProvider(workspace=tmp_path, cli=str(cli))
+    provider = CodexCliProvider(workspace=tmp_path, cli=str(cli), effort="low")
     request = LlmRequest(system="", messages=(LlmMessage(role="user", content="say ok"),))
     try:
-        _ = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
     finally:
         await provider.close()
     lines = [json.loads(line) for line in record.read_text().splitlines()]
@@ -238,6 +241,11 @@ async def test_codex_adds_none_of_its_own_prompt(tmp_path: Path) -> None:
     assert "--disable" not in argv
     start = next(line for line in lines[1:] if line.get("method") == "thread/start")
     assert start["params"]["baseInstructions"] == codex_cli.BASE_INSTRUCTIONS
+    turn = next(line for line in lines[1:] if line.get("method") == "turn/start")
+    assert turn["params"]["effort"] == "low"
+    # What it is doing and its answer are two messages, and do not run together.
+    text = "".join(event.text for event in events if isinstance(event, TextDelta))
+    assert text == "Looking.\n\nok"
 
 
 async def test_codex_calls_plurals_tools_natively_and_gets_their_results(tmp_path: Path) -> None:
@@ -308,3 +316,22 @@ async def test_codex_calls_plurals_tools_natively_and_gets_their_results(tmp_pat
     assert sum(m.get("method") == "turn/start" for m in sent) == 1
     reply = next(m for m in sent if m.get("id") == "tool-1" and "result" in m)
     assert reply["result"]["success"] is True
+
+
+async def test_codex_window_and_models_come_from_its_own_catalog_before_a_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    models = [
+        {
+            "slug": "gpt-6-luna",
+            "visibility": "list",
+            "context_window": 272_000,
+            "effective_context_window_percent": 95,
+        },
+        {"slug": "codex-auto-review", "visibility": "hide", "context_window": 272_000},
+    ]
+    (tmp_path / "models_cache.json").write_text(json.dumps({"models": models}))
+    provider = CodexCliProvider(model="gpt-6-luna", workspace=tmp_path, cli=sys.executable)
+    assert await provider.context_window() == 258_400
+    assert codex_cli.catalog_models() == ("gpt-6-luna",)

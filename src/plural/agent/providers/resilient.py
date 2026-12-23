@@ -2,7 +2,7 @@ import asyncio
 import itertools
 import random
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from typing import Final
+from typing import Final, cast
 
 import structlog
 
@@ -14,6 +14,9 @@ from plural.agent.providers.base import (
     ProviderActivity,
     ProviderBusy,
     ProviderError,
+    TextDelta,
+    ThinkingDelta,
+    whole,
 )
 
 log = structlog.get_logger(__name__)
@@ -32,8 +35,41 @@ def retry_delay(base_s: float, attempt: int, asked_s: float | None, spread: floa
     return max(backoff, min(asked_s, MAX_RETRY_AFTER_S))
 
 
+class _WholeCharacters:
+    """A service that cuts its text by UTF-16 units ends one piece with half of an emoji and
+    starts the next with the rest: the first half waits here for the second."""
+
+    def __init__(self) -> None:
+        self._half = ""
+
+    def feed(self, event: LlmEvent) -> LlmEvent | None:
+        if isinstance(event, TextDelta | ThinkingDelta):
+            text = self._half + event.text
+            self._half = text[-1] if "\ud800" <= text[-1:] <= "\udbff" else ""
+            text = whole(text.removesuffix(self._half))
+            if text == event.text:
+                return event
+            return type(event)(text=text) if text else None
+        given = event.model_dump()
+        clean = _each_text(given)
+        return event if clean == given else type(event).model_validate(clean)
+
+
+def _each_text(value: object) -> object:
+    if isinstance(value, str):
+        return whole(value)
+    if isinstance(value, dict):
+        items = cast("dict[str, object]", value).items()
+        return {whole(key): _each_text(item) for key, item in items}
+    if isinstance(value, list | tuple):
+        items = cast("list[object] | tuple[object, ...]", value)
+        return type(items)(_each_text(item) for item in items)
+    return value
+
+
 class ResilientProvider:
-    """Retries a busy provider before it streams and fails a stream that goes silent."""
+    """Retries a busy provider before it streams, fails a stream that goes silent, and gives out
+    what the model wrote in whole characters."""
 
     def __init__(
         self,
@@ -86,6 +122,7 @@ class ResilientProvider:
         limit = self._first_token_timeout_s
         event_count = 0
         last_event_kind: str | None = None
+        characters = _WholeCharacters()
         # One wait on the cancel event for the whole stream: a fast model sends hundreds of
         # events a second, and a new task per event for it was most of this wrapper's cost.
         stop = asyncio.create_task(cancel.wait())
@@ -121,7 +158,8 @@ class ResilientProvider:
                     last_event_kind = event.source
                     continue
                 limit = self._idle_timeout_s
-                yield event
+                if (event := characters.feed(event)) is not None:
+                    yield event
         finally:
             stop.cancel()
             await asyncio.gather(stop, return_exceptions=True)

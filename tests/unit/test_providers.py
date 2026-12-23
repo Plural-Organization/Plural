@@ -8,7 +8,11 @@ import httpx2
 import openai
 import pytest
 
-from plural.agent.providers.api.anthropic.adapter import FALLBACK_BETA, AnthropicProvider
+from plural.agent.providers.api.anthropic.adapter import (
+    BINDING_BETA,
+    FALLBACK_BETA,
+    AnthropicProvider,
+)
 from plural.agent.providers.api.anthropic.adapter import to_messages as anthropic_messages
 from plural.agent.providers.api.openai_compat.adapter import OpenAIProvider
 from plural.agent.providers.api.openai_compat.adapter import to_messages as openai_messages
@@ -21,6 +25,7 @@ from plural.agent.providers.base import (
     NativeContent,
     NativeReady,
     ProviderActivity,
+    ProviderBusy,
     ProviderError,
     Stop,
     TextDelta,
@@ -185,9 +190,15 @@ async def test_anthropic_request_shape() -> None:
 
     assert payload["model"] == "claude-opus-5-5"
     assert payload["cache_control"] == {"type": "ephemeral"}
-    assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert payload["thinking"] == {
+        "type": "adaptive",
+        "display": "summarized",
+        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+    }
     assert payload["fallbacks"] == "default"
-    assert FALLBACK_BETA in recorder.headers[0]["anthropic-beta"]
+    sent = recorder.headers[0]["anthropic-beta"]
+    assert FALLBACK_BETA in sent
+    assert BINDING_BETA in sent
     assert payload["tools"][0]["input_schema"]["properties"] == {"path": {"type": "string"}}
     assert "temperature" not in payload
     assert recorder.headers[0]["authorization"] == "Bearer test"
@@ -210,6 +221,22 @@ async def test_anthropic_fallbacks_only_for_supported_models() -> None:
     recorder = Recorder(200, ANTHROPIC_TOOL_TURN)
     await drain(anthropic_provider(recorder, model="claude-haiku-5-5"))
     assert "fallbacks" not in recorder.payloads[0]
+    assert FALLBACK_BETA not in recorder.headers[0]["anthropic-beta"]
+
+
+async def test_a_service_that_only_speaks_the_api_gets_no_thinking_controls() -> None:
+    recorder = Recorder(200, ANTHROPIC_TOOL_TURN)
+    url = "https://api.minimax.io/anthropic"
+    client = anthropic.AsyncAnthropic(
+        api_key="test",
+        base_url=url,
+        max_retries=0,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(recorder)),
+    )
+    await drain(
+        AnthropicProvider(api_key="test", model="MiniMax-M2.7", base_url=url, client=client)
+    )
+    assert recorder.payloads[0]["thinking"] == {"type": "adaptive", "display": "summarized"}
     assert "anthropic-beta" not in recorder.headers[0]
 
 
@@ -367,6 +394,84 @@ async def test_openai_context_overflow_is_distinguished() -> None:
     assert not isinstance(plain.value, ContextOverflow)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": {"message": "This endpoint's maximum context length is 131072.", "code": 400}},
+        {"object": "error", "message": "This model's maximum context length is 32768 tokens."},
+        {"error": {"message": "the request exceeds the available context size", "code": 400}},
+    ],
+)
+async def test_other_services_say_in_words_that_the_context_is_full(body: object) -> None:
+    with pytest.raises(ContextOverflow):
+        await drain(openai_provider(Recorder(400, json.dumps(body))))
+
+
+def refusing(error: Exception) -> Handler:
+    def refuse(_request: httpx2.Request) -> httpx2.Response:
+        raise error
+
+    return refuse
+
+
+@pytest.mark.parametrize("make", [openai_provider, anthropic_provider])
+async def test_a_service_that_is_not_there_is_named_with_the_reason(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    with pytest.raises(ProviderBusy, match=r"no connection to \S+: nobody listens"):
+        await drain(make(refusing(httpx2.ConnectError("nobody listens"))))
+    # The library's own words when the system gave none.
+    with pytest.raises(ProviderBusy, match=r"no connection to \S+: Request .*timed out"):
+        await drain(make(refusing(httpx2.ReadTimeout(""))))
+
+
+@pytest.mark.parametrize("make", [openai_provider, anthropic_provider])
+async def test_an_answer_that_cannot_be_read_is_an_error_of_the_provider(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    with pytest.raises(ProviderError, match="the answer cannot be read"):
+        await drain(make(Recorder(200, "event: message_start\ndata: {oops\n\n")))
+
+
+async def test_an_answer_with_nothing_in_it_is_an_error_of_the_provider() -> None:
+    with pytest.raises(ProviderError, match="anthropic: the answer cannot be read"):
+        await drain(anthropic_provider(Recorder(200, "")))
+
+
+async def test_an_error_inside_the_stream_keeps_its_words() -> None:
+    body = chunks(chunk({"content": "half"}), {"error": {"message": "the account is out of money"}})
+    with pytest.raises(ProviderError, match="openai: the account is out of money"):
+        await drain(openai_provider(Recorder(200, body)))
+
+
+async def test_tool_calls_without_an_id_of_their_own_get_one() -> None:
+    def call(index: int, given: str | None) -> dict[str, Any]:
+        named = {"index": index, "function": {"name": "ls", "arguments": "{}"}}
+        return named | ({"id": given} if given is not None else {})
+
+    # The first is counted from zero again, as in the answer the conversation holds already.
+    body = chunks(chunk({"tool_calls": [call(0, "call_0"), call(1, None), call(2, "call_2")]}))
+    provider = openai_provider(Recorder(200, body))
+    had = ToolCallRequest(id="call_0", name="ls")
+    request = LlmRequest(
+        system="s",
+        messages=(
+            LlmMessage(role="user", content="hi"),
+            LlmMessage(role="assistant", content="", tool_calls=(had,)),
+            LlmMessage(role="tool", content="alpha", tool_call_id="call_0"),
+        ),
+    )
+
+    async def ids() -> list[str]:
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        return [event.call.id for event in events if isinstance(event, ToolCallReady)]
+
+    first, second = await ids(), await ids()
+    assert first[2] == "call_2"
+    assert len({"call_0", *first, *second}) == 7
+    assert all(len(name) == 9 and name.isalnum() for name in (*first[:2], *second))
+
+
 def test_openai_messages_round_trip_tool_calls() -> None:
     call = ToolCallRequest(id="call_1", name="read", args={"path": "a.txt"})
     history = [
@@ -455,3 +560,54 @@ async def test_anthropic_window_comes_from_the_models_api_once() -> None:
 async def test_anthropic_window_is_unknown_when_the_models_api_fails() -> None:
     provider = anthropic_provider(lambda _: httpx2.Response(404, json={"error": {}}))
     assert await provider.context_window() is None
+
+
+@pytest.mark.parametrize(
+    ("entry", "window"),
+    [
+        ({"context_length": 262_144, "top_provider": {"context_length": 131_072}}, 131_072),
+        ({"context_window": 1_048_576}, 1_048_576),
+        ({"max_model_len": 32_768}, 32_768),
+        ({}, None),
+    ],
+)
+async def test_openai_compatible_window_comes_from_the_list_of_models(
+    entry: dict[str, object], window: int | None
+) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return httpx2.Response(200, json={"data": [{"id": "other"}, {"id": "qwen", **entry}]})
+
+    provider = openai_provider(handler)
+    assert await provider.context_window() == window
+    assert await provider.context_window() == window
+    assert asked == ["/v1/models"]
+
+
+@pytest.mark.parametrize("make", [anthropic_provider, openai_provider])
+async def test_a_service_that_hangs_is_not_asked_for_the_window_each_time(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    asked = 0
+
+    def hang(_request: httpx2.Request) -> httpx2.Response:
+        nonlocal asked
+        asked += 1
+        raise httpx2.ReadTimeout("no answer")
+
+    provider = make(hang)
+    assert await provider.context_window() is None
+    assert await provider.context_window() is None
+    assert asked == 1
+
+
+async def test_a_service_without_a_list_leaves_the_window_to_what_its_vendor_publishes() -> None:
+    provider = openai_provider(lambda _: httpx2.Response(404, json={}))
+
+    async def published() -> int | None:
+        return 922_000
+
+    provider.published = published
+    assert await provider.context_window() == 922_000

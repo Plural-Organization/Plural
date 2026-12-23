@@ -9,7 +9,8 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import uvicorn
 from pydantic import BaseModel
 from starlette.testclient import TestClient
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 from tests.system_env import BARE_ENV
 
 from plural.fake_hub import create_app
@@ -44,10 +45,15 @@ OWNER = {"x-plural-fake-account": "a_dev", "idempotency-key": "setup-request"}
 
 
 class Hub:
-    """The fake hub on a real port, with the requests that reached it over the network."""
+    """The fake hub on a real port, with the requests that reached it over the network.
 
-    def __init__(self, relays: tuple[str, ...] = ()) -> None:
-        self.app = create_app(relays=relays)
+    `ahead` is how far its clock is from this computer's: a computer whose own clock is wrong by
+    as much the other way sees the same.
+    """
+
+    def __init__(self, relays: tuple[str, ...] = (), ahead: timedelta = timedelta(0)) -> None:
+        self.ahead = ahead
+        self.app = create_app(clock=self.now, relays=relays)
         self.seen: list[tuple[str, str]] = []
         self.url = ""
         self.direct = TestClient(self.app)
@@ -58,10 +64,20 @@ class Hub:
         )
         self.channel: str = channel.json()["id"]
 
+    def now(self) -> datetime:
+        return datetime.now(UTC) + self.ahead
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             self.seen.append((scope["method"], scope["path"]))
-        await self.app(scope, receive, send)
+
+        async def dated(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                date = (b"date", format_datetime(self.now(), usegmt=True).encode())
+                message = {**message, "headers": [*message["headers"], date]}
+            await send(message)
+
+        await self.app(scope, receive, dated)
 
     def rooms(self) -> list[dict[str, Any]]:
         reply = self.direct.get(f"/v1/channels/{self.channel}/rooms", headers=OWNER)
@@ -69,12 +85,13 @@ class Hub:
 
 
 @contextmanager
-def serving(relays: tuple[str, ...] = (RELAY,)) -> Generator[Hub]:
-    hub = Hub(relays)
+def serving(relays: tuple[str, ...] = (RELAY,), ahead: timedelta = timedelta(0)) -> Generator[Hub]:
+    hub = Hub(relays, ahead)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     hub.url = f"http://127.0.0.1:{listener.getsockname()[1]}"
-    server = uvicorn.Server(uvicorn.Config(hub, log_level="warning", lifespan="off"))
+    config = uvicorn.Config(hub, log_level="warning", lifespan="off", date_header=False)
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     try:
@@ -184,7 +201,10 @@ def test_the_fake_hub_refuses_a_request_the_key_did_not_sign(tmp_path: Path) -> 
         assert held is not None
         other = Identity.load_or_create(tmp_path / "other_key")
         path = "/v1/orgs"
-        proof = authorization(other, held.certificate, "GET", path, b"", timestamp=1, nonce="n1")
+        stamp = int(time.time())
+        proof = authorization(
+            other, held.certificate, "GET", path, b"", timestamp=stamp, nonce="n1"
+        )
         assert hub.direct.get(path, headers={"authorization": proof}).status_code == 401
 
 
@@ -216,6 +236,7 @@ class Memory:
 
 class Answers:
     machine = "m_dev"
+    account = "a_dev dev@example.com"
 
     def __init__(self) -> None:
         self.error: Exception | None = None
@@ -257,6 +278,28 @@ async def test_an_unreachable_hub_and_a_full_plan_are_waited_out(tmp_path: Path)
     assert await resumed.step() is not None
     assert not resumed.stopped
     assert hub.sent[-1] == "PATCH"
+
+
+async def test_a_room_another_account_shared_is_not_forgotten(tmp_path: Path) -> None:
+    hub, memory = Answers(), Memory()
+    presence = await open_presence(tmp_path, hub, memory, "ch_one")
+    assert presence is not None
+    assert await presence.step() is None
+
+    # Somebody else signed in on this computer: the hub shows them no such room.
+    hub.account, hub.error = "a_two two@example.com", HubRefused(404, "not_found", "no such room")
+    resumed = await open_presence(tmp_path, hub, memory, None)
+    assert resumed is not None
+    said = await resumed.step()
+    assert said is not None
+    assert "sign in as them" in said
+    assert "dev@example.com" in said
+    assert not resumed.stopped
+    assert memory.values["hub_channel"] == "ch_one"
+
+    hub.account = "a_dev new-address@example.com"
+    assert "no longer shown" in (await resumed.step() or "")
+    assert memory.values["hub_channel"] == ""
 
 
 async def test_a_hub_from_before_the_host_key_still_shows_the_room(tmp_path: Path) -> None:

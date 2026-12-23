@@ -11,6 +11,7 @@ import structlog
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from plural.agent.providers.base import (
+    Effort,
     LlmMessage,
     LLMProvider,
     LlmRequest,
@@ -59,6 +60,7 @@ class AgentConfig(BaseModel):
     api_key: SecretStr | None = None
     context_window: int | None = Field(default=None, gt=0)
     fast_model: str | None = Field(default=None, max_length=200)
+    effort: Effort | None = None
 
 
 class Request(BaseModel):
@@ -94,6 +96,7 @@ def settings_for(base: HostSettings, config: AgentConfig) -> HostSettings:
             "base_url": catalog.get("base_url") or config.base_url or None,
             "api_key": config.api_key,
             "context_window": config.context_window or base.context_window,
+            "effort": config.effort or base.effort,
             "fast_model": config.fast_model
             if config.fast_model not in (None, "", "off")
             else base.fast_model,
@@ -188,7 +191,13 @@ class Control:
                 raise ConfigError(f"{request.type} needs a config")
             if request.type == "test":
                 provider, _, _ = provider_for(self._base, self._resolve(request.config))
-                message = await probe(provider)
+                try:
+                    message = await probe(provider)
+                finally:
+                    # Some keep a process or a folder until they are closed.
+                    close = getattr(provider, "close", None)
+                    if close is not None:
+                        await close()
                 self._reply({"type": "result", "id": request.id, "ok": True, "message": message})
             else:
                 label = await self._configure(request.config)
@@ -272,7 +281,7 @@ class Control:
         searcher = build_web_search(settings, key, provider)
         done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         label = (
-            f"{config.provider_name} · {settings.model or 'default'}"
+            settings.with_effort(f"{config.provider_name} · {settings.model or 'default'}")
             if config.provider_name and settings.provider != "fake"
             else settings.agent_label({})
         )

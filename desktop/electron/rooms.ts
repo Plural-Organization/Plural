@@ -26,7 +26,27 @@ const START = /^\/v1\/rooms$/;
 const TAKE_OVER = /^\/v1\/rooms\/takeover$/;
 const RESUME = /^\/v1\/sessions\/[^/]+\/resume$/;
 const STOP = /^\/v1\/rooms\/([^/]+)$/;
-const DELETE = /^\/v1\/sessions\/([^/]+)$/;
+// A discarded worktree ends its session too, and takes the folder with it (ADR 0044).
+const DELETE = /^\/v1\/sessions\/([^/]+)(?:\/worktree)?$/;
+
+/** What a call says about the rooms of this computer, whoever started them; null when it says nothing. */
+export type RoomChange = { kind: "started" | "stopped" | "deleted"; room: string } | { kind: "running"; rooms: string[] };
+
+export function roomChange({ method, path }: Asked, reply: Reply): RoomChange | null {
+  if (typeof method !== "string" || typeof path !== "string") return null;
+  const body = reply.body as { room?: unknown; rooms?: unknown } | undefined;
+  if (method === "POST" && (reply.status === 200 || reply.status === 201) && (START.test(path) || TAKE_OVER.test(path) || RESUME.test(path))) {
+    return typeof body?.room === "string" ? { kind: "started", room: body.room } : null;
+  }
+  if (method === "GET" && reply.status === 200 && START.test(path) && Array.isArray(body?.rooms)) {
+    return { kind: "running", rooms: (body.rooms as { room?: unknown }[]).map((item) => String(item.room)) };
+  }
+  if (method !== "DELETE" || reply.status !== 204) return null;
+  const stopped = STOP.exec(path)?.[1];
+  if (stopped !== undefined) return { kind: "stopped", room: decodeURIComponent(stopped) };
+  const deleted = DELETE.exec(path)?.[1];
+  return deleted === undefined ? null : { kind: "deleted", room: decodeURIComponent(deleted) };
+}
 
 export class StartedHere {
   private readonly rooms = new Set<string>();

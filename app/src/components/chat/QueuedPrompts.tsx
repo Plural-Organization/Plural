@@ -1,5 +1,6 @@
-// The prompts waiting for the agent, attached above the box: they go to it, in this order, once it
-// has finished what it is doing. Until then their author can take one back to change it, or remove it.
+// The prompts waiting for the agent, attached above the box: they go to it, in this order, after the
+// step it is on, without stopping the run. Until then their author can take one back to change it, or
+// remove it.
 import { ChevronDownIcon, ListOrderedIcon, PencilIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { t } from "~/i18n";
@@ -41,7 +42,7 @@ export function QueuedPrompts({ items, busy, onEdit, onRemove, onClear }: { item
             <span className="font-medium text-foreground">{t("Queued")}</span>
             <ComposerBanner.Count className="min-w-0 rounded-full bg-foreground/8 px-1.5 text-2xs">{items.length}</ComposerBanner.Count>
             <ComposerBanner.Separator />
-            <span className="truncate">{t("sent to the agent when it is free")}</span>
+            <span className="truncate">{t("the agent reads them after its current step")}</span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="flex-nowrap gap-0.5">
             {mine > 1 ? (

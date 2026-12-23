@@ -3,7 +3,9 @@
 import asyncio
 import getpass
 import json
+import os
 import stat
+import subprocess
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -295,6 +297,8 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             _, renamed = await daemon.local("PATCH", f"{channels}/{channel['id']}", {"name": "api"})
             assert renamed["name"] == "api"
             _, invite = await daemon.local("POST", f"/v1/hub/orgs/{org}/invites", {})
+            status, preview = await daemon.local("GET", f"/v1/hub/invites/{invite['code']}")
+            assert (status, preview["name"], preview["member"]) == (200, "Beta", True), preview
             revoke = f"/v1/hub/orgs/{org}/invites/{invite['id']}"
             assert await daemon.local("DELETE", revoke) == (204, {})
             status, refused = await daemon.local(
@@ -306,13 +310,19 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             said = f"/v1/hub/channels/{channel['id']}/messages"
             status, message = await daemon.local("POST", said, {"body": "hi"})
             assert (status, message["body"]) == (200, "hi"), message
+            for n in range(50):
+                await daemon.local("POST", said, {"body": f"m{n}"})
+            _, newest = await daemon.local("GET", said)
+            status, older = await daemon.local("GET", f"{said}?before={newest['before']}")
+            assert status == 200, older
+            assert [item["body"] for item in older["items"]] == ["hi"]
             events = f"/v1/hub/orgs/{org}/events?after=0&wait=0"
             status, page = await daemon.local("GET", events)
             assert status == 200, page
             said_ids = [
                 item["message"]["id"] for item in page["items"] if item["kind"] == "message"
             ]
-            assert said_ids == [message["id"]], page
+            assert said_ids[0] == message["id"], page
             status, refused = await daemon.local("GET", f"/v1/hub/orgs/{org}/events?x=1")
             assert (status, refused["error"]["code"]) == (400, "bad_request")
 
@@ -410,6 +420,29 @@ async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_coul
         assert (status, refused["error"]["code"]) == (403, "protected")
 
 
+async def test_the_app_changes_a_file_of_a_session_and_a_web_page_cannot(tmp_path: Path) -> None:
+    state, project = tmp_path / "state", tmp_path / "market"
+    project.mkdir()
+    (project / "basket.go").write_text("package cart\n")
+    await keep_session(state, "r_kept1", workspace=project)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        path = "/v1/sessions/r_kept1/file"
+        _, shown = await daemon.local("GET", f"{path}?path=basket.go")
+        change = {"path": shown["path"], "text": "package basket\n", "version": shown["version"]}
+        status, saved = await daemon.local("PUT", path, change)
+        assert status == 200
+        assert (project / "basket.go").read_text() == "package basket\n"
+        _, again = await daemon.local("GET", f"{path}?path=basket.go")
+        assert again["version"] == saved["version"]
+        # The version it was opened at is gone: a second save from it would undo the first.
+        status, refused = await daemon.local("PUT", path, change)
+        assert (status, refused["error"]["code"]) == (409, "file_changed")
+        status, body, _ = await daemon.call(
+            "PUT", path, origin=WEB, ticket=daemon.ticket(), body=change
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+
+
 async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
@@ -445,3 +478,80 @@ async def test_a_session_kept_to_this_computer_comes_back_only_here(tmp_path: Pa
         status, _ = await daemon.local("POST", "/v1/sessions/r_local1/resume")
         assert status == 201
         assert "--local" in daemon.host_arguments()[-1]
+
+
+def gone(path: str | Path) -> bool:
+    return not os.path.lexists(path)
+
+
+def _git(folder: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(folder), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+async def test_a_session_in_a_worktree_is_listed_with_its_repository_merged_and_discarded(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "-q", "-b", "main")
+    _git(project, "config", "user.email", "dana@example.com")
+    _git(project, "config", "user.name", "Dana")
+    (project / "app.py").write_text("one\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-q", "-m", "first")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, picked = await daemon.local("POST", "/v1/folders", {"path": str(project)})
+        status, room = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "worktree": True}
+        )
+        assert status == 201, room
+        arguments = daemon.host_arguments()[-1]
+        workspace = Path(arguments[arguments.index("--workspace") + 1])
+        assert workspace.parent == tmp_path / "state" / "worktrees"
+        assert arguments[arguments.index("--notes-in") + 1] == picked["path"]
+        assert (workspace / "app.py").read_text() == "one\n"
+
+        _, rooms = await daemon.local("GET", "/v1/rooms")
+        [listed] = rooms["rooms"]
+        # It works in its own folder and is listed with the repository it was cut from.
+        assert listed["project"]["path"] == str(workspace)
+        assert listed["worktree"]["repo"]["path"] == picked["path"]
+        assert listed["worktree"]["base"] == "main"
+
+        path = f"/v1/sessions/{room['room']}/worktree"
+        status, body, _ = await daemon.call("GET", path, ticket=daemon.ticket())
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert (await daemon.local("GET", path))[1] == {
+            "branch": listed["worktree"]["branch"],
+            "base": "main",
+            "ahead": 0,
+            "dirty": False,
+            "gone": False,
+        }
+
+        (workspace / "app.py").write_text("two\n")
+        status, merged = await daemon.local("POST", path)
+        assert (status, merged) == (200, {"merged": 1, "base": "main"})
+        assert (project / "app.py").read_text() == "two\n"
+
+        (workspace / "scratch.txt").write_text("x\n")
+        assert (await daemon.local("DELETE", path))[0] == 204
+        assert gone(workspace)
+        assert _git(project, "branch", "--list", "plural/*") == ""
+        assert (await daemon.local("GET", "/v1/rooms"))[1] == {"rooms": []}
+        assert (await daemon.local("GET", path))[0] == 404
+
+
+async def test_a_worktree_is_refused_for_a_folder_that_is_not_a_repository(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, picked = await daemon.local("POST", "/v1/folders", {"path": str(project)})
+        status, body = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "worktree": True}
+        )
+        assert (status, body["error"]["code"]) == (409, "not_a_repository")
+        assert daemon.host_arguments() == []

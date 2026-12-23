@@ -13,6 +13,14 @@ class InvalidToken(Exception):
     pass
 
 
+class ExpiredToken(InvalidToken):
+    """Genuine, and past its time."""
+
+    def __init__(self, claims: CapabilityClaims) -> None:
+        super().__init__("token expired")
+        self.claims = claims
+
+
 class TokenVerifier:
     def __init__(self, key: Ed25519PublicKey) -> None:
         self._key = key
@@ -33,7 +41,7 @@ class TokenVerifier:
         except (ValueError, InvalidSignature) as error:
             raise InvalidToken("malformed or forged token") from error
         if claims.exp <= now:
-            raise InvalidToken("token expired")
+            raise ExpiredToken(claims)
         return claims
 
     def verify_proof(self, message: bytes, proof: str) -> bool:

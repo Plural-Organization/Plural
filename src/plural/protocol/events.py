@@ -13,6 +13,7 @@ from plural.protocol.models import (
     ApprovalView,
     AskKind,
     AttachmentMeta,
+    BackgroundView,
     BoardCursor,
     BoardStroke,
     BriefingDecision,
@@ -49,6 +50,7 @@ from plural.protocol.models import (
     SkillHit,
     SkillView,
     Span,
+    StepView,
     TextSelection,
     ToolCallView,
     Usage,
@@ -507,6 +509,26 @@ class McpChanged(EventBase):
     servers: tuple[McpServerView, ...]
 
 
+class FilesRestored(EventBase):
+    """The host put the agent's files back to before a prompt (ADR 0050)."""
+
+    type: Literal["files.restored"] = "files.restored"
+    before_prompt_id: str
+    restored: tuple[str, ...]
+    # Left as they are: changed since by someone else.
+    left: tuple[str, ...] = ()
+
+
+class BackgroundChanged(EventBase):
+    type: Literal["background.changed"] = "background.changed"
+    commands: tuple[BackgroundView, ...]
+
+
+class StepsChanged(EventBase):
+    type: Literal["steps.changed"] = "steps.changed"
+    steps: tuple[StepView, ...]
+
+
 class ToolsLoaded(EventBase):
     type: Literal["tools.loaded"] = "tools.loaded"
     tools: tuple[str, ...]
@@ -621,11 +643,21 @@ class SessionWelcome(TransientEvent):
     participant: Participant
     base_policy: tuple[PolicyRuleView, ...] = ()
     agent: str = ""
+    # Whether this host can keep commands in a box, so whether the sandbox mode is offered.
+    sandbox: bool = False
 
 
 class SessionSnapshot(TransientEvent):
     type: Literal["session.snapshot"] = "session.snapshot"
     state: SessionState
+    streaming: dict[str, str] = Field(default_factory=dict[str, str])
+    typing: tuple[str, ...] = ()
+
+
+class SessionLive(TransientEvent):
+    """What the events replayed after `since` leave out: replies being written and who is typing."""
+
+    type: Literal["session.live"] = "session.live"
     streaming: dict[str, str] = Field(default_factory=dict[str, str])
     typing: tuple[str, ...] = ()
 
@@ -787,6 +819,9 @@ Event = Annotated[
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
+    | FilesRestored
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded
@@ -814,6 +849,7 @@ Event = Annotated[
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised,

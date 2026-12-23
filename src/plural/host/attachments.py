@@ -1,48 +1,15 @@
 import asyncio
-import codecs
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Literal
 
-from plural.agent.providers.base import PDF, DocumentType, ImageType
+from plural.agent.media import document_type, image_type, text_encoding
 
-IMAGE_SIGNATURES: Final[tuple[tuple[bytes, ImageType], ...]] = (
-    (b"\x89PNG\r\n\x1a\n", "image/png"),
-    (b"\xff\xd8\xff", "image/jpeg"),
-    (b"GIF87a", "image/gif"),
-    (b"GIF89a", "image/gif"),
-)
 # What a person is told can be attached, when a file is none of it.
 SUPPORTED: Final = "images (PNG, JPEG, GIF, WebP), PDFs and text files"
-# How much of a file's start is looked at to tell text from binary.
-SNIFF_BYTES: Final = 8192
 
 AttachmentKind = Literal["image", "document", "text"]
-
-
-def image_type(data: bytes) -> ImageType | None:
-    """The media type of a PNG, JPEG, GIF or WebP image, judged by its bytes, not its name."""
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return next((kind for magic, kind in IMAGE_SIGNATURES if data.startswith(magic)), None)
-
-
-def document_type(data: bytes) -> DocumentType | None:
-    """application/pdf for a PDF, judged by its bytes; a PDF may have a little junk before %PDF."""
-    return PDF if b"%PDF-" in data[:1024] else None
-
-
-def _encoding(data: bytes) -> str | None:
-    """How a text file is encoded, if it is text: UTF-16 with its byte order mark, else UTF-8
-    (with or without one), provided its start has no NUL and next to no control bytes."""
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return "utf-16"
-    head = data[:SNIFF_BYTES]
-    if b"\x00" in head:
-        return None
-    control = sum(1 for byte in head if byte < 9 or 13 < byte < 32)
-    return "utf-8-sig" if control <= len(head) / 100 else None
 
 
 def kind_of(data: bytes) -> AttachmentKind | None:
@@ -51,13 +18,13 @@ def kind_of(data: bytes) -> AttachmentKind | None:
         return "image"
     if document_type(data) is not None:
         return "document"
-    return "text" if _encoding(data) is not None else None
+    return "text" if text_encoding(data) is not None else None
 
 
 def as_text(data: bytes, limit: int) -> str:
     """A text attachment for the prompt: decoded, and cut after `limit` bytes with a note."""
     shown = data[:limit]
-    encoding = _encoding(data) or "utf-8-sig"
+    encoding = text_encoding(data) or "utf-8-sig"
     try:
         text = shown.decode(encoding)
     except UnicodeDecodeError as error:

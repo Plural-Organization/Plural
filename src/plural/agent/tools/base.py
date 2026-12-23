@@ -10,7 +10,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from plural.agent.providers.base import ToolSchema
+from plural.agent.providers.base import LlmImage, ToolSchema
 from plural.agent.sandbox.base import ExecutionBackend, Workspace
 from plural.agent.tools.truncation import FullOutputs
 from plural.agent.tracing import Span
@@ -60,6 +60,10 @@ class ToolResult:
     terminate: bool = False
     # Nothing new yet from something still going on: asking again is waiting, not a circle.
     waiting: bool = False
+    # What the model is to see even when code made the call and did not look at its result.
+    aside: str = ""
+    # Pictures and PDFs the model is shown beside the text; the room and its log keep the text.
+    images: tuple[LlmImage, ...] = ()
 
 
 class FileLocks:
@@ -91,20 +95,77 @@ def _discard(_text: str) -> None:
     return None
 
 
+async def no_problems(_path: Path, _before: str, _after: str) -> str:
+    return ""
+
+
+class Keep(Protocol):
+    """Does each writing of a file it is given, told what the file holds and what it will, and
+    for which prompt: the host keeps the first around it."""
+
+    async def __call__(
+        self,
+        prompt_id: str | None,
+        path: Path,
+        before: bytes | None,
+        after: bytes,
+        write: Callable[[], Awaitable[None]],
+    ) -> None: ...
+
+
+async def _only_write(
+    prompt_id: str | None,
+    path: Path,
+    before: bytes | None,
+    after: bytes,
+    write: Callable[[], Awaitable[None]],
+) -> None:
+    await write()
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCtx:
     workspace: Workspace
     backend: ExecutionBackend
+    # Runs a command confined, where the host has a way to (ADR 0052).
+    box: ExecutionBackend | None = None
+    # This call runs in the box: `backend` is `box`.
+    boxed: bool = False
     locks: FileLocks = field(default_factory=FileLocks)
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
     emit: Callable[[str], None] = _discard
+    keep: Keep = _only_write
+    # Told of each file after it is written, from what to what: says which problems that brought.
+    problems: Callable[[Path, str, str], Awaitable[str]] = no_problems
     provenance: Provenance | None = None
+    # The prompt this call is part of the work on: the last one the agent was given.
+    prompt_id: str | None = None
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.
     span: Span | None = None
     # Runs another tool as a call of its own, for a tool that works through other tools.
     call: "Callable[[str, Mapping[str, JsonValue]], Awaitable[ToolResult]] | None" = None
+
+    async def write_file(self, path: Path, before: bytes | None, after: bytes) -> None:
+        """Changes a file, under its lock, from what it was found to hold."""
+        work = asyncio.ensure_future(
+            self.keep(
+                self.prompt_id,
+                path,
+                before,
+                after,
+                lambda: self.backend.write_file(path, after),
+            )
+        )
+        try:
+            await asyncio.shield(work)
+        except asyncio.CancelledError:
+            # The thread that writes is not stopped with its task: the change still has to be
+            # noted, and the lock held until it is made.
+            await asyncio.wait({work})
+            raise
+        self.stamps.record(path, after)
 
 
 @dataclass(frozen=True, slots=True)

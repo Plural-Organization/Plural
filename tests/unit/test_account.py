@@ -213,6 +213,15 @@ def test_login_links_and_whoami_and_logout_follow(home: Path, service: Service) 
     assert json.loads(gone.output) == {"linked": False}
 
 
+def test_logout_forgets_a_damaged_account_file_too(home: Path) -> None:
+    store = AccountStore(home)
+    store.path.parent.mkdir(parents=True, exist_ok=True)
+    store.path.write_text("{ half a file")
+    result = CliRunner().invoke(app, ["logout"])
+    assert result.exit_code == 0, result.output
+    assert not store.path.exists()
+
+
 def test_login_that_the_service_refuses_exits_with_its_reason(home: Path, service: Service) -> None:
     service.answer = error(403, "unknown_machine", "this computer is not linked to an account")
     result = CliRunner().invoke(app, ["login", "--code", "K7QF-29XD", "--accounts", ACCOUNTS])

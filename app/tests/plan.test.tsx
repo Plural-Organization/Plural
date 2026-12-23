@@ -2,27 +2,27 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OrgBilling } from "@plural/client";
 import { expect, test, vi } from "vitest";
-import { PlanCard, type PlanCardProps } from "../src/components/hub/PlanDialog.tsx";
+import { PlanCard, type PlanCardProps } from "../src/components/setup/PlanCard.tsx";
 
 vi.mock("~/platform", () => ({ reason: String, shell: vi.fn() }));
-vi.mock("~/state/hub", () => ({ hub: vi.fn(), useBilling: vi.fn() }));
-vi.mock("~/i18n", () => ({ lang: () => "en", t: (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? "")) }));
+vi.mock("~/state/hub", () => ({ hub: vi.fn() }));
+vi.mock("~/i18n", async () => ({ lang: () => "en", ...(await import("./i18nMock.ts")) }));
 
 const END = "2027-01-15T12:00:00Z";
-const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscription", until: END, subscription: { status: "active", interval: "year", units: 4, current_period_end: END, cancel_at_period_end: false, ...over } });
+const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscription", until: END, subscription: { status: "active", interval: "year", units: 4, current_period_end: END, cancel_at_period_end: false, yours: true, ...over } });
 
 function render(billing: Partial<OrgBilling> = {}, props: Partial<PlanCardProps> = {}) {
-  const full: OrgBilling = { available: true, source: "free", until: null, contributors: 4, subscription: null, ...billing };
-  return renderToStaticMarkup(<PlanCard billing={full} plan="team_free" owner busy={false} onPay={() => undefined} onManage={() => undefined} {...props} />);
+  const full: OrgBilling = { available: true, source: "free", until: null, contributors: 4, rooms: null, subscription: null, ...billing };
+  return renderToStaticMarkup(<PlanCard billing={full} plan="team_free" capped={false} owner busy={false} onPay={() => undefined} onManage={() => undefined} {...props} />);
 }
 
 test("the owner of a free organization sees what paying comes to", () => {
   const html = render();
   expect(html).toContain("Go to payment");
-  expect(html).toContain("4 × $16 × 12 = $768 a year");
+  expect(html).toContain("4 members × $16 × 12 = $768 a year");
   expect(html).not.toContain("Card, invoices");
   // One place is the least that can be bought.
-  expect(render({ contributors: 0 })).toContain("1 × $16 × 12 = $192 a year");
+  expect(render({ contributors: 0 })).toContain("1 member × $16 × 12 = $192 a year");
 });
 
 test("an admin sees the price but cannot pay", () => {
@@ -37,6 +37,15 @@ test("nothing is sold twice, nor by a hub that takes no payments", () => {
   expect(html).toContain("Card, invoices and cancelling");
   expect(html).not.toContain("Go to payment");
   expect(render({ available: false })).not.toContain("Go to payment");
+  // Given for good: there is nothing more to buy.
+  expect(render({ source: "grant" })).not.toContain("Go to payment");
+  expect(render({ source: "grant", until: END })).toContain("Go to payment");
+});
+
+test("the number paid for is said to follow the members only where it does", () => {
+  expect(render(paid({ units: 3 }))).toContain("follows within a few minutes");
+  expect(render(paid({ units: 3, cancel_at_period_end: true }))).toContain("stays the same");
+  expect(render(paid({ units: 3 }), { capped: true })).toContain("could not be raised");
 });
 
 test("a cancelled plan, a failed payment, a trial and a gift each say what comes next", () => {

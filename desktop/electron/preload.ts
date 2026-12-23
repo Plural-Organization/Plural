@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("plural", {
   daemon: (request: unknown) => ipcRenderer.invoke("plural:daemon", request),
   agentConfigured: (provider: string, model: string | null) => ipcRenderer.send("plural:agent-configured", provider, model),
   whoami: () => ipcRenderer.invoke("plural:whoami"),
+  takeOpenedLink: () => ipcRenderer.invoke("plural:opened-link"),
   microphone: () => ipcRenderer.invoke("plural:microphone"),
   pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
   mcpRegistry: (query: string, cursor: string | null) => ipcRenderer.invoke("plural:mcp-registry", query, cursor),
@@ -36,6 +37,19 @@ contextBridge.exposeInMainWorld("plural", {
   gitStash: (room: string, repo: string, message: string) => ipcRenderer.invoke("plural:git-stash", room, repo, message),
   gitApplyStash: (room: string, repo: string, sha: string, drop: boolean) => ipcRenderer.invoke("plural:git-apply-stash", room, repo, sha, drop),
   gitDropStash: (room: string, repo: string, sha: string) => ipcRenderer.invoke("plural:git-drop-stash", room, repo, sha),
+  terminals: (room: string) => ipcRenderer.invoke("plural:terminal-list", room),
+  terminalOpen: (room: string, cols: number, rows: number) => ipcRenderer.invoke("plural:terminal-open", room, cols, rows),
+  terminalAttach: (id: string) => ipcRenderer.invoke("plural:terminal-attach", id),
+  terminalWrite: (id: string, data: string) => ipcRenderer.send("plural:terminal-write", id, data),
+  terminalResize: (id: string, cols: number, rows: number) => ipcRenderer.send("plural:terminal-resize", id, cols, rows),
+  terminalSeen: (id: string, count: number) => ipcRenderer.send("plural:terminal-seen", id, count),
+  terminalClose: (id: string) => ipcRenderer.send("plural:terminal-close", id),
+  terminalDetach: (id: string) => ipcRenderer.send("plural:terminal-detach", id),
+  onTerminal: (listener: (event: unknown) => void) => {
+    const handler = (_event: unknown, event: unknown) => listener(event);
+    ipcRenderer.on("plural:terminal", handler);
+    return () => ipcRenderer.removeListener("plural:terminal", handler);
+  },
   copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
   paste: () => ipcRenderer.invoke("plural:paste"),
   reveal: (room: string) => ipcRenderer.invoke("plural:reveal", room),
@@ -45,7 +59,12 @@ contextBridge.exposeInMainWorld("plural", {
   engine: () => ipcRenderer.invoke("plural:engine"),
   installEngine: () => ipcRenderer.invoke("plural:install-engine"),
   updateCheck: () => ipcRenderer.invoke("plural:update-check"),
-  updateInstall: () => ipcRenderer.invoke("plural:update-install"),
+  updateRestart: () => ipcRenderer.send("plural:update-restart"),
+  onUpdate: (listener: (status: unknown) => void) => {
+    const handler = (_event: unknown, status: unknown) => listener(status);
+    ipcRenderer.on("plural:update", handler);
+    return () => ipcRenderer.removeListener("plural:update", handler);
+  },
   login: () => ipcRenderer.invoke("plural:login"),
   loginCancel: () => ipcRenderer.invoke("plural:login-cancel"),
   logout: () => ipcRenderer.invoke("plural:logout"),
@@ -58,6 +77,7 @@ contextBridge.exposeInMainWorld("plural", {
   transcribe: (audio: Uint8Array, lang: string) => ipcRenderer.invoke("plural:transcribe", audio, lang),
   saveImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-save", name, data),
   openImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-open", name, data),
+  setShortcuts: (keys: unknown, recording: boolean) => ipcRenderer.invoke("plural:shortcuts", keys, recording),
   setTray: (payload: unknown) => ipcRenderer.send("plural:tray", payload),
   analytics: () => ipcRenderer.invoke("plural:analytics"),
   setAnalytics: (on: boolean) => ipcRenderer.invoke("plural:analytics-consent", on),
@@ -65,6 +85,7 @@ contextBridge.exposeInMainWorld("plural", {
   analyticsFirstRun: () => ipcRenderer.invoke("plural:analytics-first-run"),
   // Checked in the main process against the events it knows; anything else is dropped there.
   track: (name: string, properties?: Record<string, string | number | boolean>) => ipcRenderer.send("plural:track", name, properties ?? {}),
+  sendReport: (report: unknown) => ipcRenderer.invoke("plural:report", report),
   onFrameFailed: (listener: (url: string, code: number) => void) => {
     const handler = (_event: unknown, url: string, code: number) => listener(url, code);
     ipcRenderer.on("plural:frame-failed", handler);

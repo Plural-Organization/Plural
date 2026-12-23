@@ -122,8 +122,10 @@ async def test_a_client_goes_along_with_a_handover_and_leaves_the_old_key_behind
     new_host, serving = await take_over(room, link_for(room, alia), "Alia")
     try:
         async with asyncio.timeout(15):
-            while cleo.client.host_key == before:
+            # The key is known before the new host has let them in.
+            while cleo.client.projection.state.handovers == 0:
                 await asyncio.sleep(0.05)
+        assert cleo.client.host_key != before
         assert cleo.client.host_key == JoinLink.parse(new_host.room_link.link).key
         await cleo.client.send(ChatSend(text="hello, new host"))
         assert new_host.actor.state.handovers == 1

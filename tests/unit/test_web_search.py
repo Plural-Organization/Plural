@@ -248,7 +248,7 @@ def test_the_host_searches_only_with_a_provider_that_can(tmp_path: Path) -> None
     key, fake = SecretStr("sk-test"), FakeProvider()
     found = build_web_search(HostSettings(provider="anthropic", api_key=key), "sk-test", fake)
     assert found is not None
-    assert found.model == "anthropic:claude-opus-5-5"
+    assert found.model == "anthropic:claude-opus-5-6"
     openai_settings = HostSettings(provider="openai", model="gpt-5", api_key=key)
     assert build_web_search(openai_settings, "sk-test", fake) is not None
     cheap = HostSettings(provider="anthropic", web_search_model="anthropic:claude-haiku-4-5")

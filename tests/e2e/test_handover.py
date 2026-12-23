@@ -4,15 +4,19 @@ import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from plural.client.connection import CommandRejected
+from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.core.bash import sandbox_env
+from plural.client.connection import CommandRejected, Wire
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.host import actor, takeover
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.handover import HandedAway
@@ -22,6 +26,8 @@ from plural.protocol.commands import (
     AdmissionSet,
     ApproverSet,
     ChatSend,
+    ClientInfo,
+    Command,
     HostHandoverAnswer,
     HostHandoverCancel,
     HostHandoverFetch,
@@ -29,6 +35,7 @@ from plural.protocol.commands import (
     HostHandoverReady,
     PermissionModeSet,
     PromptSubmit,
+    SessionHello,
 )
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import (
@@ -37,6 +44,7 @@ from plural.protocol.events import (
     HostHandoverEnded,
     HostHandoverGrant,
     HostHandoverOffered,
+    PromptAccepted,
     RunEnded,
     SessionWelcome,
 )
@@ -48,8 +56,10 @@ from plural.protocol.models import (
     PermissionMode,
     Role,
 )
+from plural.relay import rooms
 from plural.security.keys import load_or_create_host_key
 from plural.security.seal import SealKey
+from plural.security.service_time import heard
 from plural.security.tokens import TokenSigner
 from plural.storage.sessions import session_path
 from tests.doubles import FakeProvider, reply
@@ -249,6 +259,56 @@ async def test_a_packed_session_takes_nothing_the_successor_would_miss(room: Roo
     await watcher.next(SessionWelcome)
 
 
+async def test_what_ended_during_a_handover_that_fell_through_is_told(room: Room) -> None:
+    owner, alia, _ = await offered(room)
+    key = SealKey().public_b64
+    await alia.client.send(HostHandoverAnswer(accept=True, seal_key=key, host_key="k" * 43))
+    await alia.client.send(HostHandoverFetch(part=0))
+    shells = room.host.shells
+    assert shells is not None
+    job = await LocalBackend().start("echo built", cwd=room.tmp, env=sandbox_env())
+    shells.add("make", job)
+    assert await job.wait(5)
+    await asyncio.sleep(0.1)
+    await owner.client.send(HostHandoverCancel())
+    woken = await owner.next(PromptAccepted)
+    while woken.via != "job":
+        woken = await owner.next(PromptAccepted)
+    assert "built" in woken.text
+
+
+async def test_a_packed_session_gives_out_no_token_the_successor_would_not_know(room: Room) -> None:
+    owner, alia, cleo = await offered(room)
+    await owner.client.send(AdmissionSet(mode=AdmissionMode.OPEN))
+    key = await asyncio.to_thread(load_or_create_host_key, room.tmp / "data_Bob" / "host_key")
+    now = datetime.now(UTC)
+    ran_out = TokenSigner(key).sign(
+        CapabilityClaims(
+            room=ROOM,
+            participant=person(cleo),
+            role=Role.PARTICIPANT,
+            iat=now - timedelta(days=2),
+            exp=now - timedelta(days=1),
+            jti="t_old",
+        )
+    )
+    link = JoinLink.parse(room.host.room_link.link)
+
+    async def back(join: str | None) -> None:
+        hello = SessionHello(client=CLIENT, name="Cleo", token=ran_out, join=join, knock=True)
+        async with await Wire.open(link.url, room=link.room, key=link.key) as wire:
+            await wire.request(hello, token=None)
+
+    await back(link.join)
+    await alia.client.send(
+        HostHandoverAnswer(accept=True, seal_key=SealKey().public_b64, host_key="k" * 43)
+    )
+    await alia.client.send(HostHandoverFetch(part=0))
+    # By the open room's link, or by the host's yes: either would be a new token.
+    assert await rejected(back(link.join)) is ErrorCode.CONFLICT
+    assert await rejected(back(None)) is ErrorCode.CONFLICT
+
+
 async def test_after_a_handover_the_old_key_vouches_for_nobody_new(room: Room) -> None:
     _, alia, cleo = await offered(room)
     old_token = token_of(cleo)
@@ -294,6 +354,44 @@ async def test_a_takeover_that_fails_can_be_tried_again(room: Room) -> None:
     again = Takeover(link, settings)
     await again.receive()
     await again.abort()
+
+
+async def test_a_connection_that_drops_on_the_way_does_not_end_a_takeover(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, alia, _ = await offered(room)
+    monkeypatch.setattr(takeover, "POLL_S", 0.1)
+    send, lost = SessionClient.send, set[str]()
+
+    async def dropping(self: SessionClient, command: Command) -> None:
+        await send(self, command)
+        # The command arrived, the word that it did was lost with the connection.
+        if self is taking._client and command.type not in lost:  # pyright: ignore[reportPrivateUsage]
+            lost.add(command.type)
+            assert self._wire is not None  # pyright: ignore[reportPrivateUsage]
+            await self._wire.close()  # pyright: ignore[reportPrivateUsage]
+            raise ConnectionError("connection closed")
+
+    taking = Takeover(link_for(room, alia), room.settings("Alia"))
+    monkeypatch.setattr(SessionClient, "send", dropping)
+    new_host = await build_host(await taking.receive(), provider=FakeProvider([]))
+    room.later.append(new_host)
+    await taking.finish(new_host)
+    assert lost == {"host.handover_answer", "host.handover_fetch", "host.handover_ready"}
+
+
+async def test_a_session_is_not_handed_to_an_older_plural(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, alia, _ = await offered(room)
+    monkeypatch.setattr(takeover, "CLIENT", ClientInfo(kind="takeover", version="0.4.14"))
+    monkeypatch.setattr(actor, "__version__", "0.4.15")
+    with pytest.raises(TakeoverError, match="update Plural on that computer"):
+        await Takeover(link_for(room, alia), room.settings("Alia")).receive()
+    # Nothing was packed: the host goes on.
+    offer = owner.client.projection.state.handover
+    assert offer is not None
+    assert not offer.accepted
 
 
 async def test_the_seat_can_be_handed_back(room: Room) -> None:
@@ -372,6 +470,27 @@ async def test_the_seat_moves_to_another_computer_and_the_room_goes_on(room: Roo
         serving.cancel()
         with suppress(asyncio.CancelledError, HandedAway):
             await serving
+
+
+async def test_a_host_whose_clock_is_minutes_behind_hands_over(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The relay takes the old host's word for two minutes of its own time."""
+
+    class RelayTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime.now(tz) + timedelta(seconds=525)
+
+    _, alia, cleo = await offered(room)
+    monkeypatch.setattr(rooms, "datetime", RelayTime)
+    heard(room.relay.url, format_datetime(RelayTime.now(UTC), usegmt=True))
+    new_host, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        assert new_host.actor.state.participants[HOST_PARTICIPANT_ID].name == "Alia"
+    finally:
+        await stop(serving)
 
 
 async def test_approvers_and_open_admission_stay_with_the_old_host(room: Room) -> None:

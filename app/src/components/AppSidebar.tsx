@@ -6,10 +6,11 @@ import { foreignAgent } from "~/lib/foreign-agents";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
-import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
+import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon, GitBranchPlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { shell, ago, folderName } from "~/platform";
+import { useShortcutKeys } from "~/state/shortcuts";
+import { shell, ago, folderName, type Worktree } from "~/platform";
 import { LogoMark } from "./LogoMark";
 import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { GithubMark } from "./CloneDialog";
@@ -24,6 +25,8 @@ export interface Thread {
   title: string;
   updatedAt: string;
   running: boolean;
+  /** A terminal hosts it, and only there can it be stopped. */
+  external?: boolean | undefined;
   starting: boolean;
   people: number;
   /** The session it was branched from, when that one is in the same project. */
@@ -32,8 +35,12 @@ export interface Thread {
   source?: ForeignSession["source"];
   /** The agent that picks another agent's session up here: the one chosen now. */
   continuesWith?: string | null;
+  /** It works in a git worktree of its own. */
+  worktree?: Worktree;
 }
 
+
+const PROJECT_ACTION = "opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100";
 
 export interface Project {
   folder: string;
@@ -47,7 +54,8 @@ interface AppSidebarProps {
   onWidth: (width: number) => void;
   onOpenFolder: () => void;
   onClone: () => void;
-  onNewSession: (folder: string) => void;
+  /** With `worktree`, the session works in a git worktree of its own, cut from the folder's repository. */
+  onNewSession: (folder: string, worktree?: boolean) => void;
   onOpen: (folder: string, room: string) => void;
   onStop: (room: string) => void;
   onDelete: (room: string) => void;
@@ -66,6 +74,7 @@ interface AppSidebarProps {
 
 
 export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onClone, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
+  const keys = useShortcutKeys();
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -110,7 +119,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
           >
             <SquarePenIcon className="size-5" />
             <span className={NAV_LABEL}>{t("New session")}</span>
-            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
+            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("new-session")}</kbd>
           </button>
         ) : null}
         <SidebarActions onJoin={onJoin} mission={mission} inbox={inbox} />
@@ -129,7 +138,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
                     data-nav
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
-                    title={item.host ? `Hosted by ${item.host}` : item.room}
+                    title={item.host ? t("Hosted by {name}", { name: item.host }) : item.room}
                     className="flex h-10 w-full min-w-0 items-center gap-2.5 phone:h-13 phone:text-base pointer-coarse:pe-10 rounded-lg px-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
                   >
                     <Avatar name={item.host ?? item.room} className="size-7" />
@@ -182,7 +191,12 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
                   <FolderIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
                   <span className="min-w-0 truncate font-medium">{folderName(project.folder)}</span>
                 </button>
-                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" title={t("New session here")} aria-label={t("New session here")} onClick={() => onNewSession(project.folder)}>
+                {shell().can.git ? (
+                  <Button size="icon-xs" variant="ghost" className={PROJECT_ACTION} title={t("New session in its own worktree")} aria-label={t("New session in its own worktree")} onClick={() => onNewSession(project.folder, true)}>
+                    <GitBranchPlusIcon />
+                  </Button>
+                ) : null}
+                <Button size="icon-xs" variant="ghost" className={cn(PROJECT_ACTION, "me-1")} title={t("New session here")} aria-label={t("New session here")} onClick={() => onNewSession(project.folder)}>
                   <PlusIcon />
                 </Button>
               </div>
@@ -286,6 +300,7 @@ function holds(node: ThreadNode, room: string | null): boolean {
 }
 
 export function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, onStop, onDelete }: { thread: Thread; depth: number; active: boolean; branches: number; open: boolean; onToggle: () => void; onOpen: () => void; onStop: () => void; onDelete: () => void }) {
+  const stoppable = thread.running && !thread.external;
   // Branches step in under their session; the glyph says what they are.
   const inset = `${2.25 + Math.max(0, depth - 1) * 0.875}rem`;
   return (
@@ -293,6 +308,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
       <button
         type="button"
         data-nav
+        data-tour="session"
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}
@@ -307,6 +323,11 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-sidebar-muted-foreground tabular-nums" title={branches === 1 ? t("1 branch") : t("{count} branches", { count: branches })}>
             <GitBranchIcon className="size-3" />
             {branches}
+          </span>
+        ) : null}
+        {thread.worktree !== undefined ? (
+          <span className="inline-flex shrink-0 text-sidebar-muted-foreground" title={t("In its own worktree: {branch}, from {base}", { branch: thread.worktree.branch, base: thread.worktree.base })}>
+            <GitBranchPlusIcon className="size-3" aria-label={t("In its own worktree")} />
           </span>
         ) : null}
         {thread.starting ? (
@@ -329,13 +350,13 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           <ChevronRightIcon className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]", open && "rotate-90")} />
         </button>
       ) : null}
-      {thread.source === undefined && (thread.running || shell().kind === "desktop") ? (
+      {thread.source === undefined && (stoppable || shell().kind === "desktop") ? (
         <Menu>
           <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Session actions")}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-52">
-            {thread.running ? (
+            {stoppable ? (
               <MenuItem onClick={onStop}>
                 <PowerIcon /> {t("Stop hosting")}
               </MenuItem>

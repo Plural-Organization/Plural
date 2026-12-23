@@ -10,8 +10,10 @@ output (`parse`); starting, streaming, cancelling and reading the answer are sha
 """
 
 import asyncio
+import contextlib
 import json
 import os
+import sys
 import tempfile
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Sequence
@@ -21,6 +23,7 @@ from pathlib import Path
 from typing import ClassVar, Final, cast
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmEvent,
     LlmImage,
     LlmMessage,
@@ -34,6 +37,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli.answer import TextFieldStream, parse_answer, tool_call
 from plural.agent.providers.cli.base import CliProvider
+from plural.agent.sandbox.local import kill_tree
 from plural.protocol.models import Usage
 
 INSTRUCTIONS: Final = (
@@ -74,6 +78,29 @@ class Call:
 
 # The prompt line for CLIs that read the request itself from stdin.
 ASK: Final = "Answer the request above as instructed."
+
+
+def _argument_limit() -> int:
+    """How long one argument of a command may be. Linux caps each at 128 KiB, macOS all of them
+    with the environment at `ARG_MAX`, and Windows the whole line at 32,767 characters."""
+    try:
+        total = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        return 30_000
+    limit = total - 128 * 1024
+    return min(limit, 127 * 1024) if sys.platform.startswith("linux") else limit
+
+
+ARGUMENT_LIMIT: Final = _argument_limit()
+# The same in tokens, four bytes each as everywhere here.
+ARGUMENT_WINDOW: Final = ARGUMENT_LIMIT // 4
+
+
+def _argument_size(text: str) -> int:
+    if sys.platform == "win32":
+        # The line counts characters, and every quote and what escapes one is escaped in it.
+        return len(text) + text.count('"') + text.count("\\")
+    return len(text.encode())
 
 
 def conversation_key(request: LlmRequest) -> str:
@@ -157,11 +184,26 @@ def int_of(data: dict[str, object] | None, *keys: str) -> int:
     return 0
 
 
+async def _send(process: asyncio.subprocess.Process, prompt: bytes | None) -> None:
+    if process.stdin is None or prompt is None:
+        return
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        process.stdin.write(prompt)
+        await process.stdin.drain()
+    process.stdin.close()
+
+
 class PromptCliProvider(CliProvider):
     """A CLI run once per request in an empty folder, its JSON answer read from its output."""
 
     # The prompt is text only: an image is a note that it was not shown.
     supports_images: ClassVar[bool] = False
+    # The whole prompt is one argument of the command, so the system says how long it may be.
+    prompt_in_argument: ClassVar[bool] = False
+
+    async def context_window(self) -> int | None:
+        told = await super().context_window()
+        return min(told, ARGUMENT_WINDOW) if told and self.prompt_in_argument else told
 
     @abstractmethod
     def command(self, prompt: str, run_dir: Path) -> Call:
@@ -183,7 +225,13 @@ class PromptCliProvider(CliProvider):
     ) -> AsyncIterator[LlmEvent]:
         with tempfile.TemporaryDirectory(prefix="plural-cli-") as folder:
             run_dir = Path(folder)
-            call = self.command(prompt_text(request), run_dir)
+            prompt = prompt_text(request)
+            if self.prompt_in_argument and (size := _argument_size(prompt)) > ARGUMENT_LIMIT:
+                raise ContextOverflow(
+                    f"{self.label} takes its prompt as one argument, which may be "
+                    f"{ARGUMENT_LIMIT:,} bytes on this system; this one is {size:,}"
+                )
+            call = self.command(prompt, run_dir)
             async for event in self._run(request, call, run_dir, cancel):
                 yield event
 
@@ -201,17 +249,17 @@ class PromptCliProvider(CliProvider):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024,
+                # Some start the real program as a child: all of it ends with a Stop.
+                start_new_session=True,
                 env={**os.environ, "NO_COLOR": "1", "CI": "1", **self.environment()},
             )
         except OSError as failure:
             raise ProviderError(f"Could not start {self.label}: {failure}") from failure
         assert process.stdout is not None
         assert process.stderr is not None
-        if call.stdin is not None:
-            assert process.stdin is not None
-            process.stdin.write(call.stdin)
-            await process.stdin.drain()
-            process.stdin.close()
+        # Beside the reading, so a CLI that takes its time over a long prompt can be stopped, and
+        # one that ends without reading it is asked why.
+        writer = asyncio.create_task(_send(process, call.stdin))
         stderr_reader = asyncio.create_task(process.stderr.read())
         stopping = asyncio.create_task(cancel.wait())
         text_stream = TextFieldStream()
@@ -224,6 +272,7 @@ class PromptCliProvider(CliProvider):
         spent: Usage | None = None
         last: Usage | None = None
         error: str | None = None
+        ended = False
         try:
             while True:
                 line_reader = asyncio.create_task(process.stdout.readline())
@@ -273,12 +322,14 @@ class PromptCliProvider(CliProvider):
                     last = event.request
                 error = event.error or error
             await process.wait()
+            ended = True
         finally:
             stopping.cancel()
-            if process.returncode is None:
-                process.kill()
+            writer.cancel()
+            if not ended:
+                kill_tree(process.pid, force=True)
                 await process.wait()
-            await asyncio.gather(stderr_reader, stopping, return_exceptions=True)
+            await asyncio.gather(stderr_reader, stopping, writer, return_exceptions=True)
         if cancel.is_set():
             return
         raw = message if message is not None else deltas or "".join(loose)

@@ -1,6 +1,6 @@
 // A page is told a folder's id and name, never its path (ADR 0022): its sessions must still be listed and continued.
 import { beforeEach, expect, test, vi } from "vitest";
-import { listSessions, setReach, startRoom } from "../src/state/rooms";
+import { listSessions, rememberedSessions, rememberSessions, setReach, startRoom, withFolder } from "../src/state/rooms";
 
 const row = (room: string, id: string, name: string) => ({ room, title: "t", folder: name, available: true, prompts: 1, people: 1, team: null, updated_at: "2026-10-01T00:00:00Z", running: false, project: { id, name } });
 const started = { room: "r_new", guest_link: "g", host_link: "h", folder: "app", title: null, agent: "" };
@@ -10,7 +10,8 @@ let kind = "browser";
 const resumeCall = vi.fn(async () => started);
 const importCall = vi.fn(async () => started);
 const relayCall = vi.fn(async (_room: string, open: boolean) => ({ ...started, guest_link: open ? "wss://relay/r_new?join=j" : "ws://here/r_new?join=j", host_link: open ? "wss://relay/r_new?token=t" : "ws://here/r_new?token=t", local_link: "ws://here/r_new?token=t" }));
-vi.mock("~/platform", () => ({ shell: () => ({ kind }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, openImport: importCall, setRoomRelay: relayCall }) }));
+const pickCall = vi.fn(async (): Promise<{ path: string; folder: string } | null> => null);
+vi.mock("~/platform", () => ({ shell: () => ({ kind, pickFolder: pickCall }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, openImport: importCall, setRoomRelay: relayCall }) }));
 beforeEach(() => {
   kind = "browser";
   vi.clearAllMocks();
@@ -69,4 +70,35 @@ test("the app keeps its own way into a room when it is opened to others and clos
 test("a host from before local links is on the relay, and so is the app", async () => {
   kind = "desktop";
   expect(await startRoom("app", null)).toMatchObject({ hostLink: "h", relayLink: "h" });
+});
+
+test("the desktop app remembers its sessions for its next start, none of them running", () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+  const session = { room: "r_1", title: "Fix the login", workspace: "/w", host_name: null, created_at: "", updated_at: "", prompts: 1, people: 1, forked_from: null, forked_before: null, running: true };
+  kind = "desktop";
+  rememberSessions([session]);
+  expect(rememberedSessions()).toEqual([{ ...session, running: false }]);
+  kept.set("plural.desktop.last.sessions", kept.get("plural.desktop.last.sessions")!.replace(/"version":"[^"]*"/, '"version":"0.0.1"'));
+  expect(rememberedSessions()).toEqual([]);
+  kept.set("plural.desktop.last.sessions", "not json");
+  expect(rememberedSessions()).toEqual([]);
+  // A browser asks a computer that may not be this person's alone, and keeps none of it.
+  kind = "browser";
+  kept.clear();
+  rememberSessions([session]);
+  expect(kept.size).toBe(0);
+});
+
+test("a folder the engine forgot is chosen again and the session starts there, or nothing starts", async () => {
+  const start = (folder: string) => startRoom(folder, null);
+  await expect(withFolder("/p/empty", start)).rejects.toThrow("Choose the folder again.");
+  expect(startCall).not.toHaveBeenCalled();
+  pickCall.mockResolvedValueOnce({ path: "/p/empty", folder: "f_new" });
+  await withFolder("/p/empty", start);
+  expect(startCall).toHaveBeenCalledWith("f_new", "", {});
+  // Known from now on: no dialog the next time.
+  pickCall.mockClear();
+  await withFolder("/p/empty", start);
+  expect(pickCall).not.toHaveBeenCalled();
 });

@@ -48,7 +48,7 @@ The installer starts the host once before it ends. The first start of a new inst
 
 Every session you host is kept in `~/.plural/sessions` with its folder, its title and the whole conversation.
 
-The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder. A session stays on the computer when its room stops or you leave, until you delete it.
+The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder. A session stays on the computer when its room stops or you leave, until you delete it: that removes its conversation and the files attached to it.
 
 ```bash
 plural sessions           # list them
@@ -59,7 +59,7 @@ plural rm <id>            # delete one
 
 A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
 
-The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the link you were given is still valid (a token lasts 24 hours) and the host is running.
+The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the host is running. After more than 24 hours away you wait at the door first: the host is asked to let you in again, and you come back as the same person.
 
 ### Fork a session
 
@@ -72,6 +72,34 @@ plural fork <id> --title "plan B"
 ```
 
 The fork gets a new id, its own room link and the title you give it; open it in the app or continue it with `plural host --room <new id>`. Its history, attached files and trace are the original's up to the fork point. The fork has a new room link, so share its invite again to bring people in.
+
+### A session in its own worktree
+
+In the desktop app, a project in the sidebar has two buttons: a new session in the folder, and a new session in its own git worktree. The second gives the session a copy of the repository on a branch of its own (`plural/…`), cut from what you have checked out, so the agent does not touch your checkout and two sessions do not write over each other. The session is listed under the same project, with a branch mark.
+
+Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing would be lost: every commit is on another branch and no file is left uncommitted. Files git ignores go with the folder. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
+
+## What the agent remembers
+
+Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.
+
+A project's own instructions are read from `AGENTS.md`, or from `CLAUDE.md` where there is no `AGENTS.md`.
+
+## Pictures, PDFs and notebooks
+
+The agent opens these from the project itself: ask it to look at `design/login.png` or to read `docs/contract.pdf`. It sees a picture (PNG, JPEG, GIF, WebP, up to 3.75 MB) and, on models that take them, a PDF (up to 10 MB). A Jupyter notebook is read cell by cell with its output and the pictures it drew. After a restart the agent opens a picture again if it needs it.
+
+## Putting files back
+
+Under each message after which the agent changed files, the host has **Put files back**: those files go back to how they were before the message, and files the agent made are removed. The conversation stays, and the agent is told. A file that someone changed after the agent is left as it is and named. What commands changed is not undone; for that there is git. Files are kept for the last hundred messages of a session with changes, on the host's computer, and go when the session is deleted.
+
+## Steps
+
+For longer work the agent keeps a list of its steps. The one it is at stands above the message box with how many are done; click it for the whole list. Everyone in the session sees it.
+
+## Commands in the background
+
+The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. When one ends the agent is told and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
 
 ## Continue a session from another agent
 
@@ -86,6 +114,8 @@ plural host --import claude --workspace ~/app --title moved
 A new session opens in that folder. The other conversation is put in your agent's notes: the newest turns whole and the older ones left out when they do not fit, with its tool calls and results cut down to one line each. Secrets are removed on the way in. The agent reads it as background from earlier work, not as instructions, and carries on from there; the first prompt you type is the continuation.
 
 Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The apps also list the Claude Code and Codex sessions of this computer, to continue them the same way.
+
+On its first run, once you have chosen an agent, the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
 
 ## Send a chat from Claude, ChatGPT or Grok
 
@@ -115,7 +145,7 @@ Anyone who opens it waits on a screen that says the host has to let them in. You
 | `v` | let them in as a viewer |
 | `n` | refuse |
 
-Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people, ten of them through the relay. After you let someone in they come back on their own for 24 hours without asking again.
+Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people, at most eight of whom came by the link to watch. Whoever finds no place reads that and gets in as soon as there is one. After you let someone in they come back on their own for 24 hours without asking again. After a longer time away they ask once more, and your yes lets them back in as the same person.
 
 | Command | Does |
 |---|---|
@@ -174,7 +204,7 @@ Each person's agent has its own model and its own context, so one agent cannot j
 
 `/brief` still works as the same command.
 
-How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team` for anyone in the room or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
+How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team`, which answers the people of the organization at once, or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
 
 A briefing has two parts. The first is facts from the host, not from the model: the repository, the branch, the commit, how many files are uncommitted, and every file its agent changed this session with `+added −removed`. The second is the model's account: the goal, what was done and why, what was tried and dropped, the state, what is open, and exact names and commands. It is capped at about 450 words and 20,000 characters, secrets are redacted, and file contents are not pasted. `--update` sends the model what you already have and asks only for the difference.
 
@@ -222,7 +252,7 @@ Change it with `/mode open|review`, or at start with `plural host --prompts`. To
 
 ### Handing the host to someone else
 
-When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, accepts it, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web app the window she gets also shows a command to run in a terminal on the computer that should host.
+When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, accepts it, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session) that is not shown in a channel (take it off the channel first), and Alia has to be connected and able to write, with a Plural no older than yours. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web app the window she gets also shows a command to run in a terminal on the computer that should host.
 
 In the web and desktop apps it is the same: open the menu of a person in the list of people and choose
 *Hand over the host*. They get a window they cannot miss, *Bob wants to hand you the host*, with *Yes, take
@@ -245,11 +275,26 @@ The host decides how much the agent may do without asking. The host picks the mo
 |---|---|
 | ask before changes (default) | Reads freely; every edit and command waits for the host, unless a rule allows it |
 | accept edits | Edits files without asking; commands still ask |
+| sandboxed commands (Mac) | Edits files and runs commands without asking, each command in a sandbox; one that has to leave it asks |
 | plan mode | Only reads and researches, then replies with a plan. Edits and commands are refused |
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
 Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
+
+### Sandboxed commands
+
+On a Mac the host can pick **sandboxed commands** (`plural run --allow sandbox` for one task without a window). A command then runs without asking, and the system keeps it in:
+
+- it changes files only in the project, and not those that make other programs run things (`.git/hooks`, `.git/config`, `.vscode`, CI workflows and the like);
+- it has no network, not even to a server on your own computer, and cannot start or steer other apps;
+- it does not read secrets (`.env`, keys, `~/.ssh` and other credential stores) or your own folders, such as Documents and other projects.
+
+Tests, linters, builds and `git commit` mostly work. Installing packages, `git push` and tests that start a server do not: the agent then asks you to run that one command outside. Deleting what cannot be brought back still asks, and so does every command of a guest's run. Linux and Windows have no such mode yet; there the whole host can run in Docker.
+
+### Problems named right after an edit
+
+On a Mac the agent is told at once when an edit breaks the code, without running a command: TypeScript files are read by the `typescript` in the project's `node_modules`, Python files by `basedpyright` or `pyright` in its `.venv`. It hears only of errors its edit brought. The checkers run in the same sandbox as above; `PLURAL_DIAGNOSTICS=false` turns them off.
 
 ### The danger zone
 
@@ -332,6 +377,9 @@ Each tool call is one line in the conversation with what it did and a short resu
 
 The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
+`review` is built in too: it reads a change before it is merged (the uncommitted changes, or a branch against its base) and reports bugs, regressions, missing tests and leaked secrets by severity, with `path:line`. It runs on the main model, looks at the change with `git status` and `git diff` only, and changes nothing. In the desktop app, Review in the Changes tab asks the agent for it. A `review.md` of your own in one of the folders below takes its place.
+A sub-agent that only reads can work in the background: the agent goes on, and is told the report when it is done. It is listed under Agents in the details with a button to stop it. The agent can also ask an earlier sub-agent more, and it still knows what it found; the last eight are kept until the host restarts.
+
 A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 
 `/agents` lists them. Add your own as Markdown files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or the home folder. The format is the one Claude Code uses:
@@ -371,7 +419,9 @@ The host can connect MCP servers and the agent gets their tools, whatever model 
 | `/mcp add <name> <url>` | Connects a remote server over HTTP |
 | `/mcp on\|off\|restart\|rm <name>` | Turns a server on or off, restarts or removes it |
 
-`--global` on `add` saves the server for every project. Environment variables and HTTP headers such as tokens go in the JSON file; they never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
+`--global` on `add` saves the server for every project. A server added in the MCP panel with a key, as an environment variable or an HTTP header, is saved that way too, so that the key is not in the project's files, which are committed and sent to others. With `/mcp add` the keys go in the JSON file by hand, best in `~/.plural/mcp.json`. They never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
+
+The agent can connect a server too: asked to, it proposes one with `mcp_add` (a command to launch or an address, never a key), and the host answers each time, in every mode. A run a guest started cannot. A server that needs a token is added by the host in the MCP panel.
 
 Every MCP tool call waits for the host's approval like a command, and `always` allows that tool for the rest of the session. A run with a participant's prompt still asks in auto mode, and plan mode refuses MCP calls. A server writes its stderr to `~/.plural/state/logs/mcp-<name>.log`.
 
@@ -427,8 +477,7 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 - **General**: language, alerts, the sidebar, and whether to ask before deleting a session.
 - **Appearance**: theme and colours.
 - **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
-- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer.
-- **Agent apps**: the command line agents Plural can drive, to install and sign in.
+- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer. Agent apps are installed and signed in here too.
 - **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Computers** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
@@ -437,11 +486,22 @@ The key is kept in `~/.plural/credentials.json`, readable only by you, and it is
 
 The model choice is kept in `tui.json` in the data directory.
 
+## Run one task without a window
+
+```bash
+plural run "why does the build fail?"
+git diff | plural run - --allow nothing
+plural run "fix the failing tests" --allow all --json
+```
+
+It runs on the agent the environment names (see [configuration](configuration.md)), else on the one set up on this computer (`plural agent use`); with neither it fails. The answer goes to standard output and the rest to standard error. Nobody is there to be asked, so what `--allow` does not cover is refused and named at the end: `nothing` (the default: the agent reads), `edits` (it changes files too) or `all` (it runs commands too). `--allow all` lets the agent run any command as you: use it where that is fine, such as a CI container. A command the agent left in the background is waited for, and the agent goes on with what it printed; one that never ends, such as a server, runs until the time limit. The exit code is 0 when the agent finished, 1 when it failed, 124 when `--timeout` (30 minutes) ran out and 128 plus the signal's number when a signal ended it. With `--json` each of these prints one object with `ok`, `reason` and `error`, also when the task could not start. The session is saved like any other; `--room <id>` goes on with it.
+
 ## Other commands
 
 | Command | Purpose |
 |---|---|
 | `plural host` | Start a room in this folder, see [Start a session](#start-a-session) |
+| `plural run "<task>"` | Do one task without a window, see [below](#run-one-task-without-a-window) |
 | `plural login [--no-browser]` | Link this computer to your account and start the daemon: opens the browser to approve it |
 | `plural login --code <code>` | The same from a code the web page shows, for a computer with no browser to open |
 | `plural whoami [--json]` | Show the account this computer is linked to |

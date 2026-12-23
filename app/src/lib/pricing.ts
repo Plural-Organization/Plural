@@ -13,11 +13,12 @@ interface Price {
 // Matched in order, so the more specific names come first.
 const PRICES: [RegExp, Price][] = [
   [/fable-5-2|mythos-5-2/, { input: 8, output: 40, cacheRead: 0.2 }],
+  [/fable-5-1|mythos-5-1/, { input: 10, output: 50, cacheRead: 0.25 }],
   [/fable-5|mythos-5/, { input: 10, output: 50 }],
-  [/opus-5-5/, { input: 4, output: 20, cacheRead: 0.2 }],
+  [/opus-5-[56]/, { input: 4, output: 20, cacheRead: 0.2 }],
   [/opus-(5|4-[5-9])/, { input: 5, output: 25 }],
   [/opus-4|opus-3/, { input: 15, output: 75 }],
-  [/sonnet-5-5/, { input: 2, output: 10, cacheRead: 0.1 }],
+  [/sonnet-5-[56]/, { input: 2, output: 10, cacheRead: 0.1 }],
   [/sonnet-5/, { input: 2, output: 10 }],
   [/sonnet-[34]/, { input: 3, output: 15 }],
   [/haiku-5-5/, { input: 0.1, output: 0.5 }],
@@ -61,9 +62,20 @@ function stored(key: string): number | null {
   }
 }
 
-/** A room's own budget, or the default one when it has none. */
+// Kept for a room whose limit was taken away: with nothing kept, the default one would come back.
+const NO_LIMIT = "none";
+
+function hasNoLimit(room: string): boolean {
+  try {
+    return localStorage.getItem(BUDGET_KEY(room)) === NO_LIMIT;
+  } catch {
+    return false;
+  }
+}
+
+/** A room's own budget, none when it was taken away, or the default one when nothing was chosen for it. */
 export function readBudget(room: string): number | null {
-  return stored(BUDGET_KEY(room)) ?? readDefaultBudget();
+  return hasNoLimit(room) ? null : (stored(BUDGET_KEY(room)) ?? readDefaultBudget());
 }
 
 export function readDefaultBudget(): number | null {
@@ -82,8 +94,7 @@ export function writeDefaultBudget(value: number | null): void {
 
 export function writeBudget(room: string, value: number | null): void {
   try {
-    if (value === null) localStorage.removeItem(BUDGET_KEY(room));
-    else localStorage.setItem(BUDGET_KEY(room), String(value));
+    localStorage.setItem(BUDGET_KEY(room), value === null ? NO_LIMIT : String(value));
   } catch {
     // Applies until the window closes.
   }

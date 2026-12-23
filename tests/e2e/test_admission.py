@@ -1,15 +1,28 @@
 import asyncio
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
-from plural.client.connection import CommandRejected
+from plural.client import reconnect
+from plural.client.connection import CommandRejected, Wire
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.core.joins import MAX_WATCHERS
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
-from plural.protocol.commands import AdmissionSet, InviteCreate, JoinDecide, LinkRevoke
+from plural.host.transport import relay_link
+from plural.protocol.codec import decode_event
+from plural.protocol.commands import (
+    AdmissionSet,
+    ChatSend,
+    InviteCreate,
+    JoinDecide,
+    LinkRevoke,
+    ParticipantRevoke,
+    SessionHello,
+)
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import (
     InviteCreated,
@@ -21,6 +34,7 @@ from plural.protocol.events import (
     SessionWelcome,
 )
 from plural.protocol.models import AdmissionMode, JoinDecision, Role
+from plural.relay.limits import RelayLimits
 from tests.doubles import FakeProvider, reply
 from tests.e2e.support import (
     CLIENT,
@@ -218,6 +232,28 @@ async def test_the_room_link_can_be_asked_for_again_and_stays_the_same(room: Ses
     assert first.expires_at is None
 
 
+async def test_the_watching_link_lets_people_in_as_viewers_and_dies_with_the_room_link(
+    room: Session,
+) -> None:
+    owner = await room.owner()
+    await owner.client.send(InviteCreate(watching=True, ttl_s=86_400))
+    first = await owner.next(InviteCreated)
+    await owner.client.send(InviteCreate(watching=True, ttl_s=86_400))
+    second = await owner.next(InviteCreated)
+    assert first.link == second.link
+    assert first.role is Role.VIEWER
+    assert first.reusable
+    for name in ("Kai", "Lea"):
+        watcher = knock(room, name, link=first.link)
+        assert (await watcher.next(SessionWelcome)).participant.role is Role.VIEWER
+    assert not any(isinstance(event, JoinRequested) for event in owner.events)
+
+    await owner.client.send(LinkRevoke())
+    await owner.next(InviteCreated)
+    late = knock(room, "Mo", link=first.link)
+    assert (await failure(late)).error.code is ErrorCode.UNAUTHORIZED
+
+
 async def test_a_wrong_link_code_is_refused(room: Session) -> None:
     await room.owner()
     link = JoinLink.parse(room.host.room_link.link)
@@ -234,19 +270,117 @@ async def test_leaving_while_waiting_withdraws_the_request(room: Session) -> Non
     assert owner.client.projection.state.join_requests == {}
 
 
-async def test_too_many_people_waiting_are_turned_away(tmp_path: Path) -> None:
+async def test_with_too_many_people_waiting_the_next_one_gets_a_turn_later(
+    tmp_path: Path, quick_retry: None
+) -> None:
     provider = FakeProvider([reply("ok")])
     async with running_session(
         tmp_path, relayed=False, provider=provider, overrides={"max_pending_joins": 1}
     ) as session:
         owner = await session.owner()
         first = knock(session, "One")
-        await owner.next(JoinRequested)
+        asked = await owner.next(JoinRequested)
         second = knock(session, "Two")
-        error = await failure(second)
-        assert "too many people are waiting" in error.error.message
         await first.next(JoinPending)
-        assert len(owner.client.projection.state.join_requests) == 1
+        await settle()
+        assert list(owner.client.projection.state.join_requests) == [asked.request.id]
+        await owner.client.send(JoinDecide(request_id=asked.request.id, decision="deny"))
+        # Not refused for good: it knocks by itself once there is room to wait.
+        assert (await owner.next(JoinRequested)).request.name == "Two"
+        await second.next(JoinPending)
+
+
+AWAY = {"token_ttl_s": 1}
+
+
+async def away(session: Session, link: str | None = None) -> tuple[SessionWelcome, JoinLink]:
+    """Alia, let in and gone for longer than her token lives, and how she comes back."""
+    owner = session.watchers[0]
+    alia = knock(session, "Alia", link)
+    if link is None:
+        asked = await owner.next(JoinRequested)
+        await owner.client.send(JoinDecide(request_id=asked.request.id, decision="allow"))
+    welcome = await alia.next(SessionWelcome)
+    await alia.stop()
+    await asyncio.sleep(1.2)
+    came = JoinLink.parse(link or session.host.room_link.link)
+    return welcome, replace(came, token=welcome.token)
+
+
+async def refused(link: JoinLink) -> CommandRejected:
+    """The answer to a hello with a token that ran out, from a person at the door."""
+    async with await Wire.open(link.url, room=link.room, key=link.key) as wire:
+        with pytest.raises(CommandRejected) as caught:
+            await wire.request(door(link), token=None)
+        return caught.value
+
+
+def door(link: JoinLink) -> SessionHello:
+    return SessionHello(client=CLIENT, name="Alia", token=link.token, join=link.join, knock=True)
+
+
+@pytest.mark.parametrize(("decision", "role"), [("allow", "participant"), ("viewer", "viewer")])
+async def test_the_host_lets_someone_back_in_as_who_they_were(
+    tmp_path: Path, decision: Literal["allow", "viewer"], role: str
+) -> None:
+    provider = FakeProvider([])
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides=AWAY
+    ) as session:
+        owner = await session.owner()
+        welcome, link = await away(session)
+        async with await Wire.open(link.url, room=link.room, key=link.key) as wire:
+            await wire.request(door(link), token=None)
+            asked = await owner.next(JoinRequested)
+            assert asked.request.name == "Alia"
+            await owner.client.send(JoinDecide(request_id=asked.request.id, decision=decision))
+            async for envelope in wire.envelopes():
+                back = decode_event(envelope)
+                if isinstance(back, SessionWelcome):
+                    break
+            else:
+                raise AssertionError("not let back in")
+        assert (back.participant.id, back.participant.role) == (welcome.participant.id, role)
+        assert back.token != welcome.token
+        people = owner.client.projection.state.participants
+        assert [person.name for person in people.values()].count("Alia") == 1
+        assert people[welcome.participant.id].role == role
+
+
+async def test_someone_removed_while_away_does_not_get_to_knock(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides=AWAY
+    ) as session:
+        owner = await session.owner()
+        welcome, link = await away(session)
+        await owner.client.send(ParticipantRevoke(participant_id=welcome.participant.id))
+        error = await refused(link)
+        assert (error.error.message, error.error.expired) == ("access revoked", False)
+        assert owner.client.projection.state.join_requests == {}
+        # Nor does the client go on by the link by itself.
+        again = Watcher(SessionClient(link, name="Alia", client=CLIENT))
+        session.watchers.append(again)
+        assert (await failure(again)).error.message == "access revoked"
+
+
+async def test_a_client_goes_on_by_the_rooms_link_when_its_token_ran_out(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides=AWAY
+    ) as session:
+        owner = await session.owner()
+        _, link = await away(session)
+        again = Watcher(SessionClient(link, name="Alia", client=CLIENT))
+        session.watchers.append(again)
+        await again.next(JoinPending)
+        # A one-time invite was spent the first time: there is no other way in, and it ends there.
+        invite = session.host.invites.create(Role.PARTICIPANT, 600).link
+        _, spent = await away(session, invite)
+        last = Watcher(SessionClient(spent, name="Alia", client=CLIENT))
+        session.watchers.append(last)
+        assert (await failure(last)).error.expired
+        assert len([e for e in owner.events if isinstance(e, JoinRequested)]) == 2
 
 
 async def test_a_request_nobody_answers_expires(tmp_path: Path) -> None:
@@ -263,20 +397,66 @@ async def test_a_request_nobody_answers_expires(tmp_path: Path) -> None:
         assert owner.client.projection.state.join_requests == {}
 
 
-async def test_a_full_room_turns_the_approved_away(tmp_path: Path) -> None:
+async def test_in_a_full_room_a_yes_waits_until_there_is_a_place(tmp_path: Path) -> None:
     provider = FakeProvider([reply("ok")])
     async with running_session(
         tmp_path, relayed=False, provider=provider, overrides={"max_participants": 2}
     ) as session:
         owner = await session.owner()
-        alia = knock(session, "Alia")
-        asked = await owner.next(JoinRequested)
-        await owner.client.send(JoinDecide(request_id=asked.request.id, decision="allow"))
-        await alia.next(SessionWelcome)
         bek = knock(session, "Bek")
-        second = await owner.next(JoinRequested)
-        await owner.client.send(JoinDecide(request_id=second.request.id, decision="allow"))
-        assert "the room is full" in (await failure(bek)).error.message
+        asked = await owner.next(JoinRequested)
+        alia = await session.guest("Alia")
+        yes = JoinDecide(request_id=asked.request.id, decision="allow")
+        with pytest.raises(CommandRejected, match="someone has to leave"):
+            await owner.client.send(yes)
+        assert alia.client.projection.me_id is not None
+        await owner.client.send(ParticipantRevoke(participant_id=alia.client.projection.me_id))
+        await owner.client.send(yes)
+        await bek.next(SessionWelcome)
+
+
+@pytest.fixture
+def quick_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reconnect, "NO_ROOM_DELAY_S", 0.2)
+
+
+async def test_an_invite_is_still_good_when_the_room_was_full(
+    tmp_path: Path, quick_retry: None
+) -> None:
+    async with running_session(
+        tmp_path, relayed=False, provider=FakeProvider([]), overrides={"max_participants": 2}
+    ) as session:
+        owner = await session.owner()
+        alia = await session.guest("Alia")
+        bek = knock(session, "Bek", session.host.invites.create(Role.PARTICIPANT, 600).link)
+        await asyncio.sleep(0.6)
+        assert bek.events == []
+        assert alia.client.projection.me_id is not None
+        await owner.client.send(ParticipantRevoke(participant_id=alia.client.projection.me_id))
+        await bek.next(SessionWelcome)
+
+
+async def test_the_link_to_watch_leaves_places_at_a_relay_that_takes_ten(
+    tmp_path: Path, quick_retry: None
+) -> None:
+    """Ten connections, as a relay from before 0.4.15 takes for one room."""
+    async with running_session(
+        tmp_path,
+        relayed=True,
+        provider=FakeProvider([]),
+        limits=RelayLimits(max_guests_per_room=10),
+    ) as session:
+        link = session.host.invites.watching(86_400)[0].link
+        people = [knock(session, f"W{n}", link) for n in range(MAX_WATCHERS)]
+        for person in people:
+            await person.next(SessionWelcome)
+        ninth = knock(session, "W9", link)
+        await asyncio.sleep(0.8)
+        assert ninth.events == []
+        await session.guest("Alia")
+        # Someone leaves: the one who waited is next.
+        await people[0].stop()
+        await ninth.next(SessionWelcome, timeout=20)
 
 
 async def test_a_decision_about_a_request_that_is_gone_is_an_error(room: Session) -> None:
@@ -327,3 +507,16 @@ async def test_the_room_link_survives_a_restart_and_waiting_requests_do_not(tmp_
     finally:
         await second.close()
         await relay.stop()
+
+
+async def test_a_channel_without_a_hello_does_not_keep_a_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(relay_link, "HELLO_PATIENCE_S", 0.3)
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        link = JoinLink.parse(session.host.room_link.link)
+        owner = await session.owner()
+        wire = await Wire.open(link.url, room=link.room, key=link.key)
+        async with asyncio.timeout(5):
+            assert [envelope async for envelope in wire.envelopes()] == []
+        await owner.client.send(ChatSend(text="still here"))

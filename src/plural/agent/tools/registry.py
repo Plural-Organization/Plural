@@ -208,9 +208,9 @@ class ToolRegistry:
         )
 
 
-def builtin_tools() -> ToolRegistry:
+def builtin_tools(shells: Shells | None = None) -> ToolRegistry:
     registry = ToolRegistry()
-    shells = Shells()
+    shells = shells or Shells()
     core = (ReadTool(), GrepTool(), GlobTool(), LsTool(), EditTool(), WriteTool(), BashTool(shells))
     for tool in core:
         registry.register(tool)

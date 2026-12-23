@@ -13,6 +13,8 @@ from plural.protocol.models import Provenance, RunEndReason, Span
 log = structlog.get_logger(__name__)
 
 ABORT_GRACE_S = 5.0
+# A command that ignores each way to end it takes about three seconds.
+CLOSE_GRACE_S = 5.0
 
 # Plugin hooks before a run: the prompt in; the prompt to run, maybe rewritten by input hooks,
 # and the (plugin, text) notes of before_run hooks out.
@@ -64,6 +66,9 @@ class AgentRun:
     def fill(self) -> ContextFill:
         return self._loop.fill()
 
+    async def learn_window(self) -> bool:
+        return await self._loop.learn_window()
+
     def take_spending(self) -> tuple[Spend, ...]:
         return self._loop.take_spending()
 
@@ -91,6 +96,11 @@ class AgentRun:
         self._loop.swap_provider(provider, context_window=context_window, helper=helper)
 
     async def close(self) -> None:
+        # The run under way ends here, and with it the command it waits for. Left to the end of the
+        # event loop, which cancels everything at once, nobody would stop that command.
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            await asyncio.wait({self._task}, timeout=CLOSE_GRACE_S)
         await self._loop.close()
 
     @property
@@ -120,6 +130,9 @@ class AgentRun:
 
     def mark_shared(self) -> None:
         self._loop.mark_shared()
+
+    def tell(self, turn: NotesTurn) -> None:
+        self._loop.tell(turn)
 
     def add_notes(self, turn: NotesTurn) -> None:
         self._loop.add_notes(turn)

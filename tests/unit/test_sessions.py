@@ -16,6 +16,7 @@ from plural.protocol.events import ParticipantJoined, PromptAccepted
 from plural.protocol.models import Delivery, Origin, Participant, Provenance, Role
 from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import (
+    WATCHING,
     delete_session,
     fork_session,
     list_sessions,
@@ -104,6 +105,23 @@ def test_a_session_says_whether_its_host_shares_it(data: Path) -> None:
         assert list_sessions(data)[0].shared is shared
 
 
+async def test_a_session_is_kept_here_only_when_it_was_started_so(
+    data: Path, tmp_path: Path
+) -> None:
+    alone = HostSettings(workspace=tmp_path, data_dir=data).model_copy(update={"relay_url": None})
+    shared = alone.model_copy(update={"relay_url": "wss://relay.example"})
+    for room, first, then in (("r_AAAA1", shared, alone), ("r_BBBB2", alone, shared)):
+        await make(data, room, when=START, prompts=("a",))
+        store = await SqliteEventStore.open(session_path(data, room))
+        await remember_session(store, tmp_path, first, START)
+        await remember_session(store, tmp_path, then, START)
+        await store.close()
+    assert {info.room: info.local for info in list_sessions(data)} == {
+        "r_AAAA1": False,
+        "r_BBBB2": True,
+    }
+
+
 def test_a_session_says_whether_others_could_reach_it(data: Path) -> None:
     # From before this was kept: it was on the relay, and a second person came in.
     build(data, "r_AAAA1", when=START, prompts=("a",))
@@ -163,8 +181,15 @@ def test_deleting_removes_the_log_and_its_side_files(data: Path) -> None:
     build(data, "r_AAAA1", when=START, prompts=("a",))
     path = session_path(data, "r_AAAA1")
     path.with_name(path.name + "-wal").write_bytes(b"x")
+    path.with_name(path.name + ".before-takeover-1").write_bytes(b"x")
+    folders = [data / name for name in ("attachments", "team-skills", "logs/requests")]
+    for folder in folders:
+        for room in ("r_AAAA1", "r_BBBB2"):
+            (folder / room).mkdir(parents=True)
+            (folder / room / "file").write_text("x")
     assert delete_session(data, "r_AAAA1") is True
     assert list(path.parent.iterdir()) == []
+    assert [[kept.name for kept in folder.iterdir()] for folder in folders] == [["r_BBBB2"]] * 3
     assert delete_session(data, "r_AAAA1") is False
 
 
@@ -215,6 +240,17 @@ def test_a_fork_names_the_prompt_it_was_cut_before_and_can_be_forked_again(data:
         None,
     )
     assert found["r_AAAA1"]["forked_before"] is None
+
+
+def test_a_fork_starts_without_the_links_of_the_session_it_came_from(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    links = {"room_link": "code", WATCHING: f"code {(START + timedelta(days=1)).isoformat()}"}
+    with closing(sqlite3.connect(session_path(data, "r_AAAA1"))) as db, db:
+        db.executemany("INSERT INTO meta VALUES (?, ?)", links.items())
+    fork_session(data, "r_AAAA1", "r_CCCC3", now=START)
+    with closing(sqlite3.connect(session_path(data, "r_CCCC3"))) as db:
+        kept = {key for (key,) in db.execute("SELECT key FROM meta")}
+    assert not links.keys() & kept
 
 
 def test_the_sessions_table_names_the_title_and_the_full_id(data: Path) -> None:

@@ -8,6 +8,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from plural.storage.checkpoints import drop_checkpoints
 from plural.storage.session_lock import SessionLock
 
 ROOM_ID: Final = re.compile(r"^r_[0-9A-Za-z_-]{4,64}$")
@@ -16,12 +17,18 @@ TITLE_CHARS: Final = 80
 UNTITLED: Final = "(no prompt yet)"
 # The hub channel a host remembers sharing a session in; empty or absent: the session is private.
 HUB_CHANNEL: Final = "hub_channel"
+# Beside the channel: the account that showed the session there, by id and address.
+HUB_ACCOUNT: Final = "hub_account"
 # The organization a private session was started in, kept on this computer: the hub never hears it.
 ORGANIZATION: Final = "organization"
 # Whether the session was last on the relay, "on" or "off", so it comes back the way it was.
 RELAY: Final = "relay"
 # "1" when the session was started to stay on this computer: it never goes on the relay again.
 KEPT_HERE: Final = "kept_here"
+# The link anyone may watch with: "<code> <expiry>", or empty once withdrawn.
+WATCHING: Final = "watching_link"
+# What follows the name of an older copy of a session, set aside by a takeover of its room.
+KEPT: Final = ".before-takeover-"
 
 
 class SessionInfo(BaseModel):
@@ -146,8 +153,46 @@ def list_sessions(data_dir: Path, *, workspace: Path | None = None) -> list[Sess
     return sorted(found, key=lambda info: info.updated_at, reverse=True)
 
 
+def hub_channel(data_dir: Path, room: str) -> str | None:
+    """The hub channel the session's host last shared it in; None for a private or missing one."""
+    path = session_path(data_dir, room)
+    if not path.exists():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        value = _scalar(db, "SELECT value FROM meta WHERE key = ?", HUB_CHANNEL)
+    except sqlite3.Error:
+        return None
+    finally:
+        db.close()
+    return value if isinstance(value, str) and value else None
+
+
+def check_free(data_dir: Path, room: str) -> None:
+    """Raises `SessionBusy` while a host serves the session, so nothing is done to it half way."""
+    path = session_path(data_dir, room)
+    if path.exists():
+        SessionLock.take(path).release()
+
+
 def delete_session(data_dir: Path, room: str) -> bool:
-    """Removes a saved session. Raises `SessionBusy` while a host serves it."""
+    """Removes a saved session and all that is kept by its id: older copies, the files people
+    attached, its team's skills, the requests written down for it. Raises `SessionBusy` while a
+    host serves it."""
+    removed = remove_history(data_dir, room)
+    for older in sessions_dir(data_dir).glob(f"{room}.db{KEPT}*"):
+        older.unlink(missing_ok=True)
+    for kept in ("attachments", "team-skills", "logs/requests"):
+        shutil.rmtree(data_dir.expanduser() / kept / room, ignore_errors=True)
+    return removed
+
+
+def remove_history(data_dir: Path, room: str) -> bool:
+    """Removes a session's log and its undo files only, for one that another log takes the place
+    of. Raises `SessionBusy` while a host serves it."""
     path = session_path(data_dir, room)
     lock = SessionLock.take(path)
     try:
@@ -161,18 +206,21 @@ def delete_session(data_dir: Path, room: str) -> bool:
         lock.release()
     with suppress(FileNotFoundError):
         path.with_suffix(".lock").unlink()
+    drop_checkpoints(data_dir, room)
     return removed
 
 
-# Meta a fork leaves behind: its own link, title, start and origin are its own, so a fork of a
+# Meta a fork leaves behind: its own links, title, start and origin are its own, so a fork of a
 # fork names the session it came from. A fork of a shared room starts private (ADR 0023).
 _NOT_FORKED: Final = (
     "room_link",
+    WATCHING,
     "title",
     "created_at",
     "forked_from",
     "forked_before",
     HUB_CHANNEL,
+    HUB_ACCOUNT,
     RELAY,
 )
 

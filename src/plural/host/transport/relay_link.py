@@ -26,6 +26,7 @@ from plural.protocol.relay import (
     plural_relay,
 )
 from plural.security.channel import ChannelError
+from plural.security.service_time import heard
 
 log = structlog.get_logger(__name__)
 
@@ -69,12 +70,39 @@ def backoff_delay(attempt: int, *, jitter: float | None = None) -> float:
 MAX_RELAY_MESSAGE_BYTES = HOST_MAX_MESSAGE_BYTES
 # The first command on every connection; anything else first means the host lost track of it.
 HELLO = "session.hello"
+# A guest that opened a channel and does not say who it is holds one of the room's places. A client
+# may still fetch a pass from the hub before it does, so this is longer than the relay's own limit.
+HELLO_PATIENCE_S = 30.0
+
+
+class Outbox(asyncio.Queue[str]):
+    """What waits for the line to the relay, for every guest together. Once it is full the line
+    stood still too long: whatever is left out now nobody would send again, so the line ends, and
+    everyone comes back and asks for what they missed."""
+
+    def __init__(self, size: int, end: Callable[[], None]) -> None:
+        super().__init__(size)
+        self._end = end
+        self.over = False
+
+    def say(self, text: str) -> None:
+        if self.over:
+            return
+        try:
+            self.put_nowait(text)
+        except asyncio.QueueFull:
+            log.warning("relay.outbox_full")
+            self.over = True
+            self._end()
 
 
 class RelayConnection:
-    def __init__(self, connection_id: str, outbox: asyncio.Queue[str], seal: HostSeal) -> None:
+    def __init__(
+        self, connection_id: str, outbox: Outbox, seal: HostSeal, ended: Callable[[str], None]
+    ) -> None:
         self._id = connection_id
         self._outbox = outbox
+        self._ended = ended
         self.line = Line(seal)
         # The actor has heard of it: it said hello.
         self.greeted = False
@@ -92,19 +120,16 @@ class RelayConnection:
         return self.line.transcript
 
     def send(self, envelope: Envelope) -> None:
-        # Asked first: a message that was sealed and then not sent would break the count.
-        if self._outbox.full():
-            log.warning("relay.outbox_full", connection=self._id)
-        elif (text := self.line.write(envelope)) is not None:
+        if (text := self.line.write(envelope)) is not None:
             self.answer(text)
 
     def answer(self, text: str) -> None:
-        with suppress(asyncio.QueueFull):
-            self._outbox.put_nowait(RelayFrame(conn=self._id, data=text).model_dump_json())
+        self._outbox.say(RelayFrame(conn=self._id, data=text).model_dump_json())
 
     def close(self, reason: str) -> None:
-        with suppress(asyncio.QueueFull):
-            self._outbox.put_nowait(RelayClosed(conn=self._id).model_dump_json())
+        self._outbox.say(RelayClosed(conn=self._id).model_dump_json())
+        # The relay does not say back that it closed.
+        self._ended(self._id)
 
 
 class RelayLink:
@@ -128,7 +153,7 @@ class RelayLink:
         # Why the relay does not take this host in, when it said.
         self.problem: str | None = None
         # Every way a host gets its relay (settings, a takeover, a request) ends here.
-        self._url = plural_relay(url).rstrip("/")
+        self.url = plural_relay(url).rstrip("/")
         self._seal = seal
         self._room = seal.room
         self._signer = seal.signer
@@ -161,10 +186,12 @@ class RelayLink:
             error: BaseException | None = None
             try:
                 async with connect(
-                    f"{self._url}/host/{self._room}",
+                    f"{self.url}/host/{self._room}",
                     user_agent_header=USER_AGENT,
                     max_size=MAX_RELAY_MESSAGE_BYTES,
                 ) as socket:
+                    if socket.response is not None:
+                        heard(self.url, socket.response.headers.get("date"))
                     await self._session(socket, inbox)
             except (OSError, WebSocketException) as caught:
                 error = caught
@@ -220,11 +247,23 @@ class RelayLink:
             succession=self._succession,
         )
         await socket.send(opening.model_dump_json())
-        settling = asyncio.get_running_loop().call_later(SETTLE_S, self._settled.set)
+        loop = asyncio.get_running_loop()
+        settling = loop.call_later(SETTLE_S, self._settled.set)
 
-        outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=self._queue_size)
+        # Not a polite close, which would wait behind what the line does not take.
+        outbox = Outbox(self._queue_size, lambda: socket.transport.abort())
         links: dict[str, RelayConnection] = {}
         requests: set[asyncio.Task[None]] = set()
+
+        def ended(connection_id: str) -> None:
+            link = links.pop(connection_id, None)
+            if link is not None and link.greeted:
+                inbox.put(Disconnected(link))
+
+        def give_up(link: RelayConnection) -> None:
+            if links.get(link.id) is link and not link.greeted:
+                link.close("no hello")
+
         writer = asyncio.create_task(_pump(socket, outbox))
         try:
             async for raw in socket:
@@ -237,13 +276,14 @@ class RelayLink:
                         link = links.get(connection_id)
                         if link is None:
                             link = links[connection_id] = RelayConnection(
-                                connection_id, outbox, self._seal
+                                connection_id, outbox, self._seal, ended
                             )
+                            loop.call_later(HELLO_PATIENCE_S, give_up, link)
                         try:
                             said = link.line.read(data)
                         except ChannelError as error:
                             log.warning("relay.channel_broken", reason=str(error))
-                            await _part(links, link, inbox)
+                            link.close("rejoin")
                             continue
                         if isinstance(said, str):
                             link.answer(said)
@@ -254,7 +294,7 @@ class RelayLink:
                             # socket dropped and the relay kept it. Closing it makes the client
                             # reconnect and say hello again, instead of every command failing on
                             # a connection no one is bound to.
-                            await _part(links, link, inbox)
+                            link.close("rejoin")
                         else:
                             link.greeted = True
                             await inbox.put_external(Incoming(link, said))
@@ -276,14 +316,6 @@ class RelayLink:
             for link in links.values():
                 if link.greeted:
                     await inbox.put_external(Disconnected(link))
-
-
-async def _part(links: dict[str, RelayConnection], link: RelayConnection, inbox: Inbox) -> None:
-    """Ends one connection from this side. The relay does not say back that it closed."""
-    del links[link.id]
-    link.close("rejoin")
-    if link.greeted:
-        await inbox.put_external(Disconnected(link))
 
 
 def _closed_with(error: BaseException, code: int) -> bool:

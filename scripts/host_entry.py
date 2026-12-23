@@ -25,10 +25,24 @@ SELFTEST_MODULES = (
 # file is checked here, and the built-in agents are loaded by importing the module that reads them.
 SELFTEST_DATA = (
     ("plural.agent.subagents", "builtin/explore.md"),
+    ("plural.agent.subagents", "builtin/review.md"),
     ("plural.agent.skills", "builtin/plural-plugins/SKILL.md"),
     ("plural.agent.prompts", "system.md"),
     ("plural.storage.migrations", "0001_init.sql"),
 )
+
+
+def give_back_library_path() -> None:
+    """On Linux the bundle starts with its own libraries first on this path, and every program
+    started from here (git, node, an agent) would load them instead of the system's. This process
+    has read the path already, so the person's own is put back for the others."""
+    if not getattr(sys, "frozen", False):
+        return
+    before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if before is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = before
 
 
 def trust_bundled_certificates() -> None:
@@ -72,6 +86,16 @@ def code_mode_runs() -> bool:
     return asyncio.run(run())
 
 
+def search_runs() -> bool:
+    """Searches this bundle's own data in a process of its own, as `grep` does."""
+    import asyncio
+
+    from plural.agent.tools.core.search import Search, search
+
+    prompt = str(resources.files("plural.agent.prompts").joinpath("system.md"))
+    return bool(asyncio.run(search(Search(".", False, 0, [prompt]))).files)
+
+
 def selftest() -> int:
     for module in SELFTEST_MODULES:
         importlib.import_module(module)
@@ -87,6 +111,9 @@ def selftest() -> int:
     if not code_mode_runs():
         print("frozen host cannot run code mode's sandbox", file=sys.stderr)
         return 1
+    if not search_runs():
+        print("frozen host cannot search files", file=sys.stderr)
+        return 1
     if ssl.create_default_context().cert_store_stats()["x509_ca"] == 0:
         print("frozen host trusts no certificate authority", file=sys.stderr)
         return 1
@@ -95,6 +122,13 @@ def selftest() -> int:
 
 
 if __name__ == "__main__":
+    # The word for it is `search.FROZEN_FLAG`. First, since a search is to start at once.
+    if sys.argv[1:] == ["--search-files"]:
+        from plural.agent.tools.core.search import main
+
+        main()
+        raise SystemExit(0)
+    give_back_library_path()
     trust_bundled_certificates()
     use_bundled_monty()
     if sys.argv[1:] == ["--frozen-selftest"]:

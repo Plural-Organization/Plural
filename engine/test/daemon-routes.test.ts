@@ -13,6 +13,9 @@ describe("what a page may ask of the daemon", () => {
       ["PUT", "/v1/rooms/r_01HZX/agent"],
       ["POST", "/v1/sessions/r_01HZX/resume"],
       ["DELETE", "/v1/sessions/r_01HZX"],
+      ["GET", "/v1/sessions/r_01HZX/worktree"],
+      ["POST", "/v1/sessions/r_01HZX/worktree"],
+      ["DELETE", "/v1/sessions/r_01HZX/worktree"],
       ["POST", "/v1/imports/claude-code%3Aabc/open"],
       ["DELETE", "/v1/agent/key/anthropic"],
       ["POST", "/v1/bridges/telegram/test"],
@@ -45,6 +48,10 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("GET", "/v1/hub/orgs/org_1/events?after=x")).toBeNull();
     expect(routeOf("GET", "/v1/hub/orgs/org_1/events?wait=25&after=1")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=50")).not.toBeNull();
+    // The hub's place in a chat is text of its own, not a number.
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=WyIyMDI2LTEyLTIz_-%3D%3D")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=a&limit=1")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?cursor=a")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
   });
@@ -132,6 +139,10 @@ describe("the shared client and the list agree", () => {
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
     () => daemon.sessionFile("r", "src/a b.ts"),
+    () => daemon.saveSessionFile("r", { path: "src/a b.ts", text: "x", version: "v" }),
+    () => daemon.worktree("r"),
+    () => daemon.mergeWorktree("r"),
+    () => daemon.discardWorktree("r"),
     () => daemon.imports("f_abc"),
     () => daemon.openImport("codex:1"),
     () => daemon.agentCatalog(),
@@ -173,6 +184,7 @@ describe("the shared client and the list agree", () => {
     () => hub.invites("org_1"),
     () => hub.createInvite("org_1", {}, "idempotency-3"),
     () => hub.revokeInvite("org_1", "inv_1"),
+    () => hub.previewInvite("invite-code_1234567"),
     () => hub.acceptInvite("invite-code_1234567", "Me"),
     () => hub.rooms("ch_1"),
     () => hub.updateRoom("ch_1", "r_1", { title: "t" }),

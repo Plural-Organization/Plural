@@ -30,3 +30,26 @@ const OPENABLE = /^https:\/\/(t\.me|plrl\.host|www\.plrl\.host|github\.com|skill
 export function opensOnRequest(url: unknown, accounts?: string): boolean {
   return typeof url === "string" && (OPENABLE.test(url) || isSignInUrl(url, accounts));
 }
+
+/** The scheme a web page opens the app with: `plural://open#join=…` for a session, `plural://open#org=…` for an organization. */
+export const SCHEME = "plural";
+
+/**
+ * What a `plural://` link asks the app to open, as the page reads it after `#`, or null for anything else.
+ * The page reads it again as it reads any pasted link; here it is only held to its shape.
+ */
+export function openedLink(arg: unknown): string | null {
+  if (typeof arg !== "string" || arg.length > 4096) return null;
+  try {
+    const url = new URL(arg);
+    if (url.protocol !== `${SCHEME}:`) return null;
+    const asked = new URLSearchParams(url.hash.slice(1));
+    const join = asked.get("join");
+    const org = asked.get("org");
+    if (join) return `join=${encodeURIComponent(join)}`;
+    if (org) return `org=${encodeURIComponent(org)}`;
+    return null;
+  } catch {
+    return null;
+  }
+}

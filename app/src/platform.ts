@@ -8,8 +8,17 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { clientFor } from "~/lib/client-info";
+import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
+
+/** The git worktree a session works in, on a branch cut from `base` (ADR 0044). */
+export interface Worktree {
+  branch: string;
+  base: string;
+  /** The repository folder it was cut from: the session is listed there, not under its own folder. */
+  repo: string;
+}
 
 export interface SavedSession {
   room: string;
@@ -32,6 +41,7 @@ export interface SavedSession {
   organization?: string;
   /** Shown in a hub channel; an older engine does not say. */
   shared?: boolean;
+  worktree?: Worktree;
 }
 
 export interface Hosted {
@@ -48,6 +58,7 @@ export interface Hosted {
   external: boolean;
   /** The organization a private room is listed under. */
   organization?: string;
+  worktree?: Worktree;
 }
 
 export interface Engine {
@@ -184,6 +195,8 @@ export interface TrayItem {
   kind: "approval" | "question" | "join";
   label: string;
   folder: boolean;
+  /** The label holds all that the approval's own card says: only then it can be allowed from the menu. */
+  whole: boolean;
 }
 
 export interface TrayPayload {
@@ -241,6 +254,18 @@ export interface PluralDesktop {
   gitStash(room: string, repo: string, message: string): Promise<void>;
   gitApplyStash(room: string, repo: string, sha: string, drop: boolean): Promise<void>;
   gitDropStash(room: string, repo: string, sha: string): Promise<void>;
+  /** The terminals of a session hosted here, this person's alone (ADR 0043). Only the desktop app has them (`can.terminal`). */
+  terminals(room: string): Promise<TerminalInfo[]>;
+  terminalOpen(room: string, cols: number, rows: number): Promise<TerminalOpened>;
+  /** What it shows so far, and the rest comes to `onTerminal`; null for one that is gone. */
+  terminalAttach(id: string): Promise<{ text: string; end: number; busy: boolean } | null>;
+  terminalDetach(id: string): void;
+  terminalWrite(id: string, data: string): void;
+  terminalResize(id: string, cols: number, rows: number): void;
+  /** So many characters more were drawn: a program that writes faster than that waits. */
+  terminalSeen(id: string, count: number): void;
+  terminalClose(id: string): void;
+  onTerminal(listener: (event: TerminalEvent) => void): () => void;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   /** Shows the folder of a room hosted here in Finder. */
@@ -255,18 +280,23 @@ export interface PluralDesktop {
   /** A page that did not load in a frame of the app, with Chromium's number for why (-27: the site
    * forbids being shown inside another page). Only the desktop app can tell. */
   onFrameFailed(listener: (url: string, code: number) => void): () => void;
-  /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. */
+  /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. "open-link" says a `plural://` link waits. */
   onMenu(listener: (action: string, detail?: unknown) => void): () => void;
+  /** The keys chosen in Settings, for the menu and the system-wide quick prompt. `recording`: new keys are being pressed, so the system-wide ones are let go. */
+  setShortcuts(keys: Record<string, string>, recording: boolean): Promise<"on" | "taken" | "env">;
+  /** The `plural://` link waiting for the page, as it reads after `#`, handed over once; null for none. */
+  takeOpenedLink(): Promise<string | null>;
   /** Tells the menu bar icon what waits for the person. */
   setTray(payload: TrayPayload): void;
   openUrl(url: string): Promise<void>;
   /** `account` is null when this check could not learn it: what was known before stands. */
   engine(): Promise<{ engine: Engine; account: Account | null }>;
   installEngine(): Promise<{ opened: boolean; command: string }>;
-  /** Looks for a newer release of this app; `supported` is false where the app cannot replace itself (not an installed Mac app). */
-  updateCheck(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }>;
-  /** Downloads and installs the release `updateCheck` found, and restarts the app; it answers only when that failed. */
-  updateInstall(): Promise<{ ok: false; message: string }>;
+  /** Looks for a newer release of this app and starts to download it; `onUpdate` tells how that goes. */
+  updateCheck(): Promise<UpdateStatus>;
+  onUpdate(listener: (status: UpdateStatus) => void): () => void;
+  /** Quits and opens the downloaded version. */
+  updateRestart(): void;
   login(): Promise<void>;
   loginCancel(): Promise<void>;
   logout(): Promise<void>;
@@ -280,7 +310,33 @@ export interface PluralDesktop {
   analyticsHeard(answer: string | null): Promise<void>;
   analyticsFirstRun(): Promise<void>;
   track(name: string, properties?: Record<string, string | number | boolean>): void;
+  /** Sends a problem the person reports, when they press Send. */
+  sendReport(report: BugReport): Promise<ReportAnswer>;
 }
+
+/** Where the update of the app is (`desktop/electron/update.ts`). */
+export interface UpdateStatus {
+  /** False where the app cannot replace itself: only the installed Mac app can. */
+  supported: boolean;
+  current: string;
+  latest: string | null;
+  /** "ready": downloaded and checked, and in place after a restart. */
+  stage: "none" | "downloading" | "ready";
+  problem: string | null;
+}
+
+/** One terminal of a session (`desktop/electron/terminals.ts`). */
+export interface TerminalInfo {
+  id: string;
+  title: string;
+  /** A program runs in it, other than the shell. */
+  busy: boolean;
+  exit: number | null;
+}
+
+export type TerminalEvent = { type: "data"; id: string; text: string; end: number } | { type: "title"; id: string; title: string; busy: boolean } | { type: "exit"; id: string; code: number } | { type: "closed"; id: string };
+
+export type TerminalOpened = { ok: true; terminal: TerminalInfo } | { ok: false; problem: "folder" | "limit" | "closed" | "failed"; detail: string };
 
 export interface AnalyticsStatus {
   consent: "unknown" | "granted" | "denied";
@@ -302,6 +358,8 @@ export interface Capabilities {
   git: boolean;
   /** Show a folder in the file manager. */
   reveal: boolean;
+  /** A terminal in a hosted session's folder: never in a page, which a hole in the site would turn into a shell here (ADR 0043). */
+  terminal: boolean;
   /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
   computers: boolean;
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
@@ -343,7 +401,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

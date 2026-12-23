@@ -2,12 +2,12 @@
 // Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseDiff } from "../../app/src/lib/diff.ts";
-import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, undoCommit, unstageHunk } from "../electron/git.ts";
+import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, trusted, undoCommit, unstage, unstageHunk, type GitUse } from "../electron/git.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
@@ -129,6 +129,152 @@ test("config that runs a program to reach a remote is refused before it is reach
   run(copy, "config", "gpg.program", `touch '${mark}'`);
   await assert.rejects(commit(copy, "x", true), /config runs programs \(gpg\.program\)/);
   assert.equal(existsSync(mark), false);
+});
+
+test("every setting that names a program is refused for the use that would run it, whatever is in its name", async (t) => {
+  const folder = workspace(t);
+  const full = repo(folder, "api");
+  const refused = async (use: GitUse, keys: string[]) => {
+    for (const key of keys) {
+      run(full, "config", key, "program");
+      await assert.rejects(trusted(full, use), /config runs programs/, key);
+      run(full, "config", "--unset", key);
+    }
+    await trusted(full, use);
+  };
+  await refused("read", ["hook.lint.command", "gc.recentObjectsHook", "lfs.standalonetransferagent", "lfs.https://example.com.standalonetransferagent", "lfs.customtransfer.x.path", "lfs.extension.x.clean", "filter.my own.clean", "merge.a\u2028b.driver"]);
+  await refused("commit", ["gpg.ssh.defaultKeyCommand"]);
+  const reaches = ["remote.my own.uploadpack", "remote.a\rb.receivepack", "remote.origin.vcs", "core.alternateRefsCommand", "protocol.ext.allow"];
+  await refused("remote", [...reaches, "gpg.ssh.defaultKeyCommand"]);
+  for (const key of reaches) run(full, "config", key, "program");
+  await trusted(full);
+});
+
+test("a partial clone reaches its remote as soon as it is read, so a program for that is refused at once", async (t) => {
+  const folder = workspace(t);
+  const origin = repo(folder, "origin");
+  run(origin, "config", "uploadpack.allowFilter", "true");
+  run(folder, "clone", "-q", "--no-checkout", "--filter=blob:none", `file://${origin}`, "copy");
+  const copy = join(folder, "copy");
+  const mark = join(folder, "ran");
+  assert.equal(await repositoryFolder(folder, "copy"), copy);
+  // Only a commit signs.
+  run(copy, "config", "gpg.program", "program");
+  await trusted(copy);
+  run(copy, "config", "remote.origin.uploadpack", `touch '${mark}'; git-upload-pack`);
+  await assert.rejects(repositoryFolder(folder, "copy"), /config runs programs \(remote\.origin\.uploadpack\)/);
+  await repositories(folder);
+  assert.equal(existsSync(mark), false);
+});
+
+test("a repository whose config cannot be read to its end, or that says it is bare, is refused", async (t) => {
+  const folder = workspace(t);
+  const long = repo(folder, "long");
+  writeFileSync(join(long, ".git/config"), `${readFileSync(join(long, ".git/config"), "utf8")}[pad]\n${`\tx = ${"y".repeat(1000)}\n`.repeat(34_000)}[filter "x"]\n\tclean = program\n`);
+  await assert.rejects(repositoryFolder(folder, "long"), /could not read this repository's config/);
+  const bare = repo(folder, "bare");
+  const mark = join(folder, "ran");
+  run(folder, "clone", "-q", "--bare", bare, "origin.git");
+  run(bare, "remote", "add", "origin", join(folder, "origin.git"));
+  run(bare, "config", "remote.origin.uploadpack", `touch '${mark}'`);
+  run(bare, "config", "core.bare", "true");
+  await assert.rejects(fetchRemote(bare), /work tree/);
+  assert.equal(existsSync(mark), false);
+});
+
+/** A project with a submodule, and the remotes of both. */
+function withSubmodule(t: TestContext): { folder: string; parent: string; library: string } {
+  const folder = workspace(t);
+  run(folder, "clone", "-q", "--bare", repo(folder, "sources/library"), "library.git");
+  const parent = repo(folder, "parent");
+  run(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", join(folder, "library.git"), "lib");
+  run(parent, "commit", "-qm", "with a library");
+  run(folder, "clone", "-q", "--bare", parent, "parent.git");
+  run(parent, "remote", "add", "origin", join(folder, "parent.git"));
+  run(parent, "fetch", "-q");
+  run(parent, "branch", "-q", "--set-upstream-to=origin/main");
+  return { folder, parent, library: join(parent, "lib") };
+}
+
+test("a submodule whose config would run a program is refused with the project it is in", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  const mark = join(folder, "ran");
+  run(library, "config", "filter.x.clean", `touch '${mark}'; cat`);
+  writeFileSync(join(library, ".gitattributes"), "* filter=x\n");
+  writeFileSync(join(library, "a.txt"), "two\n");
+  await assert.rejects(repositoryFolder(parent, ""), /config runs programs \(lib: filter\.x\.clean\)/);
+  // The same with its .git a link to the folder instead of a file that names it.
+  run(library, "config", "--unset", "core.worktree");
+  rmSync(join(library, ".git"));
+  symlinkSync("../.git/modules/lib", join(library, ".git"));
+  await assert.rejects(repositoryFolder(parent, ""), /lib: filter\.x\.clean/);
+  assert.deepEqual((await repositories(parent)).map((item) => item.state), ["unreadable"]);
+  assert.equal(existsSync(mark), false);
+});
+
+test("fetch, pull and push look at how a submodule reaches its remote, checked out or only kept", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  await fetchRemote(parent);
+  const mark = join(folder, "ran");
+  run(library, "config", "remote.origin.uploadpack", `touch '${mark}'`);
+  assert.equal(await repositoryFolder(parent, ""), parent);
+  for (const action of [fetchRemote, pull, push]) await assert.rejects(action(parent), /config runs programs \(lib: remote\.origin\.uploadpack\)/);
+  // Out of the index and off the disk, its git folder is still there for a newer commit that names it.
+  run(parent, "rm", "-q", "lib");
+  run(parent, "commit", "-qm", "without it");
+  await assert.rejects(fetchRemote(parent), /lib: remote\.origin\.uploadpack/);
+  // A name can put the folder inside another one's.
+  run(parent, "config", "--file", ".git/modules/lib/config", "--unset", "remote.origin.uploadpack");
+  await fetchRemote(parent);
+  run(folder, "clone", "-q", "--bare", join(folder, "library.git"), join(parent, ".git/modules/lib/deep/er"));
+  run(parent, "config", "--file", ".git/modules/lib/deep/er/config", "core.sshCommand", "program");
+  await assert.rejects(fetchRemote(parent), /lib\/deep\/er: core\.sshcommand/);
+  assert.equal(existsSync(mark), false);
+});
+
+test("a submodule is looked at whatever its files or its settings are called", async (t) => {
+  // A setting that reads like git's own word for "no repository" does not make it none.
+  const holder = repo(workspace(t), "holder");
+  const inner = repo(holder, "inner");
+  run(holder, "add", "inner");
+  run(inner, "config", "core.worktree", "not a git repository");
+  await assert.rejects(repositoryFolder(holder, ""), /cannot chdir/);
+  // Where the disk takes no notice of case, git finds a folder's files under any.
+  const { folder, parent } = withSubmodule(t);
+  if (!existsSync(join(folder, "PARENT"))) return;
+  run(parent, "rm", "-q", "-f", "lib");
+  const kept = join(parent, ".git/modules/lib");
+  run(parent, "config", "--file", join(kept, "config"), "core.sshCommand", "program");
+  renameSync(join(kept, "HEAD"), join(kept, "head"));
+  await assert.rejects(fetchRemote(parent), /lib: core\.sshcommand/);
+});
+
+test("switching to a branch looks at the submodules it may bring back", async (t) => {
+  const { folder, parent } = withSubmodule(t);
+  run(parent, "switch", "-qc", "without");
+  run(parent, "rm", "-q", "lib");
+  run(parent, "commit", "-qm", "without it");
+  run(parent, "config", "submodule.recurse", "true");
+  const mark = join(folder, "ran");
+  run(parent, "config", "--file", ".git/modules/lib/config", "filter.x.smudge", `touch '${mark}'; cat`);
+  writeFileSync(join(parent, ".git/modules/lib/info/attributes"), "* filter=x\n");
+  await assert.rejects(switchBranch(parent, "refs/heads/main"), /lib: filter\.x\.smudge/);
+  assert.equal(existsSync(mark), false);
+  run(parent, "config", "--file", ".git/modules/lib/config", "--remove-section", "filter.x");
+  await switchBranch(parent, "refs/heads/main");
+  assert.equal(readFileSync(join(parent, "lib/a.txt"), "utf8"), "one\n");
+});
+
+test("a project with ordinary submodules stays readable: one in another, one in a worktree, one that is broken", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  run(library, "-c", "protocol.file.allow=always", "submodule", "add", "-q", join(folder, "library.git"), "deep");
+  run(library, "commit", "-qm", "deeper");
+  assert.equal(await repositoryFolder(parent, ""), parent);
+  run(parent, "worktree", "add", "-q", join(folder, "tree"));
+  run(join(folder, "tree"), "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  writeFileSync(join(library, ".git"), "gitdir: /moved/away\n");
+  assert.equal(await repositoryFolder(parent, ""), parent);
 });
 
 test("git-lfs as its installer writes it is not a program the config names; anything else under filter.lfs is", async (t) => {
@@ -537,4 +683,58 @@ test("a file with one conflict marker left in it is not staged", async (t) => {
   await assert.rejects(commit(folder, "x", true), /resolve the conflicts first/);
   writeFileSync(file, "Title\n=======\n");
   await stage(folder, ["a.txt"]);
+});
+
+test("a file named like a pattern stands for itself, not for the files the pattern would match", async (t) => {
+  // At the top and in a folder of the repository, where git names paths from elsewhere.
+  for (const below of ["", "app/[lang]"]) {
+    const top = repo(workspace(t), "web");
+    const full = join(top, below);
+    mkdirSync(full, { recursive: true });
+    const names = ["[id].tsx", "d.tsx", "i.tsx"];
+    const write = (text: string) => names.forEach((name) => writeFileSync(join(full, name), text));
+    const states = async () => {
+      const now = await status(full);
+      return now.repo && Object.fromEntries(now.files.map((file) => [file.path, file.group === "untracked" ? "new" : `${file.staged ? "staged" : ""}${file.unstaged ? "unstaged" : ""}`]));
+    };
+    write("one\n");
+    // New ones: staging takes one, and discarding it leaves the others in the index.
+    await stage(full, ["[id].tsx"]);
+    assert.deepEqual(await states(), { "[id].tsx": "staged", "d.tsx": "new", "i.tsx": "new" });
+    await stage(full, ["d.tsx", "i.tsx"]);
+    await discardFile(full, "[id].tsx");
+    assert.deepEqual(await states(), { "d.tsx": "staged", "i.tsx": "staged" });
+    write("one\n");
+    await commit(full, "pages", true);
+    write("two\n");
+    await stage(full, names);
+    await unstage(full, ["[id].tsx"]);
+    assert.deepEqual(await states(), { "[id].tsx": "unstaged", "d.tsx": "staged", "i.tsx": "staged" });
+    const shown = await diff(full, "[id].tsx");
+    assert.equal(shown.text.match(/^diff --git /gm)?.length, 1);
+    assert.deepEqual(shown.staged, ["none"]);
+    await discardFile(full, "[id].tsx");
+    assert.deepEqual(names.map((name) => readFileSync(join(full, name), "utf8")), ["one\n", "two\n", "two\n"]);
+  }
+});
+
+test("a conflict in a file named like a pattern is settled in that file alone", async (t) => {
+  const full = repo(workspace(t), "web");
+  const names = ["[id].tsx", "d.tsx"];
+  const save = (text: string) => {
+    names.forEach((name) => writeFileSync(join(full, name), text));
+    run(full, "add", ".");
+    run(full, "commit", "-qm", text.trim());
+  };
+  save("base\n");
+  run(full, "switch", "-qc", "other");
+  save("theirs\n");
+  run(full, "switch", "-q", "main");
+  save("ours\n");
+  assert.throws(() => run(full, "merge", "other"));
+  await resolveFile(full, "[id].tsx", "theirs");
+  assert.equal(readFileSync(join(full, "[id].tsx"), "utf8"), "theirs\n");
+  assert.match(readFileSync(join(full, "d.tsx"), "utf8"), /^<{7}/);
+  const now = await status(full);
+  assert.deepEqual(now.repo && now.files.map((file) => [file.path, file.group]), [["d.tsx", "conflict"], ["[id].tsx", "modified"]]);
 });

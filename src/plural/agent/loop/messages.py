@@ -51,6 +51,10 @@ class UserTurn(Model):
     images: tuple[LlmImage, ...] = ()
     # The room's chat the agent reads just before this prompt, from chat_lines; "" for none.
     chat: str = ""
+    # Nobody typed it: the host woke the agent, which may have nothing to say to it.
+    unasked: bool = False
+    # What the room shows of it, which is what its run is called in the trace; "" for the text.
+    shown: str = ""
 
 
 class AssistantTurn(Model):
@@ -77,6 +81,7 @@ class ToolResultTurn(Model):
     name: str
     content: str
     is_error: bool = False
+    images: tuple[LlmImage, ...] = ()
 
 
 Message = UserTurn | AssistantTurn | ToolResultTurn | SummaryTurn | NotesTurn
@@ -142,15 +147,20 @@ def to_llm(messages: Iterable[Message], *, documents: bool = True) -> tuple[LlmM
     return tuple(_convert(message, documents) for message in messages)
 
 
+def _readable(
+    content: str, images: tuple[LlmImage, ...], documents: bool
+) -> tuple[str, tuple[LlmImage, ...]]:
+    left = 0 if documents else sum(image.document for image in images)
+    if not left:
+        return content, images
+    note = f"{content}\n\n[{left} PDF(s) left out: this model cannot read PDFs]"
+    return note, tuple(image for image in images if not image.document)
+
+
 def _convert(message: Message, documents: bool = True) -> LlmMessage:
     match message:
         case UserTurn():
-            content = attribute(message)
-            images = message.images
-            if not documents and any(image.document for image in images):
-                left = sum(image.document for image in images)
-                images = tuple(image for image in images if not image.document)
-                content = f"{content}\n\n[{left} PDF(s) left out: this model cannot read PDFs]"
+            content, images = _readable(attribute(message), message.images, documents)
             return LlmMessage(role="user", content=content, images=images)
         case SummaryTurn():
             return LlmMessage(role="user", content=summary_message(message.text))
@@ -164,9 +174,11 @@ def _convert(message: Message, documents: bool = True) -> LlmMessage:
                 native=message.native,
             )
         case ToolResultTurn():
+            content, images = _readable(message.content, message.images, documents)
             return LlmMessage(
                 role="tool",
-                content=message.content,
+                content=content,
+                images=images,
                 tool_call_id=message.call_id,
                 is_error=message.is_error,
             )

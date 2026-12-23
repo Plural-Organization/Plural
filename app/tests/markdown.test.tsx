@@ -13,6 +13,14 @@ test("never renders raw html from the model", () => {
   expect(html).toContain("&lt;script&gt;");
 });
 
+test("draws a list of tasks as boxes, ticked or not", () => {
+  const html = render("- [x] tests\n- [ ] docs\n- [link] stays");
+  expect(html.match(/type="checkbox"/g)).toHaveLength(2);
+  expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(html).not.toContain("[x]");
+  expect(html).toContain("[link] stays");
+});
+
 test("links only to http and https", () => {
   expect(render("[docs](https://example.com)")).toContain('href="https://example.com"');
   expect(render("[bad](javascript:alert(1))")).not.toContain("href");
@@ -22,6 +30,7 @@ test("names files as links that open beside the chat, only where a session can o
   const { OpenFile, fileRef } = await import("../src/components/chat/FileLink");
   expect(fileRef("src/plural/adapter.py:130")).toEqual({ path: "src/plural/adapter.py", line: 130 });
   expect(fileRef("plan.md")).toEqual({ path: "plan.md", line: null });
+  expect(fileRef("заметки/план.md:7")).toEqual({ path: "заметки/план.md", line: 7 });
   expect(fileRef("0.4.5")).toBeNull();
   expect(fileRef("npm test")).toBeNull();
   expect(fileRef("src/plural")).toBeNull();
@@ -51,6 +60,17 @@ test("a code fence names its language, its file, or both, and may sit inside a l
   // Before, a fence with more than a language fell through as a paragraph of backticks.
   expect(blocks("```ts title=a.ts\nconst a = 1\n```")[0]).toEqual({ kind: "code", lang: "ts", file: "a.ts", text: "const a = 1" });
 });
+
+// A message is read again with every word that streams in, so one long line must not hold the page up.
+test.each([
+  ["a fence", `\`\`\`${" ".repeat(400)}\``],
+  ["a table's second line", `a|b\n${" ".repeat(100_000)}x`],
+  ["open brackets", "[".repeat(100_000)],
+])("a long line is read at once: %s", async (_, text) => {
+  const { blocks } = await import("../src/lib/markdown");
+  expect(blocks(text)).toHaveLength(1);
+  expect(render(text)).toContain("<p");
+}, 2_000);
 
 test("a code block shows its file or language, a copy button, and keeps every line", () => {
   const html = render("```ts:src/greet.ts\nconst a = 1\n\nconst b = 2\n```");

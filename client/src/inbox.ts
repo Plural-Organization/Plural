@@ -1,5 +1,5 @@
 import { label } from "./presenter";
-import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, HandoverView, JoinRequestView, ProposalView, SessionState, Command, DelegationView, PeerRequestView, QuestionItem, QuestionView } from "./protocol";
+import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, HandoverView, JoinRequestView, ProposalView, SessionState, Command, DelegationView, PeerRequestView, QuestionItem, QuestionView, ToolCallView } from "./protocol";
 
 // What waits for the host's answer. Each client adds its own kinds on top: the web one a plugin's question, the terminal one a finished plan.
 export type InboxRequest =
@@ -11,14 +11,15 @@ export type InboxRequest =
   | { kind: "handover"; id: string; offer: HandoverView }
   | { kind: "peer"; id: string; request: PeerRequestView };
 
-/** Everything in the session that waits for the host, in the order both clients show it. */
+/** Everything in the session that waits for the host, in the order it is shown: approvals first, for the agent
+ * stands still until they are answered and they end by themselves. */
 export function inboxRequests(state: SessionState): InboxRequest[] {
   return [
+    ...Object.values(state.approvals).map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval })),
     ...Object.values(state.join_requests).map((request): InboxRequest => ({ kind: "join", id: request.id, request })),
     ...Object.values(state.access_requests).map((request): InboxRequest => ({ kind: "access", id: request.participant_id, request })),
     ...Object.values(state.briefing_requests).map((request): InboxRequest => ({ kind: "briefing", id: request.id, request })),
     ...Object.values(state.peer_requests ?? {}).map((request): InboxRequest => ({ kind: "peer", id: request.id, request })),
-    ...Object.values(state.approvals).map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval })),
     ...Object.values(state.proposals).map((proposal): InboxRequest => ({ kind: "proposal", id: proposal.id, proposal })),
   ];
 }
@@ -33,6 +34,38 @@ export function handoverRequests(state: SessionState, meId: string | null): Inbo
 export function participantName(state: SessionState, participantId: string): string {
   const participant = state.participants[participantId];
   return participant ? label(state, participant) : participantId;
+}
+
+/** Whose prompt started the run that asks, or null when it is the host's own. */
+export function approvalAskedBy(state: SessionState, approval: ApprovalView): string | null {
+  return approval.provenance.initiator_role === "host" ? null : participantName(state, approval.provenance.initiator_id);
+}
+
+// These act on what their subject names: the command, the file or the folder.
+const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep"]);
+
+/** Each line under its own sign, so what the text holds cannot pass for a line of the other side. */
+const signed = (sign: string, text: string): string[] => (text !== "" ? text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `${sign} ${line}`) : []);
+
+/** What a call puts into a file and takes out of it; null for a call that changes none, or not in a way known here. */
+function changeText(call: ToolCallView): string | null {
+  const edits = call.name === "edit" ? [call.args] : call.name === "multi_edit" ? call.args["edits"] : null;
+  if (call.name === "write" && typeof call.args["content"] === "string") return signed("+", call.args["content"].replace(/\n$/, "")).join("\n");
+  if (!Array.isArray(edits)) return null;
+  const parts = edits.map((edit) => {
+    if (typeof edit !== "object" || edit === null || Array.isArray(edit) || typeof edit["old"] !== "string" || typeof edit["new"] !== "string") return null;
+    return [...(edit["replace_all"] === true ? ["replace_all"] : []), ...signed("-", edit["old"]), ...signed("+", edit["new"])].join("\n");
+  });
+  return parts.includes(null) ? null : parts.join("\n\n");
+}
+
+/** What a person reads before they allow a call: for a file, what changes in it. The subject of the other tools only
+ * names what is called ("github/delete_repo") or is cut short, so the arguments come with it: as JSON, where a line
+ * break inside one cannot pass for the next. */
+export function callText(call: ToolCallView): string {
+  if (call.subject !== "" && SUBJECT_SAYS_ALL.has(call.name)) return call.subject;
+  const args = changeText(call) ?? (Object.keys(call.args).length === 0 ? "" : JSON.stringify(call.args, null, 2));
+  return [call.subject, args].filter((part) => part !== "").join("\n");
 }
 
 export interface ApprovalChoice {

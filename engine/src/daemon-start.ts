@@ -164,8 +164,12 @@ function ensureOnce(options: StartOptions): Promise<string | null> {
   return started;
 }
 
+/** Old daemons being replaced, by socket: calls wait for the one that comes after. */
+const replacing = new Map<string, Promise<unknown>>();
+
 /** Makes `call`; when nobody answers, starts the daemon and makes it again. */
 async function startingAround(call: () => Promise<ForwardReply>, options: StartOptions): Promise<ForwardReply> {
+  await replacing.get(options.socket ?? daemonSocketPath());
   const first = await call();
   if (first.status !== 0 || (first.body as { error?: { code?: string } }).error?.code !== "unreachable") return first;
   const problem = await ensureOnce(options);
@@ -197,39 +201,36 @@ export interface ReplaceOptions extends StartOptions {
   stop?: () => Promise<void>;
 }
 
-/** The version of the daemon on the socket, else of one on the usual port (an older daemon has no socket); null when none answers. */
-async function runningVersion(socket: string, port: number): Promise<{ version: string; rooms: () => Promise<number | null> } | null> {
+/** The version of the daemon on the socket; null when none answers. One on the usual port alone can be another person's, or of another data directory. */
+async function runningVersion(socket: string): Promise<{ version: string; rooms: () => Promise<number | null> } | null> {
   const found = await sendTrusted({ method: "GET", path: "/v1/status" }, { socket, timeoutMs: 3000 });
   const body = found.body as { daemon?: boolean; version?: string } | undefined;
-  if (found.status === 200 && body?.daemon === true) {
-    return {
-      version: body.version ?? "",
-      rooms: async () => {
-        const rooms = await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket, timeoutMs: 3000 });
-        const list = (rooms.body as { rooms?: unknown[] } | undefined)?.rooms;
-        return rooms.status === 200 && Array.isArray(list) ? list.length : null;
-      },
-    };
-  }
-  try {
-    const answer = await fetch(`http://127.0.0.1:${port}/v1/status`, { signal: AbortSignal.timeout(1500) });
-    const text = (await answer.json()) as { daemon?: boolean; version?: string };
-    if (answer.ok && text.daemon === true) return { version: text.version ?? "", rooms: async () => null };
-  } catch {
-    // Nothing of Plural listens there.
-  }
-  return null;
+  if (found.status !== 200 || body?.daemon !== true) return null;
+  return {
+    version: body.version ?? "",
+    rooms: async () => {
+      const rooms = await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket, timeoutMs: 3000 });
+      const list = (rooms.body as { rooms?: unknown[] } | undefined)?.rooms;
+      return rooms.status === 200 && Array.isArray(list) ? list.length : null;
+    },
+  };
 }
 
 /**
  * The daemon outlives the app, so after the app is updated the one running may still be the old engine, and it would go on
  * answering with what it knew. When it is older than `expected` it is ended (after a yes, when rooms run on it); the next call
- * starts the engine the app carries. A daemon at the same version or newer is never touched.
+ * starts the engine the app carries. A daemon at the same version or newer is never touched. Calls made meanwhile wait.
  */
-export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
+export function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
   const socket = options.socket ?? daemonSocketPath();
-  const port = options.port ?? DEFAULT_PORT;
-  const running = await runningVersion(socket, port);
+  const replaced = replaceIfOlder(socket, options);
+  const settled = replaced.then(() => undefined, () => undefined).finally(() => replacing.delete(socket));
+  replacing.set(socket, settled);
+  return replaced;
+}
+
+async function replaceIfOlder(socket: string, options: ReplaceOptions): Promise<Replaced> {
+  const running = await runningVersion(socket);
   if (running === null) return "none";
   if (hostAtLeast(running.version, options.expected)) return "current";
   const rooms = await running.rooms();
@@ -237,7 +238,9 @@ export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Repla
   await (options.stop ?? (() => stopDaemons(options.command)))();
   const until = Date.now() + (options.waitMs ?? 15_000);
   while (Date.now() < until) {
-    if ((await runningVersion(socket, port)) === null) return "replaced";
+    // One of this version answering is the next daemon: the old one is gone.
+    const now = await runningVersion(socket);
+    if (now === null || hostAtLeast(now.version, options.expected)) return "replaced";
     await pause(100);
   }
   return "replaced";

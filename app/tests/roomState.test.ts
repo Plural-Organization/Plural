@@ -36,7 +36,6 @@ const card = (over: Partial<Card>): Card => ({
   isHost: false,
   lastActivity: 0,
   context: null,
-  askedBy: null,
   lastPrompt: null,
   ...over,
 });

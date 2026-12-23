@@ -91,6 +91,23 @@ export interface PageEditorProps {
   onReady?: (editor: Editor) => void;
 }
 
+/** Puts `body` in place of what is there, changing only where they differ, so that the caret stays in its words. */
+function takeText(editor: Editor, body: string) {
+  const { state, view, schema } = editor;
+  const parsed = editor.markdown?.parse(body);
+  if (parsed?.content?.length) {
+    const next = schema.nodeFromJSON(parsed);
+    const start = state.doc.content.findDiffStart(next.content);
+    const end = state.doc.content.findDiffEnd(next.content);
+    if (start === null || end === null) return;
+    const overlap = Math.max(0, start - Math.min(end.a, end.b));
+    const tr = state.tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+    // Not this person's change: it is not sent back, and undo leaves it.
+    if (tr.doc.eq(next)) return view.dispatch(tr.setMeta("preventUpdate", true).setMeta("addToHistory", false));
+  }
+  editor.commands.setContent(body, { contentType: "markdown", emitUpdate: false });
+}
+
 export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onError, onReady }: PageEditorProps) {
   const [slash, setSlash] = useState<Slash | null>(null);
   const [chosen, setChosen] = useState(0);
@@ -244,10 +261,10 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
   useEffect(() => {
     editor?.setEditable(editable);
   }, [editor, editable]);
-  // Somebody else changed the page: take their text, unless it is what is already here.
+  // Somebody else changed the page: take their text, unless it is what is already here. `body` is this person's own
+  // for as long as any of it is unsent.
   useEffect(() => {
-    if (!editor || editor.isFocused) return;
-    if (editor.getMarkdown().trim() !== body.trim()) editor.commands.setContent(body, { contentType: "markdown", emitUpdate: false });
+    if (editor && editor.getMarkdown().trim() !== body.trim()) takeText(editor, body);
   }, [editor, body]);
 
   return (

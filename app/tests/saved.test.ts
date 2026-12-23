@@ -1,6 +1,7 @@
 // The rooms and the name this browser remembers.
 import { beforeEach, expect, test, vi } from "vitest";
 import { forgetRoom, linkOf, rememberName, rememberRoom, savedName, savedRooms } from "../src/lib/saved.ts";
+import { addJoined, joined } from "../src/state/joined.ts";
 
 const link = (room: string) => ({ url: `wss://relay.example/${room}`, room, invite: null, token: null, join: null, key: null as string | null });
 
@@ -19,10 +20,13 @@ test("the newest room comes first and a room is kept once", () => {
   expect(savedRooms().map((room) => [room.room, room.token])).toEqual([["a", "t3"], ["b", "t2"]]);
 });
 
-test("only the last eight rooms are kept", () => {
-  for (let index = 0; index < 10; index += 1) rememberRoom(link(`r${index}`), "t", "Alia");
-  expect(savedRooms()).toHaveLength(8);
-  expect(savedRooms()[0]?.room).toBe("r9");
+test("every joined session that is listed keeps its pass", () => {
+  for (let index = 0; index < 14; index += 1) {
+    addJoined(link(`r${index}`), "Alia");
+    rememberRoom(link(`r${index}`), "t", "Alia");
+  }
+  expect(savedRooms()).toHaveLength(12);
+  expect(savedRooms().map((room) => room.room)).toEqual(joined().map((room) => room.room));
 });
 
 test("a forgotten room is gone and the link is rebuilt from what was saved", () => {

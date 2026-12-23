@@ -51,7 +51,7 @@ def test_agents_are_created_as_files_and_only_ours_can_be_removed(tmp_path: Path
     path = tmp_path / "ws" / ".agents" / "agents" / "reviewer.md"
     assert created.path == path
     assert "model: main" in path.read_text()
-    assert [view.name for view in library.views()] == ["explore", "reviewer"]
+    assert [view.name for view in library.views()] == ["explore", "review", "reviewer"]
 
     with pytest.raises(AgentError, match="already"):
         library.create(spec, SkillScope.GLOBAL)
@@ -59,7 +59,7 @@ def test_agents_are_created_as_files_and_only_ours_can_be_removed(tmp_path: Path
         library.remove(EXPLORE.name)
     library.remove("reviewer")
     assert not path.exists()
-    assert [view.name for view in library.views()] == ["explore"]
+    assert [view.name for view in library.views()] == ["explore", "review"]
 
 
 def test_the_fast_model_can_be_chosen_or_switched_off_from_the_settings() -> None:

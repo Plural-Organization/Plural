@@ -189,6 +189,31 @@ describe("daemonMessage", () => {
   });
 });
 
+describe("a session in a worktree of its own", () => {
+  const answering = (worktrees: boolean) => (request: DaemonRequest): DaemonReply =>
+    request.path === "/v1/status" ? { status: 200, body: { daemon: true, version: "0.5.0", linked: true, ...(worktrees ? { worktrees: true } : {}) } } : { status: 201, body: { room: "r_1" } };
+
+  it("is asked of a host that makes one", async () => {
+    const started = recording(answering(true));
+    await started.daemon.startRoom("f_1", "", { worktree: true });
+    expect(started.sent.at(-1)).toEqual({ method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, worktree: true } });
+  });
+
+  it("is refused before an older host starts the agent in the folder itself", async () => {
+    const started = recording(answering(false));
+    await expect(started.daemon.startRoom("f_1", "", { worktree: true })).rejects.toMatchObject({ code: "no_worktrees" });
+    expect(started.sent.every((request) => request.path === "/v1/status")).toBe(true);
+  });
+
+  it("is read, merged and discarded by the session's id", async () => {
+    const started = recording(answering(true));
+    await started.daemon.worktree("r_a");
+    await started.daemon.mergeWorktree("r_a");
+    await started.daemon.discardWorktree("r_a");
+    expect(started.sent.map((request) => `${request.method} ${request.path}`)).toEqual(["GET /v1/sessions/r_a/worktree", "POST /v1/sessions/r_a/worktree", "DELETE /v1/sessions/r_a/worktree"]);
+  });
+});
+
 describe("sharing a room in a channel", () => {
   const answering = (version: string) => (request: DaemonRequest): DaemonReply => (request.path === "/v1/status" ? { status: 200, body: { daemon: true, version, linked: true } } : { status: 201, body: { room: "r_1" } });
   const shared = { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, visibility: "shared", channel: "ch_1" } };

@@ -6,7 +6,7 @@ import { useUpdate } from "~/state/update";
 import { Button } from "./ui/button";
 
 export function SettingsButton({ onOpen }: { onOpen: (section: "general" | "about") => void }) {
-  const update = useUpdate();
+  const update = useUpdate()?.latest ?? null;
   const label = update === null ? t("Settings") : t("Settings · Plural {version} is available", { version: update });
   return (
     <Button size="icon-sm" variant="ghost" className="relative" data-tour="settings" title={label} aria-label={label} onClick={() => onOpen(update === null ? "general" : "about")}>

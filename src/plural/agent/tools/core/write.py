@@ -1,7 +1,12 @@
 from pydantic import Field
 
 from plural.agent.tools.base import Reach, ToolArgs, ToolCtx, ToolResult, ToolSpec, TypedTool
-from plural.agent.tools.diffs import current_bytes, unified_diff
+from plural.agent.tools.diffs import (
+    as_windows_lines,
+    current_bytes,
+    unified_diff,
+    windows_lines,
+)
 from plural.protocol.models import ToolRisk
 
 
@@ -30,13 +35,14 @@ class WriteTool(TypedTool[WriteArgs]):
 
     async def run(self, args: WriteArgs, ctx: ToolCtx) -> ToolResult:
         path = ctx.workspace.resolve(args.path, write=True)
-        data = args.content.encode()
         async with ctx.locks(path):
             existing = await current_bytes(ctx, path)
             ctx.stamps.check(path, existing)
-            before = existing.decode() if existing is not None else ""
-            await ctx.backend.write_file(path, data)
-            ctx.stamps.record(path, data)
+            # Only shown: a file that is not in UTF-8 can be replaced as any other.
+            before = existing.decode(errors="replace") if existing is not None else ""
+            after = as_windows_lines(args.content) if windows_lines(before) else args.content
+            await ctx.write_file(path, existing, after.encode())
         relative = ctx.workspace.relative(path)
-        diff = unified_diff(relative, before, args.content)
-        return ToolResult(f"Wrote {relative}\n{diff}", diff=diff)
+        diff = unified_diff(relative, before, after)
+        problems = await ctx.problems(path, before, after)
+        return ToolResult(f"Wrote {relative}\n{diff}{problems}", diff=diff, aside=problems)

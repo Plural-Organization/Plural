@@ -1,7 +1,7 @@
 // The sign-in page the engine prints opens in the browser only when it is the accounts service's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isSignInUrl, opensOnRequest } from "../electron/links.ts";
+import { isSignInUrl, openedLink, opensOnRequest } from "../electron/links.ts";
 
 test("only the accounts service's own pages open for sign-in", () => {
   const accounts = "https://accounts.plrl.host";
@@ -39,5 +39,14 @@ test("the page the accounts service really sends people to opens for sign-in", (
 test("a page that only looks like Plural's site does not open for sign-in", () => {
   for (const url of ["http://www.plrl.host/app?device=X", "https://www.plrl.host.evil.test/app", "https://evil.test/app?device=X&u=https://www.plrl.host", "https://wwwxplrl.host/app", "https://app.plrl.host.attacker.io/"]) {
     assert.equal(isSignInUrl(url), false, url);
+  }
+});
+
+test("a plural:// link opens a session or an organization, and nothing else", () => {
+  const room = "wss://relay.plrl.host/r_1?invite=abc&key=k";
+  assert.equal(openedLink(`plural://open#join=${encodeURIComponent(room)}`), `join=${encodeURIComponent(room)}`);
+  assert.equal(openedLink("plural://open#org=inv_code-1"), "org=inv_code-1");
+  for (const arg of ["plural://open", "plural://open#other=1", "https://plrl.host/app#join=x", "plurals://open#join=x", `plural://open#join=${"x".repeat(5000)}`, "", null, 7, "--hidden"]) {
+    assert.equal(openedLink(arg), null, String(arg).slice(0, 40));
   }
 });

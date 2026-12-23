@@ -10,7 +10,9 @@ organization, the last `KEEP` of them; a client that falls further behind is tol
 import asyncio
 import base64
 import binascii
+import json
 import re
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -63,6 +65,7 @@ from plural.protocol.hub import (
     Typing,
     TypingEvent,
 )
+from plural.security.tokens import b64decode, b64encode
 
 if TYPE_CHECKING:
     from plural.fake_hub.app import FakeHub
@@ -71,6 +74,9 @@ KEEP = 1000
 # An app that has not asked for events for this long is no longer online.
 SEEN_FOR = timedelta(seconds=70)
 TYPING_FOR = timedelta(seconds=8)
+# What one person may have uploaded and used nowhere, and how long such a leftover is kept.
+UNSENT_LIMIT = 20
+UNSENT_KEPT = timedelta(hours=24)
 WAIT_MAX_S = 30.0
 PAGE = 50
 _CURSOR = re.compile(r"^[0-9]{1,12}$")
@@ -124,8 +130,8 @@ class Chat:
         self.topics: dict[str, Topic] = {}
         # Direct messages (plan stage 2): their chat is kept like a channel's, under their id.
         self.conversations: dict[str, Conversation] = {}
-        # Uploaded bytes, who uploaded them, and whether a message took them yet.
-        self.files: dict[str, tuple[Attachment, bytes, str]] = {}
+        # Uploaded bytes, who uploaded them and when, and whether a message took them yet.
+        self.files: dict[str, tuple[Attachment, bytes, str, datetime]] = {}
         self.sent_files: set[str] = set()
         # Each event with who may see it: None for everyone in the organization.
         self.log: dict[str, list[tuple[int, HubEvent, frozenset[str] | None]]] = {}
@@ -342,15 +348,19 @@ class Chat:
         return message
 
     def _page(self, request: Request, ids: list[str]) -> MessagePage:
-        before = request.query_params.get("before")
-        if before is not None and not _CURSOR.fullmatch(before):
-            raise self._error(400, "bad_page", "before is not valid")
-        end = len(ids) if before is None else min(int(before), len(ids))
+        """The newest messages, or those before a page's oldest: named by what the app takes for
+        an opaque word, as the real hub's is."""
+        before, end = request.query_params.get("before"), len(ids)
+        if before is not None:
+            try:
+                _, message_id = json.loads(b64decode(before))
+                end = ids.index(message_id)
+            except (ValueError, TypeError):
+                raise self._error(400, "bad_page", "before is not valid") from None
         start = max(0, end - PAGE)
-        return MessagePage(
-            items=tuple(self.messages[i] for i in ids[start:end]),
-            before=str(start) if start > 0 else None,
-        )
+        items = tuple(self.messages[i] for i in ids[start:end])
+        position = json.dumps([items[0].created_at.isoformat(), items[0].id]) if start else None
+        return MessagePage(items=items, before=position and b64encode(position.encode()))
 
     # -- profiles and presence -------------------------------------------------------------------
 
@@ -419,8 +429,31 @@ class Chat:
             size=len(data),
             **asked.model_dump(exclude={"data"}),
         )
-        self.files[attachment.id] = (attachment, data, account)
+        now = self._now()
+        unsent = [
+            (name, at)
+            for name, (_, _, by, at) in self.files.items()
+            if by == account and not self.opened(name)
+        ]
+        for name, at in unsent:
+            if at < now - UNSENT_KEPT:
+                del self.files[name]
+        if sum(name in self.files for name, _ in unsent) >= UNSENT_LIMIT:
+            raise self._error(
+                409, "too_many_unsent", "send or remove the attachments you uploaded first"
+            )
+        self.files[attachment.id] = (attachment, data, account, now)
         return self.hub._json(attachment, 201)
+
+    def opened(self, attachment_id: str) -> bool:
+        """Whether a message sent the file or a page shows it; until then it is its uploader's."""
+        return attachment_id in self.sent_files or self.hub.context.shows(attachment_id)
+
+    def release(self, files: Iterable[str]) -> None:
+        """Forget what a deleted message or page had, except what another page or message has."""
+        for name in files:
+            if not self.opened(name):
+                self.files.pop(name, None)
 
     async def attachment(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -428,6 +461,8 @@ class Chat:
         if found is None:
             raise self._error(404, "not_found", "attachment not found")
         self._channel(found[0].channel_id, account)
+        if found[2] != account and not self.opened(found[0].id):
+            raise self._error(404, "not_found", "attachment not found")
         return self.hub._json(
             AttachmentData(
                 id=found[0].id, mime=found[0].mime, data=base64.b64encode(found[1]).decode()
@@ -482,8 +517,14 @@ class Chat:
                 }
             )
             self.messages[message.id] = changed
+            self._unsend(message)
             self._say(channel, MessageEvent(message=changed))
         return Response(status_code=204)
+
+    def _unsend(self, message: ChatMessage) -> None:
+        names = [item.id for item in message.attachments]
+        self.sent_files.difference_update(names)
+        self.release(names)
 
     async def react(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -597,7 +638,8 @@ class Chat:
         if topic.created_by != account and member.role not in (OrgRole.OWNER, OrgRole.ADMIN):
             raise self._error(403, "forbidden", "only who started a topic or an admin deletes it")
         for message_id in self.threads.pop((channel.id, topic.id), []):
-            self.messages.pop(message_id, None)
+            if (gone := self.messages.pop(message_id, None)) is not None:
+                self._unsend(gone)
         del self.topics[topic.id]
         starter = self.messages.get(topic.starter_message_id or "")
         if starter is not None and starter.thread_id == topic.id:
@@ -736,6 +778,8 @@ class Chat:
                     )
             except TimeoutError:
                 pass
+            # Asked again: the reader may have been removed while waiting.
+            self.hub._member(organization_id, account)
             items, cursor, reset = self._after(organization_id, after, account)
         if reset:
             return self.hub._json(HubEventPage(items=(), cursor=str(cursor), reset=True))

@@ -3,6 +3,7 @@ from pathlib import Path, PurePosixPath
 
 from plural.protocol.events import Event, ToolEnded, ToolStarted
 from plural.protocol.models import ToolCallView
+from plural.security.paths import real_path
 from plural.security.secrets import is_denied_path
 
 WRITING_TOOLS = frozenset({"edit", "write"})
@@ -16,14 +17,12 @@ class Write:
 
 class WriteTracker:
     def __init__(self, workspace: Path) -> None:
-        self._root = workspace.resolve()
+        self._root = real_path(workspace)
         self._started: dict[str, ToolCallView] = {}
 
     def path_of(self, subject: str) -> str | None:
-        path = Path(subject)
-        resolved = (path if path.is_absolute() else self._root / path).resolve()
         try:
-            inside = PurePosixPath(*resolved.relative_to(self._root).parts)
+            inside = PurePosixPath(*real_path(self._root / subject).relative_to(self._root).parts)
         except ValueError:
             return None
         return None if is_denied_path(inside) else str(inside)

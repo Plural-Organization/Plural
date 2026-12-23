@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
@@ -28,9 +29,17 @@ from plural.protocol.models import (
     ToolCallView,
     Usage,
 )
-from plural.security.secrets import is_credential_store, is_denied_path
+from plural.security.git import programs_on_sight
+from plural.security.paths import real_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
+
+OUTSIDE: Final = (
+    "It would run outside the sandbox: with the network, and with all your account can reach."
+)
+
+RUNS_PROGRAMS: Final = "In this project git itself runs programs that the project names."
+GIT_TIMEOUT_S: Final = 5.0
 
 # Plugin tool_call hooks: they may ask for an approval or refuse, never allow.
 Guard = Callable[[ToolCallView, Provenance], Awaitable[Verdict | None]]
@@ -41,6 +50,7 @@ class HostPolicyGate:
         self,
         *,
         policy: Policy,
+        workspace: Path,
         registry: ApprovalRegistry,
         inbox: Inbox,
         ids: IdGenerator,
@@ -51,6 +61,7 @@ class HostPolicyGate:
     ) -> None:
         self._policy = policy
         self._guard = guard
+        self._workspace = workspace
         self._registry = registry
         self._inbox = inbox
         self._ids = ids
@@ -84,9 +95,7 @@ class HostPolicyGate:
         self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
     ) -> FolderResult:
         """Put a folder outside the workspace to the host. It is asked every time, whoever asks:
-        nothing is remembered, and a protected folder is never offered."""
-        if is_denied_path(folder) or is_credential_store(folder):
-            return FolderResult(False, False, f"{folder} is protected. {FINAL}")
+        nothing is remembered. One that is closed never comes this far (`Workspace.closed`)."""
         approval = ApprovalView(
             id=self._ids.new("ap_"),
             call=call,
@@ -109,8 +118,36 @@ class HostPolicyGate:
     async def check(
         self, call: ToolCallView, *, subject: str, provenance: Provenance
     ) -> GateResult:
+        # The agent asks to leave the box with `outside_sandbox`; anything but a plain no is a yes.
+        leaves = call.args.get("outside_sandbox", False) is not False
+        boxed = self._policy.mode is PermissionMode.SANDBOX and call.name == "bash" and not leaves
+        result = await self._judge(call, subject=subject, provenance=provenance, boxed=boxed)
+        return replace(result, boxed=boxed)
+
+    async def _runs(self, call: ToolCallView, subject: str) -> list[str]:
+        """The programs of the project that a git command allowed by its words would run here."""
+        if call.name != "bash" or subject.split()[:1] != ["git"]:
+            return []
+        if self._policy.rules.resolve(call.name, subject) is not PolicyAction.ALLOW:
+            return []
+        try:
+            return await programs_on_sight(self._workspace, timeout=GIT_TIMEOUT_S)
+        except TimeoutError:
+            return ["git gave no answer in time"]
+        except OSError:
+            return []  # there is no git to run anything
+
+    async def _judge(
+        self, call: ToolCallView, *, subject: str, provenance: Provenance, boxed: bool
+    ) -> GateResult:
+        runs = [] if boxed else await self._runs(call, subject)
         invocation = ToolInvocation(
-            name=call.name, risk=call.risk, subject=subject, protected=call.protected
+            name=call.name,
+            risk=call.risk,
+            subject=subject,
+            protected=call.protected,
+            boxed=boxed,
+            runs_programs=bool(runs),
         )
         decision = evaluate(self._policy, invocation, provenance)
         refused = decision.action is PolicyAction.DENY or decision.reason == PLAN_MODE
@@ -136,6 +173,14 @@ class HostPolicyGate:
             suggested_patterns=decision.suggested_patterns,
             host_only=decision.destructive,
             warnings=(
+                *(
+                    (OUTSIDE,)
+                    if self._policy.mode is PermissionMode.SANDBOX
+                    and call.name == "bash"
+                    and not boxed
+                    else ()
+                ),
+                *((RUNS_PROGRAMS, ", ".join(runs)) if runs else ()),
                 *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
                 *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
             ),
@@ -156,5 +201,4 @@ class HostPolicyGate:
 
 def _is_broad(folder: Path) -> bool:
     """The filesystem root, the home folder, or a folder that holds the home folder."""
-    home = Path.home().resolve()
-    return folder == Path(folder.anchor) or home.is_relative_to(folder)
+    return folder == Path(folder.anchor) or real_path(Path.home()).is_relative_to(folder)

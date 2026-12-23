@@ -2,7 +2,8 @@
 // pass the host hands back on welcome lives in lib/saved, so a rejoin is the same person again.
 import { useSyncExternalStore } from "react";
 import type { JoinLink } from "@plural/client";
-import { forgetRoom, knownKey, linkOf, savedRooms, trustKey } from "~/lib/saved";
+import { onOtherTab } from "~/lib/otherTabs";
+import { forgetRoom, knownKey, linkOf, ROOM_LIMIT, savedRooms, trustKey } from "~/lib/saved";
 
 export interface Joined {
   room: string;
@@ -18,10 +19,11 @@ export interface Joined {
   channel?: string;
   /** What the hub lists the room as. */
   title?: string;
+  /** The link was opened and has not let this person in yet: it goes before the pass of an earlier visit. */
+  untried?: boolean;
 }
 
 const KEY = "plural.desktop.joined";
-const LIMIT = 12;
 
 function load(): Joined[] {
   try {
@@ -34,6 +36,10 @@ function load(): Joined[] {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 function save(next: Joined[]): void {
   current = next;
@@ -61,13 +67,13 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   const known = knownKey(link.room) ?? before?.link.key ?? null;
   const key = link.key !== null && (pass || known === null) ? link.key : known;
   if (pass && link.key !== null) trustKey(link.room, link.key);
-  const entry: Joined = { room: link.room, link: { ...(keep ? before.link : link), key }, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
+  const entry: Joined = { room: link.room, link: { ...(keep ? before.link : link), key }, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now, untried: pass };
   // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
   const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);
   if (from !== undefined) entry.channel = from;
   const called = title ?? before?.title;
   if (called !== undefined) entry.title = called;
-  save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, LIMIT));
+  save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, ROOM_LIMIT));
   return entry;
 }
 
@@ -75,6 +81,11 @@ export function updateJoined(room: string, change: Partial<Pick<Joined, "host" |
   const found = current.find((item) => item.room === room);
   if (found === undefined || Object.entries(change).every(([key, value]) => found[key as keyof Joined] === value)) return;
   save(current.map((item) => (item.room === room ? { ...item, ...change } : item)));
+}
+
+/** The room let this person in: from now on the pass from its welcome is their way back. */
+export function entered(room: string): void {
+  if (current.some((item) => item.room === room && item.untried)) save(current.map((item) => (item.room === room ? { ...item, untried: false } : item)));
 }
 
 /** The person compared the code with the host: the room is known by this key from now on. */
@@ -90,13 +101,14 @@ export function leaveJoined(room: string): void {
   save(current.filter((item) => item.room !== room));
 }
 
-/** How to connect now: with the pass from the last welcome if this computer has one. */
+/** How to connect now: with the pass from the last welcome if this computer has one, after a link the person has just opened. */
 export function connectLink(entry: Joined): JoinLink {
   const saved = savedRooms().find((item) => item.room === entry.room);
   // The key this computer saw proven comes first: after a handover it is newer than the link's.
   const key = knownKey(entry.room) ?? entry.link.key;
   // A pass saved at another address belongs to a link the room no longer has.
-  return saved && saved.url === entry.link.url ? { ...linkOf(saved), key } : { ...entry.link, key };
+  if (!saved || saved.url !== entry.link.url) return { ...entry.link, key };
+  return entry.untried ? { ...entry.link, key, back: saved.token } : { ...linkOf(saved), key };
 }
 
 export function useJoined(): Joined[] {

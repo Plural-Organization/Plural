@@ -4,12 +4,15 @@ import { sendsOnEnter, usePreferences } from "~/state/preferences";
 import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
 import { suggestions, type CommandHint } from "~/lib/commands";
+import { onScreen } from "~/lib/onScreen";
 import { loadHistory, recall, saveHistory } from "~/lib/promptHistory";
-import { cn } from "~/lib/utils";
+import { keysText } from "~/lib/shortcuts";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { Button } from "../ui/button";
 import { useDraft, type Quote } from "~/session/drafts";
 import { Tip } from "../ui/tip";
@@ -293,27 +296,24 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
     }
   };
 
-  // ⌘⇧V starts and stops the mic. Holding Option alone talks while it is held, when the person
+  // Holding Option alone talks while it is held, when the person
   // turned that on, and only from this box: Option also moves by word, picks characters and
   // changes clicks, so anything else that happens while it is down cancels the hold.
   // Hidden sessions stay mounted, so only the composer on screen listens.
   const root = useRef<HTMLDivElement>(null);
+  const shortcut = useShortcutKeys();
+  useShortcuts({ voice: () => disabled === null && onScreen(root.current) && voice.toggle() });
   const holdToTalk = usePreferences().holdToTalk;
+  // Outlives the effect below, which starts anew as the recording begins.
+  const holding = useRef(false);
   useEffect(() => {
     let hold: ReturnType<typeof setTimeout> | null = null;
-    let holding = false;
-    const onScreen = () => root.current?.offsetParent != null;
     const disarm = () => {
       if (hold !== null) clearTimeout(hold);
       hold = null;
     };
     const down = (event: globalThis.KeyboardEvent) => {
-      if (disabled !== null || !onScreen()) return;
-      if (event.key.toLowerCase() === "v" && event.shiftKey && (event.metaKey || event.ctrlKey) && !event.altKey) {
-        event.preventDefault();
-        voice.toggle();
-        return;
-      }
+      if (disabled !== null || !onScreen(root.current)) return;
       if (event.key === "Escape" && (voice.phase === "recording" || voice.phase === "starting")) {
         event.preventDefault();
         voice.cancel();
@@ -324,14 +324,14 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         disarm();
         hold = setTimeout(() => {
           hold = null;
-          holding = true;
+          holding.current = true;
           voice.start();
         }, 350);
       } else {
         // Option as part of a shortcut or a special character, not a hold.
         disarm();
-        if (holding && event.key.startsWith("Arrow")) {
-          holding = false;
+        if (holding.current && event.key.startsWith("Arrow")) {
+          holding.current = false;
           voice.cancel();
         }
       }
@@ -339,8 +339,8 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
     const up = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Alt") return;
       disarm();
-      if (holding) {
-        holding = false;
+      if (holding.current) {
+        holding.current = false;
         voice.stop();
       }
     };
@@ -382,9 +382,9 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
     <div ref={root} className="@container/composer relative mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter) pb-3">
       <ComposerSurface.Shell>
         {banner}
-        {past ? <HistoryList view={past} sendKeys={sendsOnEnter() ? "↵" : "⌘↵"} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
+        {past ? <HistoryList view={past} sendKeys={sendsOnEnter() ? "↵" : keysText("Mod+↵", isMacPlatform())} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
         {menuOpen ? (
-          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? "Commands" : "People"} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
+          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? t("Commands") : t("People")} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
             {hints.map((hint, index) => (
               <button
                 key={hint.key}
@@ -413,7 +413,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         ) : null}
         <ComposerSurface.Host className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
           {/* With a banner attached the outline moves to Main, so the focus cue follows it there. */}
-          <ComposerSurface.Main className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
+          <ComposerSurface.Main data-tour="composer" className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
             <div className="relative flex flex-col">
               {attachments ? <AttachmentTray items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} /> : null}
               {quotes.length > 0 ? (
@@ -452,7 +452,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
               ) : null}
               {tooLong ? (
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2 text-xs text-destructive-foreground" role="alert">
-                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(), max: MAX_PROMPT_CHARS.toLocaleString() })}</span>
+                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(lang()), max: MAX_PROMPT_CHARS.toLocaleString(lang()) })}</span>
                   {attachments !== undefined && pastes.length > 0 ? (
                     <Button size="xs" variant="outline" onClick={pastesToFile}>
                       {t("Attach as a file")}
@@ -505,7 +505,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                   </>
                 ) : null}
                 <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-xs text-muted-foreground">{footer}</div>
-                <Tip label={voice.phase === "recording" ? t("Stop and transcribe") : holdToTalk ? t("Talk, or hold ⌥") : t("Talk")} keys={voice.phase === "recording" ? null : "⌘⇧V"} side="top">
+                <Tip label={voice.phase === "recording" ? t("Stop and transcribe") : holdToTalk ? t("Talk, or hold ⌥") : t("Talk")} keys={voice.phase === "recording" ? null : shortcut("voice")} side="top">
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"
@@ -525,7 +525,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                     </Button>
                   </Tip>
                 ) : null}
-                <Tip label={filesBusy ? t("Waiting for the files to upload") : t("Send")} keys={filesBusy ? null : sendsOnEnter() ? "↵" : "⌘↵"} side="top">
+                <Tip label={filesBusy ? t("Waiting for the files to upload") : t("Send")} keys={filesBusy ? null : sendsOnEnter() ? "↵" : keysText("Mod+↵", isMacPlatform())} side="top">
                   <Button
                     size="icon-sm"
                     variant={canSend ? "default" : "secondary"}

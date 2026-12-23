@@ -1,7 +1,7 @@
 import asyncio
 import re
 from collections import deque
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import structlog
@@ -17,7 +17,7 @@ from plural.agent.context.compaction import (
     with_files,
 )
 from plural.agent.context.context import ContextBuilder, system_text
-from plural.agent.context.meter import Sections, context_parts, estimate_tokens
+from plural.agent.context.meter import Sections, context_parts, estimate_tokens, head_tokens
 from plural.agent.context.telemetry import RequestDump, hit_rate
 from plural.agent.context.trimming import trimmed
 from plural.agent.loop.events import (
@@ -102,6 +102,10 @@ NUDGE = (
     "it. Put each call you need in tool_calls now, with its name and args. If the work is "
     "already done, give your final answer with no tool calls."
 )
+CUT_SHORT = (
+    "Your last answer was cut off at the output limit. Go on from where it stopped, without "
+    "repeating what you wrote."
+)
 # What a run out of turns is asked for, so that it ends on words and not between two calls.
 WRAP_UP = (
     "This run has used all the steps it is allowed, so no more tool calls will run. Give your "
@@ -172,9 +176,9 @@ class LoopLimits:
     compact_reserve: int = 16_384
     # Summarized at this size even when the window holds far more: every model call reads the
     # whole conversation again, so a large window filled to its end costs the most per step.
-    compact_at: int = 160_000
+    compact_at: int = 400_000
     # The newest part of the conversation a compaction keeps as it is, in estimated tokens.
-    keep_recent: int = 20_000
+    keep_recent: int = 48_000
     retries: int = 3
     retry_delay_s: float = 2.0
 
@@ -215,8 +219,11 @@ class AgentLoop:
         span: Span | None = None,
         role: str = "main",
         hooks: LoopHooks | None = None,
+        still_open: Callable[[], str] | None = None,
     ) -> None:
         self._tools = tools
+        # What a summary must not lose, whatever it says: steps left, commands that still run.
+        self._still_open = still_open or str
         self._gate = gate
         self._hooks = hooks or NoHooks()
         self._context = context
@@ -240,7 +247,11 @@ class AgentLoop:
         # The share of the latest request read from the provider's cache.
         self._hit: float | None = None
         self._window = self._limits.context_window
+        # Whether somebody said so: the host's settings or the provider. Otherwise it is assumed.
+        self._window_known = self._window is not None
+        self._learning: asyncio.Task[bool] | None = None
         self._compact_requested = False
+        self._compacting = False
         self._compaction_failed = False
         self._verify_compaction = False
         self._runner = ToolRunner(
@@ -258,6 +269,12 @@ class AgentLoop:
 
     def take_spending(self) -> tuple[Spend, ...]:
         return self._models.take_spending()
+
+    def lend(self, provider: LLMProvider) -> None:
+        self._models.lend(provider)
+
+    def give_back(self, provider: LLMProvider) -> None:
+        self._models.give_back(provider)
 
     @property
     def provider(self) -> LLMProvider:
@@ -299,6 +316,7 @@ class AgentLoop:
         self._models.swap(provider, helper)
         self._limits = replace(self._limits, context_window=context_window)
         self._window = context_window
+        self._window_known = context_window is not None
         self._conversation = [
             message.model_copy(update={"native": None})
             if isinstance(message, AssistantTurn) and message.native is not None
@@ -310,6 +328,8 @@ class AgentLoop:
         self._compaction_failed = False
 
     async def close(self) -> None:
+        if self._learning is not None:
+            self._learning.cancel()
         await self._models.close()
 
     @property
@@ -329,7 +349,9 @@ class AgentLoop:
         return limit if isinstance(limit, int) else None
 
     def request_compaction(self) -> None:
-        self._compact_requested = True
+        # One that is being made now is what they asked for.
+        if not self._compacting:
+            self._compact_requested = True
 
     @property
     def cache_ttl_s(self) -> float | None:
@@ -338,10 +360,15 @@ class AgentLoop:
         return ttl if isinstance(ttl, (int, float)) and ttl > 0 else None
 
     def fill(self) -> ContextFill:
-        window = self._window or FALLBACK_WINDOW
+        window = self._window or self._assumed_window()
         tokens = self._tokens()
         return ContextFill(
-            tokens, window, self._threshold_of(window) / window, self._parts(tokens), self._hit
+            tokens,
+            window,
+            self._threshold_of(window) / window,
+            self._parts(tokens),
+            self._hit,
+            window_known=self._window_known,
         )
 
     @property
@@ -358,6 +385,10 @@ class AgentLoop:
         try:
             yield await self._compact(None, cancel, reason=reason)
         except CompactionFailed as error:
+            if cancel.is_set():
+                self._end(span, RunEndReason.ABORTED, "")
+                yield RunEnd(RunEndReason.ABORTED, self._usage)
+                return
             self._end(span, RunEndReason.ERROR, str(error))
             yield RunEnd(RunEndReason.ERROR, self._usage, f"compaction failed: {error}")
             return
@@ -418,6 +449,10 @@ class AgentLoop:
         self._notes.append(turn)
         return True
 
+    def tell(self, turn: NotesTurn) -> None:
+        """What the host itself did, before the next prompt; said again when it is done again."""
+        self._notes.append(turn)
+
     def load_tools(self, names: Sequence[str]) -> None:
         """Declare deferred tools loaded in an earlier session, before the next run."""
         self._tools.load(names)
@@ -427,7 +462,7 @@ class AgentLoop:
         self._shared = any(
             isinstance(message, NotesTurn)
             and not message.source.startswith(PLUGIN_SOURCE)
-            and message.source != CHAT_SOURCE
+            and message.source not in {CHAT_SOURCE, HARNESS_SOURCE}
             for message in conversation
         )
         self._context_tokens = 0
@@ -449,7 +484,7 @@ class AgentLoop:
 
     async def run(self, prompt: UserTurn, *, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
         """One run: model turns and their tool calls, until the model stops or a limit ends it."""
-        span = self._begin("run", " ".join(prompt.text.split())[:200])
+        span = self._begin("run", " ".join((prompt.shown or prompt.text).split())[:200])
         if span is not self._under:
             span.set(input=clip(prompt.text, INPUT_CHARS))
         ending: RunEnd | None = None
@@ -471,6 +506,7 @@ class AgentLoop:
         self._conversation.extend(self._notes)
         self._notes.clear()
         self._append_prompt(prompt)
+        self._runner.prompt_id = prompt.id
         self._usage = Usage()
         self.spend("main", "", Usage(), uses=1)
         self._gate.begin_run()
@@ -479,7 +515,13 @@ class AgentLoop:
         self._compaction_failed = False
         self._verify_compaction = False
         recovering = False
+        answered = False
+        # A run nobody asked for may end without a word.
+        unasked = prompt.unasked
         nudges = 0
+        # Known before the first call, a long conversation is summarized before it is sent to a
+        # model it does not fit.
+        await self._window_by_now()
         repeats = Repeats(self._limits.repeat_limit)
         try:
             for _ in range(self._limits.max_turns):
@@ -497,6 +539,9 @@ class AgentLoop:
                 except ContextOverflow as error:
                     yield MessageEnd(turn.message_id, "", "")
                     if recovering:
+                        # A summary keeps the newest part, and a PDF there may alone be too much.
+                        if self._drop_images(str(error)):
+                            continue
                         yield RunEnd(RunEndReason.ERROR, self._usage, str(error))
                         return
                     recovering = True
@@ -505,19 +550,27 @@ class AgentLoop:
                         yield await self._compact(prompt, cancel, "overflow")
                         yield self.fill()
                     except CompactionFailed as failure:
+                        if cancel.is_set():
+                            yield RunEnd(RunEndReason.ABORTED, self._usage)
+                            return
+                        if self._drop_images(str(error)):
+                            continue
                         yield RunEnd(RunEndReason.ERROR, self._usage, f"context is full: {failure}")
                         return
                     continue
                 except ProviderError as error:
                     yield MessageEnd(turn.message_id, "".join(turn.text), "".join(turn.thinking))
                     reason = str(error)
-                    if _about_media(reason) and self._drop_images():
-                        reason = f"{reason} (the images were removed so the session can go on)"
+                    if _about_media(reason) and self._drop_images(reason):
+                        continue
                     yield RunEnd(RunEndReason.ERROR, self._usage, reason)
                     return
                 recovering = False
-                await self._learn_window()
+                if await self._window_by_now():
+                    yield self.fill()
+                self._window = self._window or self._assumed_window()
                 assistant = turn.assistant()
+                answered = answered or bool(assistant.text.strip() or assistant.tool_calls)
                 if assistant.text or assistant.tool_calls or not cancel.is_set():
                     self._conversation.append(assistant)
                 yield MessageEnd(turn.message_id, assistant.text, "".join(turn.thinking))
@@ -536,6 +589,10 @@ class AgentLoop:
                     if limit := self._gate.turn_limit(usage=self._usage, provenance=provenance):
                         yield RunEnd(RunEndReason.LIMIT, self._usage, limit)
                         return
+                    if not assistant.tool_calls:
+                        # A model asked again must have something to answer: some refuse a request
+                        # that ends with their own words.
+                        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CUT_SHORT))
                     continue
                 ended: list[ToolResult] = []
                 circling: list[bool] = []
@@ -578,13 +635,18 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=NUDGE))
                     continue
                 if not has_tool_calls and not queued:
-                    yield RunEnd(RunEndReason.STOP, self._usage)
+                    if answered or unasked:
+                        yield RunEnd(RunEndReason.STOP, self._usage)
+                    else:
+                        yield RunEnd(RunEndReason.ERROR, self._usage, "the model answered nothing")
                     return
                 if queued:
                     yield Delivered(tuple(message.id for message in queued))
                 for message in queued:
+                    unasked = unasked and message.unasked
                     provenance = merge(provenance, message.provenance)
                     self._append_prompt(message)
+                    self._runner.prompt_id = message.id
                 if queued:
                     # A guest's prompt that joined the run makes it a guest's from here on.
                     self._prompt = (self._sections(provenance), self._prompt[1])
@@ -748,26 +810,49 @@ class AgentLoop:
         return self._threshold_of(self._window) if self._window is not None else None
 
     def _tokens(self) -> int:
-        """The provider's last count of the prompt, plus an estimate of what came after it."""
+        """The provider's last count of the prompt, plus an estimate of what came after it; before
+        any count, an estimate of all of it."""
+        counted = self._context_tokens or head_tokens(*self._prompt_parts())
         added = self._conversation[self._measured :]
-        return self._context_tokens + sum(estimate_tokens(message) for message in added)
+        return counted + sum(estimate_tokens(message) for message in added)
 
-    async def _learn_window(self) -> None:
+    async def learn_window(self) -> bool:
+        """Ask the provider how much its model takes in; whether that was news. The host's own
+        setting stands."""
         if self._limits.context_window is not None:
-            return
-        ask = getattr(self._models.main.inner, "context_window", None)
+            return False
+        provider = self._models.main.inner
+        ask = getattr(provider, "context_window", None)
         learned = await ask() if ask is not None else None
-        if learned:
-            self._window = learned
-        elif self._window is None:
-            self._window = FALLBACK_WINDOW
+        if not learned or provider is not self._models.main.inner:
+            return False  # it does not know, or the model was changed in the meantime
+        news = (learned, True) != (self._window, self._window_known)
+        self._window, self._window_known = learned, True
+        return news
+
+    async def _window_by_now(self) -> bool:
+        """`learn_window` for a run, which never waits for it: an answer that takes a request is
+        picked up by a later step."""
+        if self._learning is None:
+            self._learning = asyncio.create_task(self.learn_window(), name="learn-window")
+        done, _ = await asyncio.wait({self._learning}, timeout=0)
+        if not done:
+            return False
+        learned, self._learning = self._learning.result(), None
+        return learned
+
+    def _assumed_window(self) -> int:
+        least = getattr(self._models.main.inner, "least_window", None)
+        return least if isinstance(least, int) else FALLBACK_WINDOW
 
     def _should_compact(self) -> bool:
         if len(self._conversation) < 2:
             return False
         if self._compact_requested:
             return True
-        # Until the first call says how big the window is, only an overflow compacts.
+        if self._verify_compaction:
+            return False  # just done: the next call says what it brought
+        # Until somebody says how big the window is, only an overflow compacts.
         threshold = self._threshold()
         return not self._compaction_failed and threshold is not None and self._tokens() >= threshold
 
@@ -789,6 +874,15 @@ class AgentLoop:
     ) -> Compacted:
         """Summarize the older part of the conversation and keep the newest part as it is."""
         self._compact_requested = False
+        self._compacting = True
+        try:
+            return await self._compact_now(prompt, cancel, reason)
+        finally:
+            self._compacting = False
+
+    async def _compact_now(
+        self, prompt: UserTurn | None, cancel: asyncio.Event, reason: str
+    ) -> Compacted:
         first = self._conversation[0] if self._conversation else None
         previous = first.text if isinstance(first, SummaryTurn) else None
         start = 1 if previous is not None else 0
@@ -801,7 +895,7 @@ class AgentLoop:
             summary, role = written, "hook"
         else:
             summary, role = await self._summarize(history, previous, cancel)
-        summary = with_files(summary, history, previous)
+        summary = with_files(summary, history, previous, self._still_open())
         tail = self._conversation[end:]
         before = self._tokens()
         self._conversation = compacted(summary, tail, prompt)
@@ -952,18 +1046,29 @@ class AgentLoop:
     def _answer(self, call: ToolCallRequest, result: ToolResult) -> None:
         self._conversation.append(
             ToolResultTurn(
-                call_id=call.id, name=call.name, content=result.content, is_error=result.is_error
+                call_id=call.id,
+                name=call.name,
+                content=result.content,
+                is_error=result.is_error,
+                images=result.images,
             )
         )
 
-    def _drop_images(self) -> bool:
-        """Forget every image, so one the model cannot read does not fail each later request."""
+    def _drop_images(self, reason: str) -> bool:
+        """Forget every picture and PDF, so one the provider does not take does not end this run
+        and each later one. The agent is told why, and can make a smaller copy."""
         dropped = False
         for index, message in enumerate(self._conversation):
-            if isinstance(message, UserTurn) and message.images:
-                note = f"{message.text}\n\n[{len(message.images)} image(s) removed: unreadable]"
-                self._conversation[index] = message.model_copy(update={"images": (), "text": note})
-                dropped = True
+            if not isinstance(message, UserTurn | ToolResultTurn) or not message.images:
+                continue
+            field = "text" if isinstance(message, UserTurn) else "content"
+            removed = (
+                f"[{len(message.images)} picture(s) or PDF(s) removed: the request with them was "
+                f"refused: {reason}]"
+            )
+            note = f"{getattr(message, field)}\n\n{removed}"
+            self._conversation[index] = message.model_copy(update={"images": (), field: note})
+            dropped = True
         return dropped
 
     def _settle(self) -> None:

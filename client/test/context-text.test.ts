@@ -8,6 +8,7 @@ describe("/context", () => {
       window: 200_000,
       compact_at: 0.9,
       hit: 0.2,
+      window_known: true,
       parts: [
         { kind: "system", name: null, tokens: 2_000 },
         { kind: "tool_results", name: "read", tokens: 30_000 },
@@ -17,7 +18,7 @@ describe("/context", () => {
       "context",
       "  read results  30K  15%",
       "  system prompt  2K  1%",
-      "  total 40K of 200K, summarized at 90%",
+      "  total 40K, summarized at 180K, the model holds 200K",
       "  latest request 20% cached, most of it sent at full price",
     ]);
   });

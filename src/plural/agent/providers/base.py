@@ -139,6 +139,23 @@ def retry_after_s(headers: Mapping[str, str]) -> float | None:
     return None
 
 
+def whole(text: str) -> str:
+    """Text in whole characters: two halves of an emoji that arrived apart are joined, and half of
+    one that stands alone is replaced. Text with a half in it can be neither stored nor sent."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    return text
+
+
+def no_connection(error: Exception, host: str) -> str:
+    """Why a service was not reached, in the words of what tried: a refused port, a name nobody
+    knows, a certificate, a line cut in the middle of an answer."""
+    why = str(error.__cause__ or "").strip() or str(error)
+    return f"no connection to {host}: {why}"
+
+
 RETRYABLE_STATUS: Final = frozenset({408, 409, 429})
 
 

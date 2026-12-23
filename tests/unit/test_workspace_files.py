@@ -1,10 +1,14 @@
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
-from tests.system_env import unix_only
+from tests.system_env import full_disk, unix_only
 
-from plural.storage.workspace_files import SHOWN_BYTES, NotShown, read_in
+from plural.storage import workspace_files
+from plural.storage.workspace_files import SHOWN_BYTES, NotShown, read_in, write_in
 
 
 @unix_only
@@ -71,3 +75,98 @@ def test_a_link_below_is_not_followed_out_of_the_folder(tmp_path: Path) -> None:
     (below / "secret.txt").symlink_to(tmp_path / "secret.txt")
     with pytest.raises(NotShown, match="no such file"):
         read_in(tmp_path / "work", "secret.txt")
+
+
+@unix_only
+def test_a_shown_file_is_changed_where_it_is(tmp_path: Path) -> None:
+    script = tmp_path / "run.sh"
+    script.write_bytes("echo é\r\n".encode())
+    script.chmod(0o755)
+    (tmp_path / "link.sh").symlink_to(script)
+    shown = read_in(tmp_path, "link.sh")
+    assert shown.version is not None
+    version = write_in(tmp_path, shown.path, "echo ü\r\n", shown.version)
+    assert script.read_bytes() == "echo ü\r\n".encode()
+    assert script.stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "link.sh").is_symlink()
+    assert read_in(tmp_path, "run.sh").version == version
+
+
+@unix_only
+def test_a_change_the_disk_has_no_room_for_leaves_the_file(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("old\n" * 2000)
+    shown = read_in(tmp_path, "a.md")
+    assert shown.version is not None
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        write_in(tmp_path, "a.md", "new\n" * 2000, shown.version)
+    assert read_in(tmp_path, "a.md") == shown
+
+
+def test_a_file_changed_since_it_was_shown_is_left_alone(tmp_path: Path) -> None:
+    file = tmp_path / "a.go"
+    file.write_text("package a\n")
+    shown = read_in(tmp_path, "a.go")
+    assert shown.version is not None
+    file.write_text("package b\n")
+    with pytest.raises(NotShown) as refused:
+        write_in(tmp_path, "a.go", "package c\n", shown.version)
+    assert refused.value.code == "file_changed"
+    assert file.read_text() == "package b\n"
+
+
+def test_only_a_shown_file_can_be_changed(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    (folder / "below").mkdir(parents=True)
+    (tmp_path / "outside.txt").write_text("no")
+    (folder / "link.txt").symlink_to(tmp_path / "outside.txt")
+    (folder / ".env").write_text("A=1")
+    (folder / "below" / "a.py").write_text("x")
+    # Not looked for by name either: a change goes to the path the file was shown under.
+    refusals = {
+        "../outside.txt": "outside",
+        "link.txt": "outside",
+        ".env": "protected",
+        "a.py": "no_file",
+        "new.py": "no_file",
+        "": "bad_path",
+    }
+    for path, code in refusals.items():
+        with pytest.raises(NotShown) as refused:
+            write_in(folder, path, "yes", "0" * 64)
+        assert refused.value.code == code
+    assert (tmp_path / "outside.txt").read_text() == "no"
+    assert (folder / ".env").read_text() == "A=1"
+    assert not (folder / "new.py").exists()
+
+
+def test_a_file_a_change_would_damage_has_no_version(tmp_path: Path) -> None:
+    (tmp_path / "big.txt").write_text("x" * (SHOWN_BYTES + 1))
+    (tmp_path / "old.txt").write_bytes(b"caf\xe9\n")
+    assert read_in(tmp_path, "big.txt").version is None
+    assert read_in(tmp_path, "old.txt").version is None
+
+
+def test_of_two_that_save_one_version_at_once_the_second_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.md").write_text("old")
+    version = read_in(tmp_path, "a.md").version
+    assert version is not None
+    write, both = workspace_files.write_file, threading.Barrier(2)
+
+    def slowly(path: Path, data: bytes) -> None:
+        # Where the other one would be let in, if it could.
+        with suppress(threading.BrokenBarrierError):
+            both.wait(0.3)
+        write(path, data)
+
+    def save(text: str) -> str:
+        try:
+            write_in(tmp_path, "a.md", text, version)
+        except NotShown as refused:
+            return refused.code
+        return "saved"
+
+    monkeypatch.setattr(workspace_files, "write_file", slowly)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(save, ("one", "two"))) == ["file_changed", "saved"]

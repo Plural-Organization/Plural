@@ -60,6 +60,8 @@ BRIDGE_LOADER = (
     "if(e.source!==parent||!d||d.from!=='plural-preview-bridge')return;"
     "removeEventListener('message',l);(0,eval)(d.code)})</script>"
 )
+# What a person who only watches may ask the host's own server.
+_LOOKING = frozenset({"GET", "HEAD"})
 _COOKIE_SCOPE = frozenset({"domain", "path", "samesite", "secure"})
 # After `<head>`, or else after `<html>` or the doctype, so the page keeps its standards mode.
 _ANCHORS = (
@@ -118,9 +120,12 @@ def _refusal(status: int, text: str) -> Reply:
 
 
 class PreviewProxy:
-    def __init__(self, room: str, *, online: Callable[[str], bool]) -> None:
+    def __init__(
+        self, room: str, *, online: Callable[[str], bool], only_watches: Callable[[str], bool]
+    ) -> None:
         self._room = room
         self._online = online
+        self._only_watches = only_watches
         self._port: int | None = None
         self._grants: dict[str, str] = {}
         # A dev page asks for its modules all at once; past this many they wait their turn.
@@ -161,6 +166,8 @@ class PreviewProxy:
         # A link works while its holder is in the session: one who left or was removed loses it.
         if port is None or holder is None or not self._online(holder):
             return _refusal(404, "this preview is no longer shared")
+        if method not in _LOOKING and self._only_watches(holder):
+            return _refusal(403, "you are watching: this preview only shows you its pages")
         prefix = f"/p/{self._room}/{parts[3]}"
         try:
             path = resource_path("/" + (parts[4] if len(parts) == 5 else ""))

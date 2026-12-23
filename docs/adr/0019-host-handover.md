@@ -55,9 +55,15 @@ own computer. The old host stops, and is a participant in the room it hosted.
    approvers (ADR 0018) and asks about each person who opens the room link (`admission` is
    `approve`), whatever the old host had set. A private message the successor was neither side of is
    in the pack without its text, so the old host's guests stay private from the new one.
+   What the model was sent (the system prompt with the old host's own notes, which a guest never
+   sees in a trace) is not in the pack either. The link to watch and `team` sharing of briefings
+   end with the old host's seat.
+   A room shown in a channel is not handed over: the hub knows it by its owner's account and key,
+   so the owner takes it off the channel first. Nor is one handed to an older Plural, which would not
+   know every event in the log: it is refused before anything is packed.
 9. A takeover that fails gives the offer back and leaves the successor's computer as it was. A computer
    that already has a session under the room's id, because it hosted the room before, sets that copy aside
-   (`<room>.db.before-takeover-<time>`) and never deletes it, so a seat can be handed back.
+   (`<room>.db.before-takeover-<time>`) and deletes it only with the session itself, so a seat can be handed back.
 
 ## Consequences
 

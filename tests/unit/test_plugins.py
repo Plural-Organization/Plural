@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from tests.loop_support import turn
+from tests.system_env import unix_only
 
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import MessageEnd, ToolEnd, ToolOutput, ToolStart
@@ -144,6 +145,18 @@ async def test_run_returns_output_and_reports_failures(tmp_path: Path) -> None:
     with pytest.raises(PluginError, match="did not finish"):
         await ctx.run("sleep", "5", timeout_s=0.1)
     await asyncio.sleep(0)
+
+
+@unix_only
+async def test_a_program_ends_with_the_call_that_ran_it(tmp_path: Path) -> None:
+    ctx = context(tmp_path, Inbox())
+    call = asyncio.create_task(ctx.run("sh", "-c", "touch began; (sleep 0.5; touch late) & wait"))
+    while not (tmp_path / "began").exists():
+        await asyncio.sleep(0.02)
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+    await asyncio.sleep(0.8)
+    assert not (tmp_path / "late").exists()
 
 
 TOOLS = """
@@ -696,15 +709,22 @@ async def test_only_the_host_switches_the_model_from_a_command(tmp_path: Path) -
 class FakeHub:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.connected: set[str] = set()
+        self.broken: set[str] = set()
 
     def views(self) -> tuple[object, ...]:
         return ()
 
     def attach(self, name: str, spec: ServerSpec) -> None:
         self.calls.append(("attach", f"{name}:{spec.where()}"))
+        self.connected.add(name)
 
     async def detach(self, name: str) -> None:
         self.calls.append(("detach", name))
+        self.connected.discard(name)
+
+    def down(self, name: str) -> bool:
+        return name in self.broken or name not in self.connected
 
 
 async def test_a_plugin_connects_mcp_servers_while_it_is_loaded(tmp_path: Path) -> None:
@@ -722,6 +742,15 @@ async def test_a_plugin_connects_mcp_servers_while_it_is_loaded(tmp_path: Path) 
     plugins.load()
     await plugins.servers_ready()
     assert len(hub.calls) == 1
+
+    # One that did not start is tried again by a reload, though nothing in the plugin changed.
+    hub.broken.add("tickets")
+    plugins.load()
+    await plugins.servers_ready()
+    assert hub.calls[1:] == [("detach", "tickets"), ("attach", "tickets:tickets-mcp --fast")]
+    hub.broken.clear()
+    del hub.calls[1:]
+
     (directory / "tickets.py").write_text(source.format("--slower"))
     plugins.load()
     await plugins.servers_ready()
@@ -783,3 +812,19 @@ def test_a_plugin_tool_says_in_its_own_words_what_a_call_does(tmp_path: Path) ->
     assert tools["ticket"].prepare({"key": "PLR-1"}).subject == "ticket PLR-1"
     # When its words fail, the arguments say it.
     assert tools["broken"].prepare({"key": "PLR-1"}).subject == '{"key": "PLR-1"}'
+
+
+async def test_a_plugin_with_a_server_loads_on_a_worker_thread(tmp_path: Path) -> None:
+    """The host loads plugins off the event loop; a plugin that adds a server must not need one."""
+    hub = FakeHub()
+    directory = tmp_path / "plugins"
+    directory.mkdir()
+    (directory / "notes.py").write_text(
+        'def setup(plural):\n    plural.mcp("notes", command="notes-mcp")\n'
+    )
+    plugins = PluginHost(directory, workspace=tmp_path, mcp=hub)  # pyright: ignore[reportArgumentType]
+
+    await asyncio.to_thread(plugins.load)
+    await plugins.servers_ready()
+
+    assert hub.calls == [("attach", "notes:notes-mcp")]

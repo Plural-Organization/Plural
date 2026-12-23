@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { base64url, Channel, ChannelUnsupported, ephemeral, HostSilent, parseLink, SessionClient, sign, UnexpectedHost } from "../src";
+import { base64url, Channel, ChannelUnsupported, ephemeral, HostSilent, parseLink, SessionClient, sign, UnexpectedHost, type HubProof } from "../src";
 import { Wire } from "../src/wire";
 
 // A link that is open but carries nothing back, as a socket left over from another network.
@@ -220,4 +220,86 @@ test("a revoked device with nothing else to come in with ends in the host's word
     device: async () => ({ key: "phone", privateKey: pair.privateKey }),
   });
   await expect(client.events().next()).rejects.toThrow("pair it again");
+});
+
+test.each([
+  ["There is no room, says the relay.", "There is no room, says the relay."],
+  // A relay from before 0.4.15 gives no reason.
+  ["", "There is no room in this session right now. You get in as soon as there is."],
+])("a relay with no place for one more: the person reads why and the client waits (%j)", async (reason, read) => {
+  let opened = 0;
+  class FullSocket extends SilentSocket {
+    constructor() {
+      super();
+      opened += 1;
+      setTimeout(() => this.dispatchEvent(Object.assign(new Event("close"), { code: 4429, reason })), 1);
+    }
+    close(): void {}
+  }
+  vi.stubGlobal("WebSocket", FullSocket);
+  const hub = () => new Promise<HubProof>((resolve) => setTimeout(() => resolve({} as HubProof), 50));
+  for (const [key, options] of [[null, {}], ["A".repeat(43), {}], [null, { hub }]] as const) {
+    opened = 0;
+    const client = new SessionClient({ ...parseLink("ws://localhost/r_1?invite=a"), key }, { name: "Me", client: { kind: "test", version: "0" }, ...options });
+    void client.events().next();
+    await vi.waitFor(() => expect(client.refusal).toBe(read));
+    // A connection that only broke is tried again after a quarter of a second.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(opened).toBe(1);
+    client.close();
+  }
+});
+
+test("a room whose computer is away is asked for rarely, and one that only broke off soon", async () => {
+  vi.useFakeTimers();
+  let opened = 0;
+  let code = 4404;
+  class AwaySocket extends SilentSocket {
+    constructor() {
+      super();
+      opened += 1;
+      setTimeout(() => this.dispatchEvent(Object.assign(new Event("close"), { code, reason: "" })), 1);
+    }
+    close(): void {}
+  }
+  vi.stubGlobal("WebSocket", AwaySocket);
+  const knocks = async (closing: number) => {
+    [opened, code] = [0, closing];
+    const client = new SessionClient(parseLink("ws://localhost/r_1?token=a"), { name: "Me", client: { kind: "test", version: "0" } });
+    void client.events().next();
+    await vi.advanceTimersByTimeAsync(300_000);
+    client.close();
+    return opened;
+  };
+  expect(await knocks(4404)).toBeLessThan(30);
+  expect(await knocks(1006)).toBeGreaterThan(100);
+  vi.useRealTimers();
+});
+
+test("a request on a slow link waits while its data still goes out, and gives up when nothing moves", async () => {
+  vi.useFakeTimers();
+  class SlowSocket extends SilentSocket {
+    bufferedAmount = 0;
+    send(text?: string): void {
+      this.bufferedAmount += text?.length ?? 0;
+    }
+  }
+  let socket!: SlowSocket;
+  vi.stubGlobal("WebSocket", class extends SlowSocket {
+    constructor() {
+      super();
+      socket = this;
+    }
+  });
+  const wire = await Wire.open("ws://localhost", "r_1", null);
+  const outcome = expect(wire.request({ type: "prompt.submit", text: "x".repeat(4000) }, null)).rejects.toThrow("request timed out");
+  for (let second = 0; second < 40; second += 1) {
+    await vi.advanceTimersByTimeAsync(1000);
+    socket.bufferedAmount -= 100;
+  }
+  expect(socket.closed).toBe(false);
+  await vi.advanceTimersByTimeAsync(17_000);
+  expect(socket.closed).toBe(true);
+  await outcome;
+  expect(vi.getTimerCount()).toBe(0);
 });

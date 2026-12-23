@@ -16,8 +16,9 @@ export const ATTACH_LIMITS: Readonly<Record<AttachKind, number>> = {
   text: 10_000_000,
 };
 
-/** How much of a file goes in one file.attach: base64 of it stays well under the 4 MB frame. */
-export const PART_BYTES = 2_000_000;
+/** How much of a file goes in one file.attach: small enough that a slow link answers it in time, and the
+ * biggest file stays under the 64 parts a host takes. */
+export const PART_BYTES = 500_000;
 
 const starts = (data: Uint8Array, bytes: readonly number[], at = 0): boolean => bytes.every((byte, index) => data[at + index] === byte);
 

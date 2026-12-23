@@ -20,7 +20,7 @@ const version: Check = (value) => typeof value === "string" && /^\d+\.\d+\.\d+(-
 export const HEARD_FROM = ["x", "product_hunt", "hacker_news", "telegram", "github", "friend", "other"] as const;
 export type HeardFrom = (typeof HEARD_FROM)[number];
 
-export const ONBOARDING_STEPS = ["welcome", "engine", "account", "ai", "done"] as const;
+export const ONBOARDING_STEPS = ["welcome", "engine", "account", "ai", "import", "done"] as const;
 
 const ROLE = oneOf("host", "participant", "viewer");
 

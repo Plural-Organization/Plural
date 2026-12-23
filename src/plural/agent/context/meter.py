@@ -26,14 +26,31 @@ def signature(call: ToolCallRequest) -> str:
     return f"{call.name}:{json.dumps(call.args, sort_keys=True)}"
 
 
+def text_tokens(text: str) -> int:
+    """About four bytes a token: a quarter of the characters of English and code, half of those of
+    Russian or Kazakh, which take that many more tokens."""
+    return (len(text) if text.isascii() else len(text.encode(errors="replace"))) // 4
+
+
 def estimate_tokens(message: Message) -> int:
     match message:
         case UserTurn(text=text, images=images):
-            return len(text) // 4 + IMAGE_TOKENS * len(images)
-        case ToolResultTurn(content=text) | SummaryTurn(text=text) | NotesTurn(text=text):
-            return len(text) // 4
+            return text_tokens(text) + IMAGE_TOKENS * len(images)
+        case ToolResultTurn(content=text, images=images):
+            return text_tokens(text) + IMAGE_TOKENS * len(images)
+        case SummaryTurn(text=text) | NotesTurn(text=text):
+            return text_tokens(text)
         case AssistantTurn(text=text, tool_calls=calls):
-            return (len(text) + sum(len(signature(call)) for call in calls)) // 4
+            return text_tokens(text) + sum(text_tokens(signature(call)) for call in calls)
+
+
+def tools_tokens(tools: Sequence[ToolSchema]) -> int:
+    return sum(len(tool.model_dump_json()) for tool in tools) // 4
+
+
+def head_tokens(sections: Sections, tools: Sequence[ToolSchema]) -> int:
+    """What every request starts with, before a word of the conversation."""
+    return sum(text_tokens(text) for _, text in sections) + tools_tokens(tools)
 
 
 def part_of(message: Message) -> tuple[ContextPartKind, str | None]:
@@ -60,8 +77,8 @@ def context_parts(
     counted the prompt. Before its first call it has not counted the system prompt and tools."""
     sizes: dict[tuple[ContextPartKind, str | None], int] = {}
     for kind, text in sections:
-        sizes[kind, None] = sizes.get((kind, None), 0) + len(text) // 4
-    sizes[ContextPartKind.TOOLS, None] = sum(len(tool.model_dump_json()) for tool in tools) // 4
+        sizes[kind, None] = sizes.get((kind, None), 0) + text_tokens(text)
+    sizes[ContextPartKind.TOOLS, None] = tools_tokens(tools)
     for message in conversation:
         key = part_of(message)
         sizes[key] = sizes.get(key, 0) + estimate_tokens(message)

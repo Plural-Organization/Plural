@@ -1,9 +1,17 @@
 from pathlib import Path
 
-from plural.agent.providers.cli.prompt_cli import Call, Event, PromptCliProvider, as_dict
+from plural.agent.providers.cli.prompt_cli import (
+    ARGUMENT_WINDOW,
+    Call,
+    Event,
+    PromptCliProvider,
+    as_dict,
+)
 
 
 class CopilotCliProvider(PromptCliProvider):
+    prompt_in_argument = True
+    least_window = min(ARGUMENT_WINDOW, 128_000)
     adapter = "copilot_cli"
     label = "GitHub Copilot CLI"
     binary = "copilot"

@@ -7,13 +7,14 @@ import sqlite3
 from collections.abc import Callable, Coroutine, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path, PurePath
 
 import structlog
 from pydantic import ValidationError
 
+from plural import __version__
 from plural.agent.loop import events as agent
 from plural.agent.loop.loop import BriefingFailed
 from plural.agent.loop.messages import Message, NotesTurn, UserTurn, chat_lines
@@ -24,6 +25,7 @@ from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
 from plural.agent.tools.base import ToolError
+from plural.agent.tools.core.bash import Shells
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
 from plural.agent.tools.extra.people import Helper
 from plural.core import (
@@ -44,6 +46,7 @@ from plural.core.errors import (
     Forbidden,
     Invalid,
     NotFound,
+    TryLater,
     Unauthorized,
 )
 from plural.core.ports import Clock, EventStore, IdGenerator
@@ -67,8 +70,10 @@ from plural.host.attachments import (
     size_text,
 )
 from plural.host.briefing import BriefingService
+from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
+from plural.host.history import restored_note
 from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
 from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
@@ -84,6 +89,7 @@ from plural.host.inbox import (
     DevicePairAnswered,
     Disconnected,
     DisconnectExpired,
+    ForeignNews,
     HandoverLapsed,
     HostDisplaced,
     HubAnswered,
@@ -109,12 +115,16 @@ from plural.host.inbox import (
     Reconfigure,
     RelayStateChanged,
     RenewTokens,
+    ShellsChanged,
     SkillsReply,
     SkillsUpdated,
+    StepsShown,
     TypingExpired,
+    WindowLearned,
 )
 from plural.host.inbox_text import item_text
 from plural.host.invites import InviteBook, RoomLink
+from plural.host.jobs import JOB, JOBS_IN_A_ROW, job_text, job_title
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
@@ -129,7 +139,9 @@ from plural.host.policy_gate import HostPolicyGate
 from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
 from plural.host.room_questions import PLURAL_PEER, RoomQuestions
+from plural.host.system import wait_until
 from plural.host.transport.base import Connection
+from plural.host.undo import FileUndo, given
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
@@ -142,6 +154,7 @@ from plural.protocol.commands import (
     ApprovalRespond,
     ApproverSet,
     AttachmentFetch,
+    BackgroundStop,
     BoardClear,
     BoardDraw,
     BoardErase,
@@ -161,6 +174,7 @@ from plural.protocol.commands import (
     DelegationFinish,
     DelegationProgress,
     FileAttach,
+    FilesRestore,
     GuestAgentSet,
     HelperSet,
     HistoryGet,
@@ -218,6 +232,7 @@ from plural.protocol.events import (
     ApproverChanged,
     AttachmentAdded,
     AttachmentData,
+    BackgroundChanged,
     BoardCleared,
     BoardErased,
     BoardMoved,
@@ -238,6 +253,7 @@ from plural.protocol.events import (
     ErrorRaised,
     Event,
     EventRecord,
+    FilesRestored,
     GuestAgentChanged,
     HelperChanged,
     HostHandedOver,
@@ -281,11 +297,13 @@ from plural.protocol.events import (
     RunEnded,
     RunStarted,
     SessionForked,
+    SessionLive,
     SessionSnapshot,
     SessionSwitch,
     SessionWelcome,
     SkillsChanged,
     SkillsFound,
+    StepsChanged,
     ToolEnded,
     ToolOutput,
     ToolsLoaded,
@@ -333,6 +351,8 @@ from plural.protocol.models import (
     SkillScope,
     Span,
     SpanKind,
+    StepState,
+    StepView,
     Usage,
     UsageLine,
 )
@@ -342,9 +362,11 @@ from plural.protocol.preview import (
     PreviewTarget,
     SiteTarget,
 )
+from plural.protocol.relay import NO_ROOM
 from plural.security import device_proof
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
-from plural.storage.sessions import fork_session, read_session, session_path
+from plural.storage.imports import IMPORTED_AS_OF, exchange_events, newest
+from plural.storage.sessions import WATCHING, fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
 
@@ -396,6 +418,9 @@ DEVICE_POLL_S = 1.0
 DEVICE_RECHECK_S = 30.0
 
 PLAN_NOTE = prompt("plan")
+# Someone who missed more events than this gets the session as it is now, in one message: each event
+# is a message of its own, and that many at once are more than their line's queue holds.
+MAX_CATCH_UP = 500
 MAX_REPLY_CHARS = 8000
 MAX_DISPLAY_CHARS = 500
 MAX_SHOWN_CHARS = 20_000
@@ -422,7 +447,7 @@ def _check_points(kind: BoardShape, points: tuple[float, ...]) -> None:
 class Knock:
     request_id: str
     connection: Connection
-    name: str
+    need: NeedsApproval
     timer: asyncio.TimerHandle
 
 
@@ -469,6 +494,8 @@ class SessionActor:
         plugins: PluginHost | None = None,
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
+        sandbox: bool = False,
+        undo: FileUndo | None = None,
         confirm: Confirm | None = None,
         typing_ttl_s: float = 6.0,
         disconnect_grace_s: float = 5.0,
@@ -483,12 +510,19 @@ class SessionActor:
         idle_compact_at: int = 0,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
+        shells: Shells | None = None,
         imported: BriefingImport | None = None,
         import_url: str | None = None,
         handover_desk: HandoverDesk | None = None,
         handed_over: HostHandedOver | None = None,
         on_displaced: Callable[[], None] | None = None,
+        # The other agent's session this one was continued from, and whether the room is seen by
+        # nobody but the host: what the person does there is theirs until they share it.
+        follower: Follower | None = None,
+        private: Callable[[], bool] = lambda: False,
     ) -> None:
+        self._follower = follower
+        self._private = private
         self._desk = handover_desk
         self._handed_over = handed_over
         self._on_displaced = on_displaced
@@ -497,9 +531,12 @@ class SessionActor:
         self._import_url = import_url
         self._briefing = briefing
         self._ledger = ledger
+        self._shells = shells
         # What the agent changed in the current run, for run_end hooks.
         self._run_changes: ChangeLedger | None = None
         self._hook_prompts: set[str] = set()
+        # How often its own commands may still wake the agent; none once a person stopped it.
+        self._job_wakes = JOBS_IN_A_ROW
         # Plugin status lines waiting for their one-a-second slot, and when each last changed.
         self._lines_waiting: dict[str, str] = {}
         self._lines_at: dict[str, float] = {}
@@ -577,13 +614,18 @@ class SessionActor:
         self._typing: dict[str, asyncio.TimerHandle] = {}
         self._selecting: set[str] = set()
         self._pointing: set[str] = set()
-        self._preview = PreviewProxy(publisher.room, online=publisher.is_online)
+        self._preview = PreviewProxy(
+            publisher.room, online=publisher.is_online, only_watches=self._only_watches
+        )
         self._state = SessionState()
         self._streaming: dict[str, str] = {}
         self._idle_compact_at = idle_compact_at
         self._idle_timer: asyncio.TimerHandle | None = None
         self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        # Whether this computer can keep commands in a box.
+        self._sandbox = sandbox
+        self._undo = undo
 
     @property
     def state(self) -> SessionState:
@@ -602,22 +644,14 @@ class SessionActor:
             with suppress(ValueError, TypeError):
                 off = json.loads(await self._store.meta("agents_off") or "[]")
                 self._agents.set_off({str(name) for name in off})
+        if self._undo is not None:
+            await self._undo.open(records)
         await self._take_the_seat()
         if self._state.preview is not None:
             await self._emit(PreviewChanged(preview=None))
         self._sync_policy()
-        # Chat the agent had not read yet still goes with the next prompt, as its author's words.
-        self._unheard = [
-            (author, posted.text)
-            for posted in history.unheard(records)
-            if (author := self._state.participants.get(posted.author_id)) is not None
-        ]
-        if conversation := await self._history(records):
-            self._agent.restore(conversation)
+        await self._recall(records)
         self._agent.load_tools(self._state.loaded_tools)
-        if self._state.briefings_imported or self._state.handovers:
-            # What an earlier host wrote is, to this one, what a guest wrote (ADR 0019).
-            self._agent.mark_shared()
         if self._ledger is not None:
             for record in records:
                 self._ledger.observe(record.event)
@@ -685,6 +719,9 @@ class SessionActor:
             # turned on by name for the time the host watches, never left on across a restart. One
             # handed the room by another host starts in default, as the mode was that host's choice.
             await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        elif self._state.permission_mode is PermissionMode.SANDBOX and not self._sandbox:
+            # The session came from a computer that had one.
+            await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
         # Like danger mode, trust never survives a restart.
         for person in self._state.trusted:
             await self._emit(
@@ -697,10 +734,54 @@ class SessionActor:
             await self._skills.refresh()
             await self._sync_skills()
         await self._sync_context(self._agent.fill())
+        self._background(self._learn_window())
         await self._sync_mcp()
         await self._sync_agents()
+        # Commands of the host that wrote this log ended with it, or run in the session this one
+        # was forked from.
+        await self._sync_background()
         if self._plugins is not None:
             await self._load_plugins(self._plugins)
+
+    async def _recall(self, records: Sequence[EventRecord]) -> None:
+        """Gives the agent the conversation the records hold."""
+        # Chat the agent had not read yet still goes with the next prompt, as its author's words.
+        self._unheard = [
+            (author, posted.text)
+            for posted in history.unheard(records)
+            if (author := self._state.participants.get(posted.author_id)) is not None
+        ]
+        if conversation := await self._history(records):
+            self._agent.restore(conversation)
+        if self._state.briefings_imported or self._state.handovers:
+            # What an earlier host wrote is, to this one, what a guest wrote (ADR 0019).
+            self._agent.mark_shared()
+
+    def _may_follow(self) -> bool:
+        return self._state.run is None and not self._agent.active and self._private()
+
+    async def _follow(self, follower: Follower, message: ForeignNews) -> None:
+        """Records what was said in the other agent's session as this session's own turns."""
+        if message.since != follower.since or not self._may_follow():
+            return
+        events: list[Event] = []
+        try:
+            for exchange in newest(message.news.exchanges):
+                prompt_id, run_id = self._ids.new("pm_"), self._ids.new("run_")
+                events += exchange_events(exchange, prompt_id, run_id, f"{run_id}_msg")
+            for event in events:
+                event.model_dump_json()
+        except ValueError:
+            # All of it or nothing: half a turn would leave a run that never ends. It is not tried
+            # again, as it would fail the same way.
+            log.exception("follow.unusable")
+            events = []
+        for event in events:
+            await self._emit(event, actor_id=self._host.id)
+        follower.took(message)
+        await self._store.set_meta(IMPORTED_AS_OF, follower.since.isoformat())
+        await self._recall(await self._store.read())
+        await self._sync_context(self._agent.fill())
 
     async def run(self) -> None:
         sweepers: list[asyncio.Task[None]] = []
@@ -708,6 +789,9 @@ class SessionActor:
             self._hub.start()
             sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
         sweepers.append(asyncio.create_task(self._renew_tokens_loop(self._gateway.ttl_s / 2)))
+        if self._follower is not None:
+            following = self._follower.run(self._inbox.put, self._may_follow)
+            sweepers.append(asyncio.create_task(following, name="follow"))
         try:
             while True:
                 message = await self._inbox.get()
@@ -727,8 +811,42 @@ class SessionActor:
 
     async def _renew_tokens_loop(self, every_s: float) -> None:
         while True:
-            await asyncio.sleep(every_s)
+            await wait_until(self._clock, self._clock.now() + timedelta(seconds=every_s))
             self._inbox.put(RenewTokens())
+
+    async def _sync_background(self) -> None:
+        commands = () if self._shells is None else self._shells.views()
+        if commands != self._state.background:
+            await self._emit(BackgroundChanged(commands=commands), actor_id=self._host.id)
+
+    async def _shells_ended(self) -> None:
+        """Wake the agent with what it left in the background, once it is free: a run that goes on
+        may read it by itself."""
+        if self._shells is None or self._state.run is not None or self._job_wakes == 0:
+            return
+        if self._desk is not None and self._desk.frozen:
+            return
+        if not self._shells.any_ended():
+            return
+        self._job_wakes -= 1
+        ended = self._shells.take_ended()
+        provenance = direct(self._host.id, self._host.role)
+        for item in ended:
+            if item.provenance is not None:
+                provenance = merge(provenance, item.provenance)
+        await self._accept(
+            self._host,
+            text=self._redactor.redact(job_text(ended, last=self._job_wakes == 0)),
+            delivery=Delivery.FOLLOW_UP,
+            attachments=(),
+            provenance=provenance,
+            via=JOB,
+            display=job_title(ended),
+        )
+
+    async def _show_steps(self, steps: tuple[StepView, ...]) -> None:
+        if steps != self._state.steps and not (self._desk is not None and self._desk.frozen):
+            await self._emit(StepsChanged(steps=steps), actor_id=self._host.id)
 
     async def _renew_tokens(self) -> None:
         """A token lives `token_ttl_s`; a connection outlives it, so each one here gets a fresh
@@ -749,6 +867,7 @@ class SessionActor:
                     participant=participant,
                     base_policy=policies.to_views(self._gate.policy.rules, prefix="base"),
                     agent=self._agent_label,
+                    sandbox=self._sandbox,
                 ),
             )
 
@@ -810,7 +929,7 @@ class SessionActor:
                 since = None
             await self._welcome(arrival.connection, self._arrival_admission(arrival), since=since)
         except DomainError as error:
-            self._publisher.ack(arrival.connection, arrival.envelope_id, error.info())
+            self._reject(arrival.connection, arrival.envelope_id, error.info())
         else:
             self._publisher.ack(arrival.connection, arrival.envelope_id)
 
@@ -876,6 +995,11 @@ class SessionActor:
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
+            case ShellsChanged():
+                await self._sync_background()
+                await self._shells_ended()
+            case StepsShown(steps=steps):
+                await self._show_steps(steps)
             case HubSweep():
                 self._ask_hub()
             case RenewTokens():
@@ -900,6 +1024,9 @@ class SessionActor:
                 )
             case Reconfigure() as change:
                 await self._reconfigure(change)
+            case ForeignNews() as found:
+                if self._follower is not None:
+                    await self._follow(self._follower, found)
             case McpUpdated():
                 # A server a plugin connected brings its own env and headers to mask.
                 if self._mcp is not None:
@@ -954,6 +1081,8 @@ class SessionActor:
                 await self._plugin_line(plugin, text)
             case IdleCompactionDue():
                 await self._compact_while_idle()
+            case WindowLearned():
+                await self._sync_context(self._agent.fill())
             case PluginLineFlush(plugin=plugin):
                 text = self._lines_waiting.pop(plugin, None)
                 if text is not None:
@@ -1005,11 +1134,33 @@ class SessionActor:
                 for problem in error.errors(include_url=False, include_input=False)
             )
             info = ErrorInfo(code=ErrorCode.INVALID, message="; ".join(problems))
-            self._publisher.ack(connection, envelope.id, info)
+            self._reject(connection, envelope.id, info)
         except (DomainError, ProtocolError) as error:
-            self._publisher.ack(connection, envelope.id, error.info())
+            self._reject(connection, envelope.id, error.info())
+        except Exception:
+            # Whoever asked is not left waiting; `run` logs what went wrong.
+            info = ErrorInfo(
+                code=ErrorCode.INTERNAL, message="the host could not do this: its log says why"
+            )
+            self._reject(connection, envelope.id, info)
+            raise
         else:
             self._publisher.ack(connection, envelope.id)
+
+    def _expected(self, connection: Connection) -> bool:
+        """In the room, or waiting for an answer that may let it in."""
+        return (
+            self._publisher.participant_of(connection) is not None
+            or connection.id in self._knocking
+            or connection.id in self._arrivals
+            or any(connection.id in waiting for waiting in self._pairing.values())
+        )
+
+    def _reject(self, connection: Connection, envelope_id: str, error: ErrorInfo) -> None:
+        self._publisher.ack(connection, envelope_id, error)
+        if not self._expected(connection):
+            # Whoever may come in comes on a new connection; this one would only hold a place.
+            connection.close("not let in")
 
     async def _dispatch(self, connection: Connection, token: str | None, command: Command) -> None:
         assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
@@ -1079,6 +1230,11 @@ class SessionActor:
                 if self._state.run is None:
                     raise Conflict("no active run")
                 self._agent.abort()
+            case BackgroundStop(id=key):
+                stopping = None if self._shells is None else self._shells.stop(key)
+                if stopping is None:
+                    raise NotFound("that command has ended already")
+                self._background(stopping)
             case SessionFork(title=title, before_prompt_id=before):
                 await self.fork(title=title, before_prompt_id=before, actor_id=participant.id)
             case ContextCompact():
@@ -1119,6 +1275,8 @@ class SessionActor:
                 await self._sync_agents(actor_id=participant.id)
             case AgentsCreate() | AgentsRemove():
                 await self._agents_command(command, actor_id=participant.id)
+            case FilesRestore(before_prompt_id=before):
+                await self._restore_files(before, actor_id=participant.id)
             case McpAdd() | McpRemove() | McpToggle() | McpRestart() | McpImport():
                 await self._mcp_command(command, actor_id=participant.id)
             case TraceGet(run_id=wanted, everything=everything):
@@ -1312,7 +1470,14 @@ class SessionActor:
                         connection, self._room_link_event(command.client_request_id)
                     )
                     return
-                invite = self._invites.create(command.role, command.ttl_s)
+                if command.watching:
+                    invite, fresh = self._invites.watching(command.ttl_s)
+                    if fresh:
+                        await self._store.set_meta(
+                            WATCHING, f"{invite.code} {invite.expires_at.isoformat()}"
+                        )
+                else:
+                    invite = self._invites.create(command.role, command.ttl_s)
                 self._publisher.deliver(
                     connection,
                     InviteCreated(
@@ -1320,6 +1485,7 @@ class SessionActor:
                         role=invite.role,
                         expires_at=invite.expires_at,
                         link=invite.link,
+                        reusable=command.watching,
                         client_request_id=command.client_request_id,
                     ),
                 )
@@ -1359,11 +1525,11 @@ class SessionActor:
                     last_at=self._briefing_at,
                 )
                 await self._emit(asked, actor_id=participant.id)
-                # A briefing runs on the host's model and money: someone from the hub, whatever
-                # their role, waits for the host each time.
+                # A briefing runs on the host's model and money. The setting names the organization:
+                # someone who came by a link is not known to be in it and waits for the host.
                 if (
                     self._state.briefing_sharing is BriefingSharing.ORGANIZATION
-                    and account_of(participant.id) is None
+                    and account_of(participant.id) is not None
                 ):
                     await self._grant_briefing(asked.request, decided_by=None)
             case BriefingDecide():
@@ -1401,7 +1567,8 @@ class SessionActor:
                 if allow:
                     self._remember_writer(command.participant_id, writes=True)
                 else:
-                    self._access_denied[command.participant_id] = self._clock.now()
+                    asker = joins.asks_as(self._state, command.participant_id)
+                    self._access_denied[asker] = self._clock.now()
             case JoinDecide():
                 await self._decide_join(participant, command)
             case LinkRevoke():
@@ -1438,17 +1605,33 @@ class SessionActor:
 
     async def _hello(self, connection: Connection, hello: SessionHello, envelope_id: str) -> bool:
         """True when the hello is answered later, once the hub has been asked."""
+        if self._expected(connection):
+            raise Conflict("this connection has already said who it is")
+        if hello.client.kind == "takeover" and handovers.is_older(
+            hello.client.version, than=__version__
+        ):
+            # It would not know every event of this log, and find out with the session half moved.
+            raise Forbidden(
+                f"this session runs on Plural {__version__}: update Plural on that computer, "
+                "then take the host over again"
+            )
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
+        if (
+            hello.token is None
+            and hello.device is None
+            and hello.hub is None
+            and joins.is_full(self._state, self._max_participants)
+        ):
+            # Before an invite is spent, and before the host is asked for nothing.
+            raise TryLater(NO_ROOM)
         if hello.device is not None:
             # Before the hub: a device's own key decides, and a hub that is down keeps nobody out.
             return await self._device_hello(connection, hello, envelope_id)
         if hello.hub is not None:
             if self._hub is None:
                 raise Forbidden("this session is not shared on the hub")
-            if connection.id in self._arrivals:
-                raise Conflict("this connection is already joining")
             member = self._hub.admit(hello.hub)
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
@@ -1459,6 +1642,10 @@ class SessionActor:
         ):
             self._hold(HubArrival(connection, envelope_id, hello, account, None))
             return True
+        fresh = isinstance(admission, NeedsApproval) or admission.token != hello.token
+        if fresh and self._desk is not None and self._desk.packed:
+            # A token given out now would be unknown to the successor.
+            raise Conflict(HANDING_OVER)
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
             return False
@@ -1497,14 +1684,12 @@ class SessionActor:
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
         waiting = self._pairing.get(key)
-        if waiting is not None and connection.id in waiting:
-            raise Conflict("this device is already waiting for the computer")
         self._publisher.deliver(connection, JoinPending(device=True))
         if waiting is not None:
             waiting[connection.id] = (connection, envelope_id, since)
             return True
         self._pairing[key] = {connection.id: (connection, envelope_id, since)}
-        name = " ".join("".join(c for c in hello.device.name or "" if c.isprintable()).split())
+        name = joins.shown_name(hello.device.name)
         self._background(self._ask_to_pair(key, name or "device", member.account))
         return True
 
@@ -1546,7 +1731,7 @@ class SessionActor:
                     )
                 await self._admit_device(connection, answer.key, since)
             except DomainError as error:
-                self._publisher.ack(connection, envelope_id, error.info())
+                self._reject(connection, envelope_id, error.info())
             else:
                 self._publisher.ack(connection, envelope_id)
 
@@ -1602,8 +1787,7 @@ class SessionActor:
         participant_id = admission.participant.id
         known = self._state.participants.get(participant_id)
         self._cancel_disconnect(participant_id)
-        if known is None and self._connected() >= self._max_participants:
-            raise Forbidden("the room is full")
+        joins.take_place(self._state, known or admission.participant, limit=self._max_participants)
         known = known or admission.participant
         if (
             known.role is Role.VIEWER
@@ -1633,9 +1817,11 @@ class SessionActor:
             participant=self._state.participants[participant_id],
             base_policy=policies.to_views(self._gate.policy.rules, prefix="base"),
             agent=self._agent_label,
+            sandbox=self._sandbox,
         )
         self._publisher.deliver(connection, welcome)
-        if since is None:
+        missed = [] if since is None else await self._store.read(after=since)
+        if since is None or len(missed) > MAX_CATCH_UP:
             snapshot = SessionSnapshot(
                 state=visibility.state_for(self._state, participant_id),
                 streaming=dict(self._streaming),
@@ -1643,11 +1829,12 @@ class SessionActor:
             )
             self._publisher.deliver(connection, snapshot)
             return
-        for record in await self._store.read(after=since):
+        for record in missed:
             self._publisher.deliver_record(connection, record)
-
-    def _connected(self) -> int:
-        return sum(1 for person in self._state.participants.values() if person.connected)
+        self._publisher.deliver(
+            connection,
+            SessionLive(streaming=dict(self._streaming), typing=tuple(self._typing)),
+        )
 
     def _room_link_event(self, client_request_id: str | None = None) -> InviteCreated:
         return InviteCreated(
@@ -1664,8 +1851,6 @@ class SessionActor:
         connection.close(reason)
 
     async def _knock(self, connection: Connection, need: NeedsApproval) -> None:
-        if connection.id in self._knocking:
-            return
         try:
             asked = joins.request(
                 self._state,
@@ -1676,13 +1861,13 @@ class SessionActor:
                 limit=self._max_pending_joins,
             )
         except Conflict as error:
-            raise Forbidden(str(error)) from error
+            raise TryLater(str(error)) from error
         await self._emit(asked)
         request_id = asked.request.id
         timer = asyncio.get_running_loop().call_later(
             self._join_timeout_s, self._inbox.put, JoinExpired(request_id)
         )
-        self._knocking[connection.id] = Knock(request_id, connection, need.name, timer)
+        self._knocking[connection.id] = Knock(request_id, connection, need, timer)
         self._publisher.deliver(connection, JoinPending(waiting=len(self._knocking)))
 
     def _take_knock(self, request_id: str) -> Knock | None:
@@ -1699,6 +1884,17 @@ class SessionActor:
             "deny": JoinDecision.DENY,
         }[command.decision]
         resolved = joins.resolve(self._state, command.request_id, decision, host.id)
+        newcomer = any(
+            knock.request_id == command.request_id and knock.need.person is None
+            for knock in self._knocking.values()
+        )
+        if (
+            newcomer
+            and decision is not JoinDecision.DENY
+            and joins.is_full(self._state, self._max_participants)
+        ):
+            # They go on waiting: only the host can make room.
+            raise Conflict("the session is full: someone has to leave before they can come in")
         knock = self._take_knock(command.request_id)
         await self._emit(resolved, actor_id=host.id)
         if knock is None:
@@ -1707,10 +1903,20 @@ class SessionActor:
             self._refuse(knock.connection, "the host did not let you in")
             return
         role = Role.VIEWER if decision is JoinDecision.VIEWER else Role.PARTICIPANT
-        try:
-            await self._welcome(
-                knock.connection, self._gateway.admit_approved(knock.name, role), since=None
+        person = knock.need.person
+        back = None if person is None else self._state.participants.get(person.id)
+        if back is not None and back.role is not role:
+            await self._emit(
+                ParticipantRoleChanged(participant_id=back.id, role=role), actor_id=host.id
             )
+            back = self._state.participants[back.id]
+        admission = (
+            Admission(back, self._gateway.issue(back))
+            if back is not None
+            else self._gateway.admit_approved(knock.need.name, role)
+        )
+        try:
+            await self._welcome(knock.connection, admission, since=None)
         except DomainError as error:
             self._refuse(knock.connection, str(error))
 
@@ -1725,6 +1931,8 @@ class SessionActor:
     async def _revoke_link(self, host: Participant) -> None:
         code = self._link.rotate()
         await self._store.set_meta("room_link", code)
+        self._invites.withdraw()
+        await self._store.set_meta(WATCHING, "")
         for request_id in list(self._state.join_requests):
             knock = self._take_knock(request_id)
             await self._emit(
@@ -1738,10 +1946,10 @@ class SessionActor:
         if token is None:
             raise Unauthorized("token required")
         device = self._devices.get(connection.id)
-        participant = self._gateway.identify(
-            token, self._state, device=device[1] if device else None
-        )
         bound = self._publisher.participant_of(connection)
+        participant = self._gateway.identify(
+            token, self._state, device=device[1] if device else None, bound=bound
+        )
         if bound is None:
             raise Unauthorized("this connection has not joined the session, reconnect")
         if bound != participant.id:
@@ -1812,6 +2020,7 @@ class SessionActor:
                 AgentChanged(agent=change.label, fast=change.helper_label), actor_id=self._host.id
             )
         await self._sync_context(self._agent.fill())
+        self._background(self._learn_window())
         change.reply.set_result(None)
 
     async def _set_selection(self, participant_id: str, command: SelectionSet) -> None:
@@ -1967,6 +2176,15 @@ class SessionActor:
             actor_id=participant.id,
         )
 
+    async def _withdraw_prompts(self, participant_id: str) -> None:
+        """What they asked before they lost the right to ask, and the agent has not begun."""
+        for queued in self._state.queue:
+            if queued.author_id == participant_id and self._agent.cancel_pending(queued.prompt_id):
+                await self._emit(
+                    PromptDequeued(prompt_id=queued.prompt_id, reason=DequeueReason.CANCELLED),
+                    actor_id=self._host.id,
+                )
+
     async def _set_prompt_mode(self, mode: PromptMode, *, actor_id: str) -> None:
         if mode is not self._state.prompt_mode:
             await self._emit(PromptModeChanged(mode=mode), actor_id=actor_id)
@@ -2052,6 +2270,8 @@ class SessionActor:
             self._desk.reset()
         if (ended := handovers.end(self._state, reason)) is not None:
             await self._emit(ended, actor_id=actor_id)
+        # What ended while the room was frozen has waited for this.
+        await self._shells_ended()
 
     async def _handover_lapsed(self, participant_id: str) -> None:
         offer = self._state.handover
@@ -2090,7 +2310,15 @@ class SessionActor:
         if mode is not self._state.chat_mode:
             await self._emit(ChatModeChanged(mode=mode), actor_id=actor_id)
 
+    async def restore_permission_mode(self, mode: PermissionMode) -> None:
+        """Puts back the mode the session had before one task changed it, once `run` is over.
+        Written in any case: `run` may have been stopped between the record of a mode and its
+        state."""
+        await self._emit(PermissionModeChanged(mode=mode), actor_id=self._host.id)
+
     async def _set_permission_mode(self, mode: PermissionMode, *, actor_id: str) -> None:
+        if mode is PermissionMode.SANDBOX and not self._sandbox:
+            raise Conflict("this computer cannot keep commands in a sandbox")
         if mode is not self._state.permission_mode:
             await self._emit(PermissionModeChanged(mode=mode), actor_id=actor_id)
 
@@ -2146,7 +2374,9 @@ class SessionActor:
                 case McpRemove():
                     await self._mcp.remove(command.name)
                 case McpToggle():
-                    await self._mcp.toggle(command.name, enabled=command.enabled)
+                    await self._mcp.toggle(
+                        command.name, enabled=command.enabled, digest=command.digest
+                    )
                 case McpRestart():
                     await self._mcp.restart(command.name)
                 case McpImport():
@@ -2193,6 +2423,13 @@ class SessionActor:
             await self._emit(McpChanged(servers=servers), actor_id=actor_id or self._host.id)
 
     async def _record_spans(self) -> None:
+        # The trace is about the run: losing a part of it neither stops the run nor its end.
+        try:
+            await self._save_spans()
+        except Exception:
+            log.exception("actor.spans_not_stored")
+
+    async def _save_spans(self) -> None:
         """Store what the run did since the last look, named by this host's run, models and
         people: the loop knows roles and spans, not who prompted or which model a role is."""
         spans = self._agent.take_spans()
@@ -2236,7 +2473,16 @@ class SessionActor:
             for spend in self._agent.take_spending()
         )
         if lines:
-            await self._emit(UsageRecorded(lines=lines))
+            try:
+                await self._emit(UsageRecorded(lines=lines))
+            except Exception:
+                # As with the trace: the run ends all the same.
+                log.exception("actor.usage_not_stored")
+
+    async def _learn_window(self) -> None:
+        """Asks a service over the network, so the room does not wait for it."""
+        if await self._agent.learn_window():
+            self._inbox.put(WindowLearned())
 
     async def _sync_context(self, fill: agent.ContextFill) -> None:
         context = ContextView(
@@ -2245,6 +2491,7 @@ class SessionActor:
             compact_at=fill.compact_at,
             parts=fill.parts,
             hit=fill.hit,
+            window_known=fill.window_known,
         )
         if context != self._state.context:
             await self._emit(ContextUsage(context=context))
@@ -2271,6 +2518,7 @@ class SessionActor:
         self, plugins: PluginHost, *, actor_id: str | None = None, force: bool = False
     ) -> None:
         await asyncio.to_thread(plugins.load)
+        plugins.connect_servers()
         await self._sync_plugins(actor_id=actor_id, force=force)
         if plugins.hooks("session_start"):
             self._background(plugins.session_started(self._publisher.room))
@@ -2491,6 +2739,8 @@ class SessionActor:
             client_request_id=client_request_id,
         )
         await self._emit(accepted, actor_id=author.id)
+        if via != JOB:
+            self._job_wakes = JOBS_IN_A_ROW
         await self._set_typing(author.id, typing=False)
         body, images, unread = await self._with_attachments(
             text, attachments, documents=self._agent.sees_documents
@@ -2525,6 +2775,8 @@ class SessionActor:
                 provenance=provenance,
                 text=body,
                 images=images,
+                unasked=via == JOB,
+                shown=display or text,
             )
         )
         if self._state.run is None:
@@ -2533,6 +2785,26 @@ class SessionActor:
             self._agent.follow_up(turn)
         else:
             self._agent.steer(turn)
+
+    async def _restore_files(self, before: str, *, actor_id: str) -> None:
+        if self._undo is None:
+            raise Conflict("this host keeps no earlier versions of files")
+        if self._state.run is not None or self._state.queue:
+            raise Conflict("stop the agent first: it may be changing these files now")
+        prompts = given(await self._store.read())
+        if before not in prompts:
+            raise NotFound(f"no prompt {before} in this session")
+        undone = await self._undo.back_before(set(prompts[prompts.index(before) :]), before)
+        if not undone.restored and not undone.left:
+            raise Conflict("nothing to put back: no earlier versions of files are kept since then")
+        event = FilesRestored(
+            before_prompt_id=before,
+            restored=undone.restored,
+            left=undone.left,
+        )
+        if event.restored:
+            self._agent.tell(restored_note(event))
+        await self._emit(event, actor_id=actor_id)
 
     async def fork(
         self,
@@ -2614,6 +2886,9 @@ class SessionActor:
 
     async def _start_run(self, turn: UserTurn) -> None:
         run_id = self._ids.new("run_")
+        if all(step.state is StepState.DONE for step in self._state.steps):
+            # A list that is done says nothing of the next piece of work.
+            await self._show_steps(())
         if self._plugins is not None and self._plugins.hooks("run_end"):
             self._run_changes = ChangeLedger(self._plugins.workspace)
         await self._emit(RunStarted(run_id=run_id, prompt_id=turn.id, provenance=turn.provenance))
@@ -2724,7 +2999,7 @@ class SessionActor:
         if asked is not None and self._hub_asked.pop(asked.id, None) is not None:
             if self._hub_answers is not None:
                 said = answer or f"the session could not answer: {error or reason}"
-                await self._hub_answers.answer(asked.id, said)
+                self._background(self._hub_answers.answer(asked.id, said))
             asked = None
         if asked is not None:
             failed = reason is not RunEndReason.STOP or not answer
@@ -2767,8 +3042,14 @@ class SessionActor:
         if reason is RunEndReason.ABORTED:
             for turn in pending:
                 await self._emit(PromptDequeued(prompt_id=turn.id, reason=DequeueReason.DROPPED))
+            # Stopped by a person: what it left running does not start it again, also when a
+            # command ends only later.
+            self._job_wakes = 0
+            if self._shells is not None:
+                self._shells.take_ended()
             return
         if not pending:
+            await self._shells_ended()
             return
         first, *rest = pending
         await self._emit(PromptDequeued(prompt_id=first.id, reason=DequeueReason.DELIVERED))
@@ -3073,8 +3354,9 @@ class SessionActor:
         )
 
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
-        if is_denied_path(PurePath(command.name)):
-            raise Invalid(f"{command.name} looks like a secret file, so it was not attached")
+        name = joins.shown_name(command.name) or "file"
+        if is_denied_path(PurePath(name)):
+            raise Invalid(f"{name} looks like a secret file, so it was not attached")
         if command.part >= command.parts:
             raise Invalid("part is past the last one")
         try:
@@ -3099,7 +3381,7 @@ class SessionActor:
             case "text":
                 limit = self._max_attachment_bytes
             case None:
-                raise Invalid(f"{command.name} cannot be read by the agent: attach {SUPPORTED}")
+                raise Invalid(f"{name} cannot be read by the agent: attach {SUPPORTED}")
         if len(data) > limit:
             raise Invalid(f"attachment exceeds {limit} bytes ({size_text(limit)})")
         if hashlib.sha256(data).hexdigest() != command.sha256:
@@ -3108,7 +3390,7 @@ class SessionActor:
         await self._vault.save(attachment_id, data)
         meta = AttachmentMeta(
             id=attachment_id,
-            name=command.name,
+            name=name,
             size=len(data),
             sha256=command.sha256,
             owner_id=participant.id,
@@ -3183,7 +3465,7 @@ class SessionActor:
         self._start_briefing(ask)
 
     def _start_briefing(self, ask: BriefingRequestView) -> None:
-        self._briefing_at[ask.participant_id] = self._clock.now()
+        self._briefing_at[joins.asks_as(self._state, ask.participant_id)] = self._clock.now()
         self._background(self._write_briefing(ask, self._state.last_seq))
 
     async def _write_briefing(self, ask: BriefingRequestView, as_of: int) -> None:
@@ -3235,6 +3517,10 @@ class SessionActor:
         if account is not None and self._hub is not None:
             self._hub.ban(account)
             await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
+
+    def _only_watches(self, participant_id: str) -> bool:
+        person = self._state.participants.get(participant_id)
+        return person is None or person.role is Role.VIEWER
 
     def _writes(self, participant_id: str) -> bool:
         account = account_of(participant_id)
@@ -3328,6 +3614,14 @@ class SessionActor:
         ):
             self._sync_policy()
         self._publisher.publish(record)
+        match event:
+            case (
+                ParticipantRevoked(participant_id=silenced)
+                | ParticipantRoleChanged(participant_id=silenced, role=Role.VIEWER)
+            ):
+                await self._withdraw_prompts(silenced)
+            case _:
+                pass
 
     def _sync_policy(self) -> None:
         self._gate.use_session_rules(policies.to_rules(self._state.policy))

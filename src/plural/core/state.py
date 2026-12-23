@@ -10,6 +10,7 @@ from plural.protocol.events import (
     ApprovalResolved,
     ApproverChanged,
     AttachmentAdded,
+    BackgroundChanged,
     BoardCleared,
     BoardErased,
     BoardMoved,
@@ -61,6 +62,7 @@ from plural.protocol.events import (
     RunEnded,
     RunStarted,
     SkillsChanged,
+    StepsChanged,
     ToolEnded,
     ToolsLoaded,
     ToolStarted,
@@ -73,6 +75,7 @@ from plural.protocol.models import (
     HOST_PARTICIPANT_ID,
     AdmissionMode,
     BoardStroke,
+    BriefingSharing,
     ChatEntry,
     DelegationStatus,
     DequeueReason,
@@ -268,6 +271,10 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(update={"agents": agents})
         case UsageRecorded(lines=lines):
             return state.model_copy(update={"usage": _add_usage(state.usage, lines)})
+        case BackgroundChanged(commands=commands):
+            return state.model_copy(update={"background": commands})
+        case StepsChanged(steps=steps):
+            return state.model_copy(update={"steps": steps})
         case McpChanged(servers=servers):
             return state.model_copy(update={"mcp": servers})
         case ContextUsage(context=context):
@@ -475,11 +482,12 @@ def _handed_over(state: SessionState, event: HostHandedOver) -> SessionState:
             "participants": people,
             "handover": None,
             "handovers": state.handovers + 1,
-            # Whom a host trusts with approvals and who may walk in are its own choice, about its
-            # own computer: neither moves with the seat.
+            # Whom a host trusts with approvals, who may walk in and who gets a briefing are its own
+            # choice, about its own computer: none of them moves with the seat.
             "approvers": (),
             "trusted": (),
             "admission": AdmissionMode.APPROVE,
+            "briefing_sharing": BriefingSharing.ASK,
             "access_requests": _without(state.access_requests, took),
             "briefing_requests": {
                 key: ask

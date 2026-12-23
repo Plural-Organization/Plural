@@ -13,6 +13,8 @@ export class Projection {
   compacting: { tokens: number; since: number } | null = null;
   basePolicy: PolicyRuleView[] = [];
   agent = "";
+  /** The host's computer can keep commands in a box. */
+  sandbox = false;
   waiting = false;
   /** What it waits for is a yes on the host's own computer, to pair this device there (ADR 0039). */
   pairing = false;
@@ -51,6 +53,8 @@ export class Projection {
     switch (event.type) {
       case "message.started":
         this.streaming[event.message_id] = "";
+        // The agent speaks again: a summary that failed says nothing of its end.
+        this.compacting = null;
         break;
       case "message.ended":
         delete this.streaming[event.message_id];
@@ -80,6 +84,11 @@ export class Projection {
   }
 
   observe(event: Event): void {
+    if (event.type === "session.live") {
+      this.streaming = { ...event.streaming };
+      this.typing = new Set(event.typing);
+      return;
+    }
     if (event.type === "context.compacting") {
       this.compacting = { tokens: event.tokens_before, since: Date.now() };
       return;

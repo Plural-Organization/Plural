@@ -8,6 +8,7 @@ import pytest
 from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmImage,
     LlmMessage,
     LlmRequest,
@@ -21,6 +22,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli import claude_code
 from plural.agent.providers.cli.claude_code import ClaudeCodeProvider
+from plural.agent.providers.windows import Windows
 
 pytestmark = unix_only
 
@@ -64,7 +66,9 @@ async def test_claude_code_cli_uses_selected_model_and_returns_plural_tool_calls
             "usage": {"input_tokens": 12, "output_tokens": 7},
         },
     )
-    provider = ClaudeCodeProvider(model="claude-sonnet-5-5", workspace=tmp_path, cli=str(cli))
+    provider = ClaudeCodeProvider(
+        model="claude-sonnet-5-5", workspace=tmp_path, cli=str(cli), effort="high"
+    )
     request = LlmRequest(
         system="Be careful.",
         messages=(LlmMessage(role="user", content="Read a.txt"),),
@@ -82,6 +86,8 @@ async def test_claude_code_cli_uses_selected_model_and_returns_plural_tool_calls
     assert sent["argv"][sent["argv"].index("--model") + 1] == "claude-sonnet-5-5"
     assert sent["argv"][sent["argv"].index("--tools") + 1] == ""
     assert "--safe-mode" in sent["argv"]
+    assert "--no-session-persistence" in sent["argv"]
+    assert sent["argv"][sent["argv"].index("--effort") + 1] == "high"
     assert sent["argv"][sent["argv"].index("--output-format") + 1] == "stream-json"
     assert "--include-partial-messages" in sent["argv"]
     schema = json.loads(sent["argv"][sent["argv"].index("--json-schema") + 1])
@@ -265,9 +271,7 @@ async def test_a_process_that_ended_is_started_again_with_everything(tmp_path: P
     assert "again" in prompt
 
 
-async def test_claude_code_reports_the_window_of_its_model(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_claude_code_reports_the_window_of_its_model(tmp_path: Path) -> None:
     cli = fake_cli(
         tmp_path,
         {
@@ -275,19 +279,30 @@ async def test_claude_code_reports_the_window_of_its_model(
             "modelUsage": {"claude-sonnet-5-5": {"contextWindow": 1_000_000}},
         },
     )
-    monkeypatch.setattr(claude_code, "_WINDOWS", {})
+    book = tmp_path / "windows.json"
     provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
-    # Before any full answer: the least a Claude model takes, never the loop's fallback for
-    # unknown models, which read a first prompt with files as a full context.
-    assert await provider.context_window() == claude_code.LEAST_WINDOW == 200_000
+    provider.windows = Windows(book)
+    # Nobody has said yet; the loop assumes the least a Claude model takes.
+    assert await provider.context_window() is None
+    assert provider.least_window == 200_000
     request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
     [event async for event in provider.stream(request, cancel=asyncio.Event())]
     assert await provider.context_window() == 1_000_000
     # A session that starts after knows it at once; another model does not borrow it.
     later = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    later.windows = Windows(book)
     assert await later.context_window() == 1_000_000
     other = ClaudeCodeProvider(model="claude-haiku-5-5", workspace=tmp_path, cli=str(cli))
-    assert await other.context_window() == 200_000
+    other.windows = Windows(book)
+    assert await other.context_window() is None
+
+
+async def test_claude_code_says_when_a_conversation_no_longer_fits(tmp_path: Path) -> None:
+    cli = fake_cli(tmp_path, {"is_error": True, "result": "Prompt is too long"})
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
+    with pytest.raises(ContextOverflow):
+        [event async for event in provider.stream(request, cancel=asyncio.Event())]
 
 
 async def test_text_written_beside_the_structured_answer_is_not_shown_twice(
@@ -484,6 +499,34 @@ async def test_a_process_answering_is_never_closed_as_idle(
         events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
         assert TextDelta(text="slow") in events
         assert events[-1] == Stop(reason="end_turn")
+    finally:
+        await provider.close()
+
+
+async def test_more_conversations_than_are_kept_all_get_their_answer(tmp_path: Path) -> None:
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    time.sleep(0.6)\n"
+        "    answer = {'text': 'slow', 'tool_calls': []}\n"
+        "    print(json.dumps({'type': 'result', 'structured_output': answer}), flush=True)\n"
+    )
+    script.chmod(0o755)
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(script))
+
+    async def ask(name: str) -> list[object]:
+        request = LlmRequest(system="s", messages=(LlmMessage(role="user", content=name),))
+        return [event async for event in provider.stream(request, cancel=asyncio.Event())]
+
+    try:
+        together = claude_code.MAX_SESSIONS + 2
+        answers = await asyncio.gather(*(ask(str(number)) for number in range(together)))
+        assert all(TextDelta(text="slow") in events for events in answers)
+        # The next one closes those that nobody waits for.
+        await ask("later")
+        assert len(provider._sessions) == claude_code.MAX_SESSIONS  # pyright: ignore[reportPrivateUsage]
     finally:
         await provider.close()
 

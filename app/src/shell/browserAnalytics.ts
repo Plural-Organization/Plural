@@ -2,6 +2,7 @@
 // directly because a browser has no trusted main process. Nothing is sent outside the production
 // site, before consent, or when the browser asks not to be tracked.
 import { HEARD_FROM, validate, type EventName, type HeardFrom } from "~/lib/analytics-schema";
+import { NOT_SENT, postReport, reportEvent, type ReportAnswer } from "~/lib/report-schema";
 import type { AnalyticsStatus } from "~/platform";
 import type { AccountInfo } from "./accounts";
 
@@ -31,6 +32,8 @@ export interface BrowserAnalyticsOptions {
   navigator: Pick<Navigator, "doNotTrack"> & { globalPrivacyControl?: boolean };
   storage: Pick<Storage, "getItem" | "setItem">;
   account: () => Promise<AccountInfo | null>;
+  /** The page was opened with an organization's invite, which has left the address by now (`takeInvite`). */
+  invited?: boolean;
   fetcher?: typeof fetch;
   uuid?: () => string;
   now?: () => Date;
@@ -54,14 +57,14 @@ export function campaignOf(location: Pick<Location, "search">): Campaign {
 }
 
 /** How the page was opened, without retaining anything from its address. */
-export function browserEntry(location: Pick<Location, "href" | "search">): BrowserEntry {
+export function browserEntry(location: Pick<Location, "href" | "search">, invited = false): BrowserEntry {
   const query = new URLSearchParams(location.search);
   if (query.get("device")) return "device_link";
   if (query.get("join")) return "room_link";
   try {
     const url = new URL(location.href);
     if (new URLSearchParams(url.hash.slice(1)).get("join")) return "room_link";
-    return url.searchParams.has("team") ? "team_invite" : "direct";
+    return invited || url.searchParams.has("team") ? "team_invite" : "direct";
   } catch {
     return "direct";
   }
@@ -91,7 +94,7 @@ export class BrowserAnalytics {
     this.version = options.version ?? __PLURAL_APP_VERSION__;
     this.active = browserAnalyticsAllowed(options.location.hostname, options.navigator);
     this.saved = this.load();
-    this.track("app_opened", { version: this.version, entry: browserEntry(options.location), ...campaignOf(options.location) });
+    this.track("app_opened", { version: this.version, entry: browserEntry(options.location, options.invited), ...campaignOf(options.location) });
   }
 
   status(): AnalyticsStatus {
@@ -135,6 +138,13 @@ export class BrowserAnalytics {
     }
     this.enqueue(item);
     return true;
+  }
+
+  /** What the person reports themselves goes out whatever they chose about usage data, from the production site only. */
+  async sendReport(report: unknown): Promise<ReportAnswer> {
+    const event = reportEvent(report, { id: this.uuid(), at: this.now().toISOString(), version: this.version, platform: "browser" });
+    if (event === null || this.options.location.hostname !== SITE) return { ok: false, message: NOT_SENT };
+    return postReport(this.endpoint, KEY, event, this.fetcher);
   }
 
   private sendFirstRun(): void {

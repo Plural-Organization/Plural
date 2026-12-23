@@ -38,6 +38,18 @@ def test_a_config_overrides_the_base_settings_and_keeps_the_rest() -> None:
     assert settings_for(BASE, AgentConfig(provider="fake")).context_window == 50_000
 
 
+def test_the_effort_reaches_the_provider_and_the_label() -> None:
+    config = AgentConfig(
+        preset="anthropic", model="claude-opus-5-6", effort="high", api_key=SecretStr("k" * 20)
+    )
+    provider, settings, _ = provider_for(BASE, config)
+    assert provider._effort == "high"  # type: ignore[attr-defined]  # pyright: ignore
+    assert settings.agent_label({}) == "Anthropic · claude-opus-5-6 · high"
+    # Not every provider takes one: it is not claimed where it does nothing.
+    groq = AgentConfig(preset="groq", effort="high", api_key=SecretStr("k" * 20))
+    assert settings_for(BASE, groq).agent_label({}) == "Groq · llama-3.3-70b-versatile"
+
+
 def test_an_empty_model_or_url_means_the_default() -> None:
     settings = settings_for(BASE, AgentConfig(provider="openai", model="", base_url=""))
     assert settings.model is None
@@ -65,7 +77,7 @@ def test_providers_are_built_from_a_config_and_missing_pieces_are_named(
 
     _, cli_settings, cli_key = provider_for(BASE, AgentConfig(provider="claude_code"))
     assert cli_key is None
-    assert cli_settings.agent_label({}) == "Claude Code · claude-sonnet-5-5"
+    assert cli_settings.agent_label({}) == "Claude Code · claude-sonnet-5-6"
 
     with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY"):
         provider_for(HostSettings(), AgentConfig(provider="anthropic"))
@@ -129,6 +141,28 @@ async def test_a_provider_that_fails_or_stays_silent_is_reported(
     monkeypatch.setattr(control, "PROBE_TIMEOUT_S", 0.1)
     with pytest.raises(ProviderError, match="no answer"):
         await probe(Silent())
+
+
+@pytest.mark.parametrize("tested", [FakeProvider([reply("ok")]), Failing()])
+async def test_a_tested_provider_is_closed(
+    monkeypatch: pytest.MonkeyPatch, tested: FakeProvider | Failing
+) -> None:
+    closed: list[bool] = []
+
+    async def close() -> None:
+        closed.append(True)
+
+    provider = SimpleNamespace(stream=tested.stream, close=close)
+
+    def built(_base: HostSettings, _config: AgentConfig) -> tuple[SimpleNamespace, str, None]:
+        return provider, "label", None
+
+    monkeypatch.setattr(control, "provider_for", built)
+    replies: list[dict[str, object]] = []
+    gate = control.Control(SimpleNamespace(), BASE, replies.append)  # pyright: ignore[reportArgumentType]
+    await gate.handle('{"id": "1", "type": "test", "config": {"provider": "fake"}}')
+    assert replies[0]["ok"] is isinstance(tested, FakeProvider)
+    assert closed == [True]
 
 
 def test_a_secret_added_later_is_masked_like_the_first_ones() -> None:

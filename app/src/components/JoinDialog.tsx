@@ -1,9 +1,9 @@
 // Joining a session someone else hosts: paste their link, see what it is before going in, and
 // pick the name the room will call you. A link already on the clipboard is offered at once.
 import { t } from "~/i18n";
-import { ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, LinkIcon, TicketIcon, WifiIcon, XIcon } from "lucide-react";
+import { AppWindowIcon, ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, LinkIcon, TicketIcon, WifiIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { readLink, type Access, type ReadLink } from "~/lib/joinLink";
+import { appLink, readLink, type Access, type ReadLink } from "~/lib/joinLink";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import { Avatar } from "./chat/Timeline";
@@ -27,7 +27,7 @@ export function JoinDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   name: string;
-  /** A link the page was opened with: shown in the field the first time the dialog opens, in place of the clipboard. */
+  /** A link the page or the app was opened with: shown in the field in place of the clipboard. */
   initial?: string;
   joinedRooms: string[];
   onJoin: (read: ReadLink, name: string) => void;
@@ -37,21 +37,15 @@ export function JoinDialog({
   const [fromClipboard, setFromClipboard] = useState(false);
   const [touched, setTouched] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const carried = useRef(initial);
 
-  // Each time it opens: start clean, and take a Plural link from the clipboard if there is one.
+  // Each time it opens, or a link is opened over it: start clean, and take a Plural link from the clipboard if there is one.
   useEffect(() => {
-    if (!open) {
-      carried.current = "";
-      return;
-    }
+    if (!open) return;
     setText("");
     setTouched(false);
     setFromClipboard(false);
-    setWho((current) => current || name);
-    if (carried.current !== "") {
-      // Kept until the dialog closes: a development build runs this effect twice.
-      setText(carried.current);
+    if (initial !== "") {
+      setText(initial);
       return;
     }
     void shell()
@@ -66,6 +60,11 @@ export function JoinDialog({
         }
       })
       .catch(() => undefined);
+  }, [open, initial]);
+
+  // The account's name can come in while the form is open; what was typed stays.
+  useEffect(() => {
+    if (open) setWho((current) => current || name);
   }, [open, name]);
 
   const read = useMemo<{ ok: ReadLink } | { error: string } | null>(() => {
@@ -168,7 +167,7 @@ export function JoinDialog({
                 value={who}
                 maxLength={40}
                 onChange={(event) => setWho(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && join()}
+                onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && join()}
                 className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
                 placeholder={t("How people see you")}
               />
@@ -176,6 +175,12 @@ export function JoinDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
+          {shell().kind === "browser" && read !== null && "ok" in read ? (
+            // Asks the browser to hand the link to the installed app; with none installed, nothing happens and this page stays.
+            <Button variant="ghost" className="me-auto" render={<a href={appLink(text)} />}>
+              <AppWindowIcon /> {t("Open in the Plural app")}
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("Cancel")}
           </Button>

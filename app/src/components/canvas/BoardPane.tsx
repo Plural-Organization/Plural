@@ -33,8 +33,9 @@ import { colorFor } from "~/lib/colors";
 import { Popover } from "@base-ui/react/popover";
 import { BrushCleaningIcon, ChevronDownIcon, MinusIcon, PlusIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { t } from "~/i18n";
-import { cn } from "~/lib/utils";
-import { isDark, useAppearance } from "~/state/appearance";
+import { keysText } from "~/lib/shortcuts";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { useDark } from "~/state/appearance";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -182,7 +183,7 @@ export function BoardPane(props: BoardProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [color, setColor] = useState(COLORS[1]!);
   // Paper in the light theme, the night board in the dark one; marks keep their shared colors.
-  const paper: Paper = isDark(useAppearance()) ? "dark" : "light";
+  const paper: Paper = useDark() ? "dark" : "light";
   const surface = PAPER[paper];
   const [width, setWidth] = useState(WIDTHS[1]!);
   const [tool, setTool] = useState<Tool>("pen");
@@ -910,7 +911,7 @@ export function BoardPane(props: BoardProps) {
                 </Popover.Portal>
               </Popover.Root>
             )}
-            <Tip label={t("Undo your last mark")} keys="⌘Z">
+            <Tip label={t("Undo your last mark")} keys={keysText("Mod+Z", isMacPlatform())}>
               <button type="button" className={iconButton(false)} onClick={undo} disabled={mine.length === 0} aria-label={t("Undo")}>
                 <Undo2Icon className="size-3.5" />
               </button>
@@ -1016,6 +1017,7 @@ export function BoardPane(props: BoardProps) {
               onChange={(event) => setTyping({ ...typing, value: event.target.value })}
               onBlur={commitText}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   commitText();

@@ -29,6 +29,9 @@ class ErrorCode(StrEnum):
 class ErrorInfo(Model):
     code: ErrorCode
     message: str
+    # The token is genuine and its holder still belongs to the room: it only ran out, so the room's
+    # link or a pass lets them in again. A host from before 0.4.15 says only "token expired".
+    expired: bool = False
 
 
 class Envelope(Model):

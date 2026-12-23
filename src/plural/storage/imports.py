@@ -3,17 +3,20 @@
 Each agent keeps its conversations as JSON lines in its own folder. This finds them, reads the
 human's prompts, the agent's replies and its tool calls with their results, and writes them as a
 Plural session in the same folder: the calls show as Plural's own, and the agent there picks the
-conversation up where it was left. Nothing of the other agent's files is changed.
+conversation up where it was left. What is said there later is read the same way (`news`), so the
+copy keeps up (`host/follow.py`). Nothing of the other agent's files is changed.
 """
 
+import asyncio
 import difflib
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Final, Literal, cast
 
@@ -40,6 +43,7 @@ from plural.protocol.models import (
     ToolCallView,
     ToolRisk,
 )
+from plural.security.secrets import Redactor
 from plural.storage.sessions import TITLE_CHARS, session_path, sessions_dir
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -64,6 +68,10 @@ PATCH_CHARS: Final = 20_000
 HOST: Final = "p_host"
 # Who wrote a session's events, and what it was made from (meta keys).
 IMPORTED_FROM: Final = "imported_from"
+# The moment up to which the other agent's session is in the Plural one.
+IMPORTED_AS_OF: Final = "imported_as_of"
+# Set when its keys are masked: a session imported by an older version may still hold them.
+IMPORTED_MASKED: Final = "imported_masked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +82,7 @@ class Foreign:
     source: Source
     path: Path
     workspace: str | None
+    # One line, whole: it is cut only where it is shown or kept, after its keys are masked.
     title: str
     updated_at: datetime
 
@@ -99,9 +108,13 @@ def pi_root(home: Path) -> Path:
     return home / ".pi" / "agent" / "sessions"
 
 
-def _newest(paths: Iterator[Path], count: int = LISTED) -> list[Path]:
-    found = [(path.stat().st_mtime, path) for path in paths if path.is_file()]
-    return [path for _, path in sorted(found, reverse=True)[:count]]
+def _newest(paths: Iterator[Path]) -> list[Path]:
+    found: list[tuple[float, Path]] = []
+    for path in paths:
+        with suppress(OSError):
+            if path.is_file():
+                found.append((path.stat().st_mtime, path))
+    return [path for _, path in sorted(found, reverse=True)]
 
 
 Json = dict[str, object]
@@ -119,11 +132,27 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+_HALF: Final = re.compile(r"\\u[dD][89a-fA-F]")
+
+
+def _parsed(text: str) -> object:
+    """What a JSON text holds. Raises `ValueError` when it is not one that can be used."""
+    try:
+        found: object = json.loads(text)
+        if _HALF.search(text):
+            # Half an emoji, as JavaScript leaves when it cuts a text inside one: it cannot be
+            # stored or sent.
+            found = json.loads(json.dumps(found, ensure_ascii=False).encode("utf-8", "replace"))
+    except RecursionError as error:
+        raise ValueError("nested too deep") from error
+    return found
+
+
 def _lines(path: Path) -> Iterator[Json]:
     with path.open(encoding="utf-8", errors="replace") as file:
         for line in file:
             try:
-                found = _obj(json.loads(line))
+                found = _obj(_parsed(line))
             except ValueError:
                 continue
             if found is not None:
@@ -134,8 +163,12 @@ def _when(path: Path) -> datetime:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC)
 
 
-def _one_line(text: str, limit: int = TITLE_CHARS) -> str:
-    line = " ".join(text.split())
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _clip(text: str, limit: int = TITLE_CHARS) -> str:
+    line = _one_line(text)
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
@@ -150,53 +183,73 @@ def _by_plural(text: str) -> bool:
 
 def _claude_head(path: Path) -> Foreign | None:
     workspace: str | None = None
+    # The name the person gave it, before the one Claude Code came up with.
+    named: str | None = None
     title: str | None = None
     first: str | None = None
     for line in _lines(path):
         kind = line.get("type")
-        if kind == "ai-title":
+        if kind == "custom-title":
+            named = _text(line.get("customTitle")) or named
+        elif kind == "ai-title":
             title = _text(line.get("aiTitle")) or title
         elif kind == "summary" and title is None:
             title = _text(line.get("summary"))
         elif kind == "user":
             workspace = workspace or _text(line.get("cwd"))
-            if first is None:
-                first = _claude_prompt(line)
-    if first is None or _by_plural(first):
+            if first is None and (first := _claude_prompt(line)) is not None and _by_plural(first):
+                return None
+    if first is None:
         return None
     return Foreign(
         id=f"claude-code:{path.stem}",
         source="claude-code",
         path=path,
         workspace=workspace,
-        title=_one_line(title or first),
+        title=_one_line(named or title or first),
         updated_at=_when(path),
+    )
+
+
+def _codex_own_work(meta: Json) -> bool:
+    """Whether Codex started this session for itself: a sub-agent, a review, or the check of an
+    action before it runs. Its prompt is Codex's, so there is nothing a person would continue."""
+    source = _obj(meta.get("source")) or {}
+    return (
+        "subagent" in source
+        or "subAgent" in source
+        or _text(meta.get("thread_source")) == "subagent"
     )
 
 
 def _codex_head(path: Path) -> Foreign | None:
     workspace: str | None = None
-    session = path.stem
+    session: str | None = None
     first: str | None = None
     for line in _lines(path):
         payload = _obj(line.get("payload"))
         if payload is None:
             continue
         if line.get("type") == "session_meta":
+            if session is not None:
+                # A fork's file goes on with a copy of its parent's, which starts with its own.
+                continue
             # `codex exec` runs are scripts' and Plural's own, not a conversation someone had.
-            if payload.get("originator") == "codex_exec" or _by_plural(
-                json.dumps(payload, ensure_ascii=False)
+            if (
+                payload.get("originator") == "codex_exec"
+                or _codex_own_work(payload)
+                or _by_plural(json.dumps(payload, ensure_ascii=False))
             ):
                 return None
             workspace = _text(payload.get("cwd"))
-            session = _text(payload.get("id")) or session
+            session = _text(payload.get("id")) or path.stem
         elif (said := _codex_said(payload)) is not None and said.role == "user":
             first = said.text
             break
     if first is None or _by_plural(first):
         return None
     return Foreign(
-        id=f"codex:{session}",
+        id=f"codex:{session or path.stem}",
         source="codex",
         path=path,
         workspace=workspace,
@@ -245,43 +298,61 @@ def _worth_listing(item: Foreign, home: Path) -> bool:
     return folder is not None and not (folder + "/").startswith(_THROWAWAY) and Path(folder) != home
 
 
+def _codex_names(home: Path) -> dict[str, str]:
+    """What Codex calls its sessions, by id: it keeps the names apart from the sessions."""
+    names: dict[str, str] = {}
+    with suppress(OSError):
+        for line in _lines(home / ".codex" / "session_index.jsonl"):
+            if (session := _text(line.get("id"))) and (name := _text(line.get("thread_name"))):
+                names[f"codex:{session}"] = _one_line(name)
+    return names
+
+
 def _heads(home: Path, folder: Path | None) -> Iterator[Foreign]:
+    """The newest sessions worth offering, each agent's in turn. What is passed over (an agent's
+    own runs, throwaway folders) takes no place among them."""
     claude, codex, pi = claude_root(home), codex_root(home), pi_root(home)
     if folder is None:
         claude_files = _newest(claude.glob("*/*.jsonl"))
-        codex_files = _newest(codex.glob("*/*/*/*.jsonl"))
+        codex_files = _newest(codex.glob("*/*/*/*.jsonl"))[:CODEX_SCANNED]
         pi_files = _newest(pi.glob("*/*.jsonl"))
     else:
         # Claude Code and pi keep a folder's sessions under its path, spelled as a name.
-        claude_files = _newest(
-            claude.glob(f"{re.sub(r'[^A-Za-z0-9]', '-', str(folder))}/*.jsonl"), FOLDER_LISTED
-        )
-        pi_files = _newest(
-            pi.glob(f"--{str(folder).strip('/').replace('/', '-')}--/*.jsonl"), FOLDER_LISTED
-        )
+        claude_files = _newest(claude.glob(f"{re.sub(r'[^A-Za-z0-9]', '-', str(folder))}/*.jsonl"))
+        pi_files = _newest(pi.glob(f"--{str(folder).strip('/').replace('/', '-')}--/*.jsonl"))
         # Codex keeps them by date: its first line names the folder.
         codex_files = [
             path
-            for path in _newest(codex.glob("*/*/*/*.jsonl"), CODEX_SCANNED)
+            for path in _newest(codex.glob("*/*/*/*.jsonl"))[:CODEX_SCANNED]
             if _codex_in(path, folder)
-        ][:FOLDER_LISTED]
-    for path in claude_files:
-        if (head := _claude_head(path)) is not None:
-            yield head
-    for path in codex_files:
-        if (head := _codex_head(path)) is not None:
-            yield head
-    for path in pi_files:
-        if (head := _pi_head(path)) is not None:
-            yield head
+        ]
+
+    def offered(item: Foreign) -> bool:
+        if folder is None:
+            return _worth_listing(item, home)
+        return item.workspace is not None and _same(item.workspace, folder)
+
+    readers = ((claude_files, _claude_head), (codex_files, _codex_head), (pi_files, _pi_head))
+    for files, head in readers:
+        found = (
+            item for path in files if (item := _head(head, path)) is not None and offered(item)
+        )
+        yield from islice(found, LISTED if folder is None else FOLDER_LISTED)
+
+
+def _head(read: Callable[[Path], Foreign | None], path: Path) -> Foreign | None:
+    """What a file starts with, or None for one this user may not read: the others still count."""
+    try:
+        return read(path)
+    except OSError:
+        return None
 
 
 def _codex_in(path: Path, folder: Path) -> bool:
-    with path.open(encoding="utf-8", errors="replace") as file:
-        first = file.readline()
     try:
-        payload = _obj((_obj(json.loads(first)) or {}).get("payload")) or {}
-    except ValueError:
+        with path.open(encoding="utf-8", errors="replace") as file:
+            payload = _obj((_obj(_parsed(file.readline())) or {}).get("payload")) or {}
+    except (OSError, ValueError):
         return False
     cwd = _text(payload.get("cwd"))
     return cwd is not None and _same(cwd, folder)
@@ -297,19 +368,12 @@ def _same(workspace: str, folder: Path) -> bool:
 def find(home: Path, folder: Path | None = None) -> list[Foreign]:
     """Other agents' sessions on this computer, newest first: the newest of each agent's, or all
     of them that worked in `folder`, when it is given."""
-    if folder is None:
-        kept = [item for item in _heads(home, None) if _worth_listing(item, home)]
-    else:
-        kept = [
-            item
-            for item in _heads(home, folder)
-            if item.workspace is not None and _same(item.workspace, folder)
-        ]
     # A session Codex resumed is written to a new file under the same id: the newest one is it.
     newest: dict[str, Foreign] = {}
-    for item in sorted(kept, key=lambda item: item.updated_at, reverse=True):
+    for item in sorted(_heads(home, folder), key=lambda item: item.updated_at, reverse=True):
         newest.setdefault(item.id, item)
-    return list(newest.values())
+    names = _codex_names(home)
+    return [replace(item, title=_clip(names.get(item.id, item.title))) for item in newest.values()]
 
 
 _ID_KEY: Final = re.compile(r"[A-Za-z0-9_.-]+")
@@ -318,7 +382,7 @@ _ID_KEY: Final = re.compile(r"[A-Za-z0-9_.-]+")
 def _first_id(path: Path) -> str | None:
     """The session id a Codex or pi file names on its first line."""
     with suppress(OSError, ValueError), path.open(encoding="utf-8", errors="replace") as file:
-        first = _obj(json.loads(file.readline())) or {}
+        first = _obj(_parsed(file.readline())) or {}
         return _text((_obj(first.get("payload")) or first).get("id"))
     return None
 
@@ -341,24 +405,46 @@ def find_one(home: Path, foreign: str) -> Foreign | None:
         paths = list(root.glob(f"{folders}*{key}.jsonl")) or [
             path for path in root.glob(f"{folders}*.jsonl") if _first_id(path) == key
         ]
-    found = [item for path in paths if (item := head(path)) is not None and item.id == foreign]
-    return max(found, key=lambda item: item.updated_at, default=None)
+    found = [
+        item for path in paths if (item := _head(head, path)) is not None and item.id == foreign
+    ]
+    newest = max(found, key=lambda item: item.updated_at, default=None)
+    if newest is None:
+        return None
+    return replace(newest, title=_codex_names(home).get(newest.id, newest.title))
 
 
 # -- reading one --------------------------------------------------------------------------------
 
 # What an agent's client puts in the human's turn that the human did not write.
-_NOT_SAID = re.compile(
+_NOT_SAID: Final = re.compile(
     # A tag the client wrapped around what it added (<command-name>, <task-notification>, …).
-    r"^\s*(<[A-Za-z_][\w-]*[\s>/]|# AGENTS\.md|\[Image: source:|Caveat: |"
-    r"This session is being continued from a previous conversation)"
+    r"^\s*(</?[A-Za-z_][\w-]*[\s>/]|# AGENTS\.md|\[Image: source:|\[Request interrupted by user|"
+    r"Caveat: |This session is being continued from a previous conversation)"
 )
+# What a client puts before the human's words in one text with them: the open file, a selection,
+# the page in the browser, each in a tag of its own.
+_PUT_BEFORE: Final = re.compile(r"\s*<([A-Za-z_][\w-]*)\b[^>]*>.*?</\1>\s*", re.DOTALL)
+# Text the human pasted is theirs; only the tag around it is the client's.
+_PASTED: Final = re.compile(r"</?pasted_content\b[^>]*>")
+# Codex's app lists files and pages first, and the human's words under a heading of their own.
+_REQUEST: Final = re.compile(r"^## My request(?: for Codex)?:[ \t]*\n?", re.MULTILINE)
+_BEFORE_REQUEST: Final = re.compile(r"# (?:Files |Context from |In app browser|Selected )")
 
 
 def _said(text: object) -> str | None:
-    if not isinstance(text, str) or not text.strip() or _NOT_SAID.match(text):
+    """What the human wrote in a text of their turn, without what the client added to it."""
+    if not isinstance(text, str):
         return None
-    return text.strip()
+    said = _PASTED.sub("", text).strip()
+    while (added := _PUT_BEFORE.match(said)) is not None:
+        said = said[added.end() :]
+    if (heading := _REQUEST.search(said)) is not None and (
+        heading.start() == 0 or _BEFORE_REQUEST.match(said)
+    ):
+        said = said[heading.end() :]
+    said = said.strip()
+    return None if not said or _NOT_SAID.match(said) else said
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +469,8 @@ class Result:
 
 
 Step = Turn | Call | Result
+# The lines of an agent's file, each with its number there.
+Numbered = Iterator[tuple[int, Json]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,7 +494,7 @@ def _safe(value: str, fallback: str) -> str:
 def _args(value: object) -> dict[str, object]:
     if isinstance(value, str):
         try:
-            value = json.loads(value)
+            value = _parsed(value)
         except ValueError:
             return {"input": value}
     found = _obj(value)
@@ -626,7 +714,7 @@ def _calls(call_id: str, name: str, raw: object) -> list[Call]:
         )
         own_id = call_id if index == len(found) - 1 else f"{call_id}_{plural}"
         calls.append(
-            Call(_safe(own_id, "call"), plural, kept, _one_line(subject, TOOL_CHARS), risk, diff)
+            Call(_safe(own_id, "call"), plural, kept, _clip(subject, TOOL_CHARS), risk, diff)
         )
     if calls:
         return calls
@@ -647,7 +735,7 @@ def _calls(call_id: str, name: str, raw: object) -> list[Call]:
             _safe(call_id, "call"),
             _safe(name, "tool"),
             args,
-            _one_line(subject, TOOL_CHARS),
+            _clip(subject, TOOL_CHARS),
             ToolRisk.EXEC,
         )
     ]
@@ -670,7 +758,7 @@ _CODEX_FAILED: Final = re.compile(
 def _codex_ok(value: object) -> bool:
     if isinstance(value, str):
         with suppress(ValueError):
-            found = _obj(json.loads(value))
+            found = _obj(_parsed(value))
             meta = _obj(found.get("metadata")) if found is not None else None
             if meta is not None and isinstance(meta.get("exit_code"), int):
                 return meta["exit_code"] == 0
@@ -680,7 +768,7 @@ def _codex_ok(value: object) -> bool:
 def _output(value: object) -> str:
     if isinstance(value, str):
         with suppress(ValueError):
-            found = _obj(json.loads(value))
+            found = _obj(_parsed(value))
             if found is not None and isinstance(found.get("output"), str):
                 return cast("str", found["output"])
         return value
@@ -708,11 +796,24 @@ def _claude_prompt(line: Json) -> str | None:
     return "\n\n".join(text for text in texts if text) or None
 
 
-def _claude_steps(path: Path) -> Iterator[Step]:
-    for number, line in enumerate(_lines(path)):
+def _claude_queued(line: Json) -> str | None:
+    """What the person sent while the agent was working: Claude Code hands it over mid-turn and
+    keeps it as an attachment, not as a turn of theirs."""
+    queued = _obj(line.get("attachment")) or {}
+    if queued.get("type") != "queued_command" or queued.get("commandMode") != "prompt":
+        return None
+    if (_obj(queued.get("origin")) or {}).get("kind", "human") != "human":
+        return None
+    return _claude_prompt({"message": {"content": queued.get("prompt")}})
+
+
+def _claude_steps(lines: Numbered) -> Iterator[Step]:
+    for number, line in lines:
         kind = line.get("type")
         if line.get("isSidechain"):
             continue
+        if kind == "attachment" and (queued := _claude_queued(line)) is not None:
+            yield Turn("user", queued)
         if kind == "user":
             for block in _blocks(line):
                 if block.get("type") == "tool_result":
@@ -743,9 +844,9 @@ def _codex_said(payload: Json) -> Turn | None:
     return None
 
 
-def _codex_steps(path: Path) -> Iterator[Step]:
+def _codex_steps(lines: Numbered) -> Iterator[Step]:
     last: Turn | None = None
-    for number, line in enumerate(_lines(path)):
+    for number, line in lines:
         payload = _obj(line.get("payload"))
         if line.get("type") != "response_item" or payload is None:
             continue
@@ -763,8 +864,8 @@ def _codex_steps(path: Path) -> Iterator[Step]:
             last = turn
 
 
-def _pi_steps(path: Path) -> Iterator[Step]:
-    for number, line in enumerate(_lines(path)):
+def _pi_steps(lines: Numbered) -> Iterator[Step]:
+    for number, line in lines:
         message = _obj(line.get("message"))
         if line.get("type") != "message" or message is None:
             continue
@@ -814,41 +915,116 @@ def _noise(call: Call) -> bool:
     )
 
 
-def _source_steps(item: Foreign) -> Iterator[Step]:
-    match item.source:
-        case "claude-code":
-            return _claude_steps(item.path)
-        case "codex":
-            return _codex_steps(item.path)
-        case "pi":
-            return _pi_steps(item.path)
+def _claude_settled(line: Json) -> bool | None:
+    """Whether the agent's turn is over as of this line; None when the line does not say."""
+    if line.get("isSidechain") or line.get("isMeta"):
+        return None
+    message = _obj(line.get("message")) or {}
+    match line.get("type"):
+        case "assistant":
+            return message.get("stop_reason") not in (None, "tool_use")
+        case "user":
+            texts = [message.get("content"), *(block.get("text") for block in _blocks(line))]
+            return any(isinstance(t, str) and t.startswith("[Request interrupted") for t in texts)
+        case _:
+            return None
 
 
-def _steps(item: Foreign) -> Iterator[Step]:
+def _codex_settled(line: Json) -> bool | None:
+    match (_obj(line.get("payload")) or {}).get("type"):
+        case "task_complete" | "turn_aborted":
+            return True
+        case "task_started":
+            return False
+        case _:
+            return None
+
+
+def _pi_settled(line: Json) -> bool | None:
+    message = _obj(line.get("message")) or {}
+    if message.get("role") == "assistant":
+        return message.get("stopReason") not in (None, "toolUse")
+    return False if message.get("role") == "user" else None
+
+
+_READERS: Final[
+    dict[Source, tuple[Callable[[Numbered], Iterator[Step]], Callable[[Json], bool | None]]]
+] = {
+    "claude-code": (_claude_steps, _claude_settled),
+    "codex": (_codex_steps, _codex_settled),
+    "pi": (_pi_steps, _pi_settled),
+}
+
+
+def _stamp(line: Json) -> datetime | None:
+    with suppress(TypeError, ValueError):
+        at = datetime.fromisoformat(cast("str", line.get("timestamp")))
+        return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class News:
+    """What another agent's session holds after a moment, or all of it."""
+
+    # The first has no prompt when the agent went on with a turn that was already taken.
+    exchanges: list[Exchange]
+    # When the last of it was written; None when nothing says.
+    as_of: datetime | None
+    # The agent finished its turn, as far as its file says.
+    settled: bool
+
+
+def news(item: Foreign, redactor: Redactor, since: datetime | None = None) -> News:
+    """Each prompt with the agent's replies, tool calls and their results, in order. The lines of
+    every agent's file say when they were written, which is how what is new is told apart: it
+    holds for a file the agent rewrote or moved, too. Keys are masked before anything is cut: half
+    of one would pass for text."""
+    steps_of, settled_by = _READERS[item.source]
+    as_of, settled = since, False
+
+    def lines() -> Numbered:
+        nonlocal as_of, settled
+        for number, line in enumerate(_lines(item.path)):
+            at = _stamp(line)
+            if since is not None and (at is None or at <= since):
+                continue
+            if at is not None and (as_of is None or at > as_of):
+                as_of = at
+            if (ended := settled_by(line)) is not None:
+                settled = ended
+            try:
+                masked = redactor.clean(line)
+            except RecursionError:
+                continue  # nested deeper than anything said or run
+            yield number, cast("Json", masked)
+
     dropped: set[str] = set()
-    for step in _source_steps(item):
+    exchanges: list[tuple[str, list[Step]]] = []
+    for step in steps_of(lines()):
         if isinstance(step, Call) and _noise(step):
             dropped.add(step.id)
-        elif not (isinstance(step, Result) and step.call_id in dropped):
-            yield step
-
-
-def conversation(item: Foreign) -> list[Exchange]:
-    """Each prompt with the agent's replies, tool calls and their results, in order."""
-    exchanges: list[tuple[str, list[Step]]] = []
-    for step in _steps(item):
-        if isinstance(step, Turn) and step.role == "user":
+        elif isinstance(step, Result) and step.call_id in dropped:
+            continue
+        elif isinstance(step, Turn) and step.role == "user":
             if exchanges and not exchanges[-1][1]:
                 # Two prompts in a row went to one reply.
                 prompt, _ = exchanges.pop()
                 exchanges.append((f"{prompt}\n\n{step.text}", []))
             else:
                 exchanges.append((step.text, []))
-        elif exchanges:
+        elif exchanges or since is not None:
+            if not exchanges:
+                exchanges.append(("", []))
             if isinstance(step, Turn):
                 step = Turn("assistant", step.text[:TEXT_CHARS])
             exchanges[-1][1].append(step)
-    return [Exchange(prompt[:TEXT_CHARS], tuple(steps)) for prompt, steps in exchanges]
+    found = [Exchange(prompt[:TEXT_CHARS], tuple(steps)) for prompt, steps in exchanges]
+    return News(found, as_of, settled)
+
+
+def conversation(item: Foreign, redactor: Redactor) -> list[Exchange]:
+    return news(item, redactor).exchanges
 
 
 # -- writing it as a Plural session --------------------------------------------------------------
@@ -864,8 +1040,11 @@ def imported(data_dir: Path) -> dict[str, str]:
         try:
             db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
+                # A fork carries its parent's meta, and is a session of its own.
                 row = db.execute(
-                    "SELECT value FROM meta WHERE key = ?", (IMPORTED_FROM,)
+                    "SELECT value FROM meta WHERE key = ? "
+                    "AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'forked_from')",
+                    (IMPORTED_FROM,),
                 ).fetchone()
             finally:
                 db.close()
@@ -897,7 +1076,7 @@ def _diff(call: Call) -> str | None:
     return call.diff if call.name == "edit" else None
 
 
-def _run_events(exchange: Exchange, run_id: str, message_prefix: str) -> list[Event]:
+def _step_events(exchange: Exchange, run_id: str, message_prefix: str) -> list[Event]:
     """One exchange's replies and tool calls as the events a Plural run records."""
     events: list[Event] = []
     calls: dict[str, Call] = {}
@@ -952,50 +1131,71 @@ def _run_events(exchange: Exchange, run_id: str, message_prefix: str) -> list[Ev
     return events
 
 
+def newest(exchanges: list[Exchange]) -> list[Exchange]:
+    """The end of a conversation, which is what the model needs to go on."""
+    return _within_budget(exchanges[-KEPT_TURNS:])
+
+
+def exchange_events(exchange: Exchange, prompt_id: str, run_id: str, prefix: str) -> list[Event]:
+    """One exchange as the events of a Plural prompt and its run. Without a prompt it is the rest
+    of a run recorded before."""
+    provenance = Provenance(initiator_id=HOST, initiator_role=Role.HOST, origin=Origin.DIRECT)
+    asked = PromptAccepted(
+        prompt_id=prompt_id,
+        author_id=HOST,
+        text=exchange.prompt,
+        delivery=Delivery.FOLLOW_UP,
+        provenance=provenance,
+    )
+    return [
+        *([asked] if exchange.prompt else []),
+        RunStarted(
+            run_id=run_id, prompt_id=prompt_id if exchange.prompt else "", provenance=provenance
+        ),
+        *_step_events(exchange, run_id, prefix),
+        RunEnded(run_id=run_id, reason=RunEndReason.STOP),
+    ]
+
+
 async def write_session(
-    data_dir: Path, item: Foreign, room: str, *, host_name: str, now: datetime
+    data_dir: Path,
+    item: Foreign,
+    room: str,
+    *,
+    host_name: str,
+    now: datetime,
+    redactor: Redactor,
 ) -> Path:
-    """A Plural session holding `item`'s conversation, in the folder it worked in."""
-    exchanges = conversation(item)
-    left_out = max(0, len(exchanges) - KEPT_TURNS)
-    exchanges = _within_budget(exchanges[left_out:])
+    """A Plural session holding `item`'s conversation, in the folder it worked in. Its events are
+    masked by `redactor` as a host masks its own: whoever joins the room reads them."""
+    found = await asyncio.to_thread(news, item, redactor)
+    left_out = max(0, len(found.exchanges) - KEPT_TURNS)
+    exchanges = newest(found.exchanges)
     name = NAMES[item.source]
     host = Participant(id=HOST, name=host_name, role=Role.HOST)
-    provenance = Provenance(initiator_id=HOST, initiator_role=Role.HOST, origin=Origin.DIRECT)
     events: list[Event] = [ParticipantJoined(participant=host)]
     for index, exchange in enumerate(exchanges):
-        prompt = exchange.prompt
         if index == 0:
             # The model and the reader both learn where it came from, how old the copy is, and
             # what of it is not here (the app shows this note as the history's header).
             copied = item.updated_at.isoformat(timespec="minutes")
             note = f"[Continued from {name}; a copy as of {copied}"
             note += f"; its first {left_out} exchanges were left out]" if left_out else "]"
-            prompt = f"{note}\n\n{prompt}"
-        prompt_id, run_id = f"pm_i{index}", f"run_i{index}"
-        events += [
-            PromptAccepted(
-                prompt_id=prompt_id,
-                author_id=HOST,
-                text=prompt,
-                delivery=Delivery.FOLLOW_UP,
-                provenance=provenance,
-            ),
-            RunStarted(run_id=run_id, prompt_id=prompt_id, provenance=provenance),
-            *_run_events(exchange, run_id, f"msg_i{index}"),
-            RunEnded(run_id=run_id, reason=RunEndReason.STOP),
-        ]
+            exchange = Exchange(f"{note}\n\n{exchange.prompt}", exchange.steps)
+        events += exchange_events(exchange, f"pm_i{index}", f"run_i{index}", f"msg_i{index}")
     target = session_path(data_dir, room)
     if target.exists():
         raise ValueError(f"session {room} already exists")
     store = await SqliteEventStore.open(target)
     try:
         for seq, event in enumerate(events):
-            await store.append(event, event_id=f"ev_i{seq}", ts=now, actor_id=HOST)
+            await store.append(redactor.scrub(event), event_id=f"ev_i{seq}", ts=now, actor_id=HOST)
         for key, value in (
             ("created_at", now.isoformat()),
-            ("title", item.title[:TITLE_CHARS]),
+            ("title", _clip(redactor.redact(item.title))),
             (IMPORTED_FROM, item.id),
+            (IMPORTED_AS_OF, (found.as_of or now).isoformat()),
+            (IMPORTED_MASKED, "1"),
             *([("workspace", item.workspace)] if item.workspace else []),
         ):
             await store.set_meta(key, value)
@@ -1005,3 +1205,18 @@ async def write_session(
         raise
     await store.close()
     return target
+
+
+async def mask_imported(store: SqliteEventStore, redactor: Redactor) -> bool:
+    """Masks the keys in a session an older version imported as it was. Once: False when there
+    was nothing to do."""
+    if await store.meta(IMPORTED_FROM) is None or await store.meta(IMPORTED_MASKED):
+        return False
+    if title := await store.meta("title"):
+        if title.endswith("…"):
+            # It was cut before it was masked, so it may end with the start of a key.
+            title = title[: redactor.settled(title[:-1])] + "…"
+        await store.set_meta("title", redactor.redact(title))
+    await store.rewrite(redactor.clean)
+    await store.set_meta(IMPORTED_MASKED, "1")
+    return True

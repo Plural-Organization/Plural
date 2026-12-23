@@ -3,6 +3,7 @@
 import type { HubEventPage } from "@plural/client";
 import { expect, test, vi } from "vitest";
 import { OrgChat } from "../src/state/chat.ts";
+import { hub } from "../src/state/hub.ts";
 
 vi.mock("../src/state/hub", () => ({ hub: vi.fn() }));
 

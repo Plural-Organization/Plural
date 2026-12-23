@@ -18,6 +18,7 @@ from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import Event, SessionWelcome
 from plural.protocol.models import Role
 from plural.relay.app import create_app
+from plural.relay.limits import RelayLimits
 
 CLIENT = ClientInfo(kind="test", version="0")
 ROOM = "r_e2e"
@@ -66,8 +67,9 @@ class Watcher:
 
 
 class RelayServer:
-    def __init__(self, port: int | None = None) -> None:
+    def __init__(self, port: int | None = None, limits: RelayLimits | None = None) -> None:
         self.port = port or free_port()
+        self._limits = limits
         self._server: uvicorn.Server | None = None
         self._task: asyncio.Task[None] | None = None
 
@@ -82,7 +84,7 @@ class RelayServer:
     async def start(self) -> None:
         server = uvicorn.Server(
             uvicorn.Config(
-                create_app(),
+                create_app(self._limits),
                 host="127.0.0.1",
                 port=self.port,
                 log_level="warning",
@@ -129,6 +131,7 @@ async def running_session(
     relayed: bool,
     provider: LLMProvider,
     overrides: dict[str, Any] | None = None,
+    limits: RelayLimits | None = None,
 ) -> AsyncGenerator[Session]:
     workspace = tmp_path / "ws"
     workspace.mkdir(exist_ok=True)
@@ -136,7 +139,7 @@ async def running_session(
     relay: RelayServer | None = None
     relay_url: str | None = None
     if relayed:
-        relay = RelayServer()
+        relay = RelayServer(limits=limits)
         await relay.start()
         relay_url = relay.url
     options: dict[str, Any] = {"provider": "fake", "room": ROOM, **(overrides or {})}

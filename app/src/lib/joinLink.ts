@@ -46,6 +46,19 @@ export function webLink(page: Pick<Location, "origin" | "pathname">, link: strin
   return `${page.origin}${page.pathname}#join=${encodeURIComponent(link)}`;
 }
 
+/** The hosted web app: where a link copied in the desktop app takes people. */
+export const HOSTED_APP = "https://plrl.host/app/";
+
+/** A room's link as people open it: on this page in a browser, on the hosted web app from the desktop app (`page` null). */
+export function shareLink(link: string, page: Pick<Location, "origin" | "pathname"> | null): string {
+  return webLink(page ?? new URL(HOSTED_APP), link);
+}
+
+/** The same link for the desktop app, which takes `plural://` once installed. */
+export function appLink(raw: string): string {
+  return `plural://open#join=${encodeURIComponent(unwrap(raw))}`;
+}
+
 /** The link a page was opened with, to offer it in the join form: `#join=`, or `?join=` from before. */
 export function sharedOnLoad(location: Pick<Location, "search" | "hash">): string {
   return new URLSearchParams(location.hash.slice(1)).get("join") ?? new URLSearchParams(location.search).get("join") ?? "";

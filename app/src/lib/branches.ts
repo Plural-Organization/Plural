@@ -2,6 +2,7 @@
 // (`forked_from`); this app also keeps what it saw when it branched, for an older engine that does
 // not say, and the prompt the branch was cut before, which the engine does not keep.
 import { useSyncExternalStore } from "react";
+import { onOtherTab } from "~/lib/otherTabs";
 
 const KEY = "plural.desktop.branches";
 
@@ -24,6 +25,10 @@ type Notes = Record<string, BranchNote>;
 
 let notes: Notes = read();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  notes = read();
+  listeners.forEach((listener) => listener());
+});
 
 function read(): Notes {
   try {

@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from plural import __version__
 from plural.agent.providers.base import (
+    ContextOverflow,
+    Effort,
     LlmEvent,
     LlmMessage,
     LlmRequest,
@@ -23,6 +25,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli.answer import tool_call
 from plural.agent.providers.cli.base import CliProvider
+from plural.agent.providers.preset import EFFORTS
 from plural.protocol.models import Usage
 
 MAX_LINE_BYTES = 16 * 1024 * 1024
@@ -65,6 +68,35 @@ def _as_dict(value: object) -> dict[str, object] | None:
     return cast("dict[str, object]", value) if isinstance(value, dict) else None
 
 
+def _catalog() -> list[dict[str, object]]:
+    """The models Codex last heard this account may use, from the file it keeps them in."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        saved = _as_dict(json.loads((home / "models_cache.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return []
+    models = saved.get("models") if saved is not None else None
+    listed = cast("list[object]", models) if isinstance(models, list) else []
+    return [entry for raw in listed if (entry := _as_dict(raw)) is not None]
+
+
+def catalog_models() -> tuple[str, ...]:
+    return tuple(
+        slug
+        for entry in _catalog()
+        if entry.get("visibility") == "list" and (slug := _as_str(entry.get("slug")))
+    )
+
+
+def _catalog_window(model: str) -> int | None:
+    """What Codex gives a model: a share of its window, which it then reports as the window."""
+    for entry in _catalog():
+        window, share = entry.get("context_window"), entry.get("effective_context_window_percent")
+        if entry.get("slug") == model and isinstance(window, int):
+            return window * share // 100 if isinstance(share, int) else window
+    return None
+
+
 def _as_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
@@ -83,6 +115,12 @@ def _failure(error: dict[str, object] | None, fallback: str) -> str:
         base = "Codex usage limit reached, try again after it resets"
         return f"{base} ({detail})" if detail else base
     return detail or fallback
+
+
+def _failed(error: dict[str, object] | None, fallback: str) -> ProviderError:
+    info = error.get("codexErrorInfo") if error else None
+    kind = ContextOverflow if info == "contextWindowExceeded" else ProviderError
+    return kind(_failure(error, fallback))
 
 
 class _Cancelled(Exception):
@@ -134,11 +172,33 @@ class CodexCliProvider(CliProvider):
     binary = "codex"
     install = "npm install -g @openai/codex"
     login = "codex login"
-    models = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.5")
+    # The first is the default, so it is one that an older Codex CLI knows too.
+    models = (
+        "gpt-6.1-sol",
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+    )
+    efforts = EFFORTS
     hint = "Streams replies from Codex CLI and keeps one session for this room"
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
-        super().__init__(model=model, workspace=workspace, cli=cli)
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
+        super().__init__(model=model, workspace=workspace, cli=cli, effort=effort)
         self._process: asyncio.subprocess.Process | None = None
         self._incoming: asyncio.Queue[dict[str, object] | None] | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -149,14 +209,16 @@ class CodexCliProvider(CliProvider):
         self._messages_snapshot: tuple[LlmMessage, ...] = ()
         # The system instructions and tools the thread was last sent.
         self._sent_head: dict[str, object] | None = None
-        self._window: int | None = None
         self._lock = asyncio.Lock()
         # Tool calls Codex asked for and waits on, in its open turn: request id and call id.
         self._pending: list[tuple[object, str]] = []
 
     async def context_window(self) -> int | None:
-        """The window Codex reported with its last turn's token usage."""
-        return self._window
+        """The window Codex reported with a turn's token usage; before any, the one its own
+        catalog of models has."""
+        return await super().context_window() or await asyncio.to_thread(
+            _catalog_window, self._model
+        )
 
     async def check_available(self) -> None:
         """Check installation and saved Codex login without making a model request."""
@@ -430,7 +492,14 @@ class CodexCliProvider(CliProvider):
                                 {
                                     "type": "inputText",
                                     "text": result.content if result else "Not run.",
-                                }
+                                },
+                                *(
+                                    {
+                                        "type": "inputImage",
+                                        "imageUrl": f"data:{image.media_type};base64,{image.data}",
+                                    }
+                                    for image in (result.images if result else ())
+                                ),
                             ],
                             "success": result is not None and not result.is_error,
                         },
@@ -465,11 +534,13 @@ class CodexCliProvider(CliProvider):
                     ],
                     "model": self._model,
                     "approvalPolicy": "never",
+                    **({"effort": self._effort} if self._effort else {}),
                 },
                 cancel=cancel,
             )
         self._messages_snapshot = request.messages
         streamed = False
+        speaking: object = None
         while True:
             message = await self._next_message(cancel)
             method = message.get("method")
@@ -490,7 +561,10 @@ class CodexCliProvider(CliProvider):
             if method == "item/agentMessage/delta":
                 delta = event.get("delta")
                 if isinstance(delta, str) and delta:
-                    streamed = True
+                    if streamed and event.get("itemId") != speaking:
+                        # GPT says what it is doing and then answers, as two messages of one turn.
+                        yield TextDelta(text="\n\n")
+                    streamed, speaking = True, event.get("itemId")
                     yield TextDelta(text=delta)
             elif method in {
                 "item/reasoning/summaryTextDelta",
@@ -506,17 +580,15 @@ class CodexCliProvider(CliProvider):
                     yield UsageReport(usage=usage)
                 token_usage = _as_dict(event.get("tokenUsage"))
                 window = token_usage.get("modelContextWindow") if token_usage else None
-                if isinstance(window, int) and window > 0:
-                    self._window = window
+                if isinstance(window, int):
+                    self._told_window(window)
             elif method == "turn/completed":
                 turn = _as_dict(event.get("turn"))
                 if turn is None:
                     raise ProviderError("Codex app server returned an invalid turn")
                 status = turn.get("status")
                 if status != "completed":
-                    raise ProviderError(
-                        _failure(_as_dict(turn.get("error")), f"Codex turn failed: {status}")
-                    )
+                    raise _failed(_as_dict(turn.get("error")), f"Codex turn failed: {status}")
                 if not streamed:
                     items = turn.get("items")
                     for raw_item in cast("list[object]", items) if isinstance(items, list) else []:
@@ -529,7 +601,7 @@ class CodexCliProvider(CliProvider):
                 return
             elif method == "error":
                 nested = _as_dict(event.get("error")) or event
-                raise ProviderError(_failure(nested, "Codex app server: turn failed"))
+                raise _failed(nested, "Codex app server: turn failed")
 
 
 def _turn_text(messages: Sequence[LlmMessage]) -> str:

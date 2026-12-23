@@ -7,9 +7,10 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import ClassVar
 
-from plural.agent.providers.base import LlmEvent, LlmRequest, ProviderError
+from plural.agent.providers.base import Effort, LlmEvent, LlmRequest, ProviderError
 from plural.agent.providers.cli.launch import CannotStart, command
 from plural.agent.providers.preset import CliAdapter, Preset
+from plural.agent.providers.windows import Published, Windows
 from plural.security.programs import find
 
 
@@ -35,8 +36,24 @@ class CliProvider(ABC):
     image_limit: ClassVar[int | None] = None
     # The model reads an attached PDF itself. When not, it is told only that one was attached.
     supports_documents: ClassVar[bool] = False
+    # Whose models it runs, as `registry` names the vendor; new ones are offered as they come out.
+    vendor: ClassVar[str] = ""
+    # The CLI gives its models their whole window, so what the vendor says holds here too. Others
+    # cut it to a size of their own.
+    whole_window: ClassVar[bool] = False
+    # The least any of its models takes, if known: assumed until the CLI says.
+    least_window: ClassVar[int | None] = None
+    # How hard the model can be told to think; none when the CLI has no such choice.
+    efforts: ClassVar[tuple[Effort, ...]] = ()
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
         path = cli or find(self.binary)
         if path is None:
             raise ProviderError(
@@ -50,6 +67,23 @@ class CliProvider(ABC):
             raise ProviderError(f"{self.label} cannot be started: {error}") from error
         self._model = model or (self.models[0] if self.models else "")
         self._workspace = workspace
+        self._effort = effort if effort in self.efforts else None
+        # What this CLI said of its models' windows; the host puts in the one it keeps in a file.
+        self.windows = Windows()
+        # What the vendor publishes of this model's window; the host puts it in.
+        self.published: Published | None = None
+
+    async def context_window(self) -> int | None:
+        """How many tokens the model takes: as the CLI said with an answer, now or in an earlier
+        session, or as its vendor publishes it. None while nobody has said."""
+        told = self.windows.get(f"{self.adapter}:{self._model}")
+        if told is None and self.whole_window and self.published is not None:
+            return await self.published()
+        return told
+
+    def _told_window(self, window: int | None) -> None:
+        if window is not None and window > 0:
+            self.windows.learn(f"{self.adapter}:{self._model}", window)
 
     @abstractmethod
     def stream(self, request: LlmRequest, *, cancel: asyncio.Event) -> AsyncIterator[LlmEvent]:
@@ -64,4 +98,6 @@ class CliProvider(ABC):
             models=cls.models,
             hint=cls.hint or f"Uses the installed {cls.label} and its own sign-in ({cls.login})",
             connection="oauth",
+            efforts=cls.efforts,
+            vendor=cls.vendor,
         )

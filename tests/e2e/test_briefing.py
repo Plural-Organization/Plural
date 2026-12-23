@@ -127,19 +127,6 @@ async def test_a_refused_request_gets_no_briefing(room: tuple[Session, FakeProvi
     assert len(provider.requests) == 2
 
 
-async def test_when_the_host_shares_with_the_team_nobody_has_to_answer(
-    room: tuple[Session, FakeProvider],
-) -> None:
-    session, _ = room
-    owner = await worked_session(session)
-    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
-    assert (await owner.next(BriefingSharingChanged)).mode is BriefingSharing.ORGANIZATION
-    cleo = await session.guest("Cleo", Role.VIEWER)
-    await cleo.client.send(BriefingRequest())
-    assert (await cleo.next(BriefingResolved)).decision is BriefingDecision.GRANTED
-    assert "Goal: fix login" in (await cleo.next(BriefingDelivered)).text
-
-
 async def test_a_session_that_shares_nothing_refuses_and_only_the_host_changes_that(
     room: tuple[Session, FakeProvider],
 ) -> None:
@@ -156,21 +143,24 @@ async def test_a_session_that_shares_nothing_refuses_and_only_the_host_changes_t
     assert await rejected(owner.client.send(BriefingRequest())) is ErrorCode.FORBIDDEN
 
 
+async def briefed(owner: Watcher, asker: Watcher, *, update: bool = False) -> BriefingDelivered:
+    await asker.client.send(BriefingRequest(update=update))
+    asked = (await owner.next(BriefingRequested)).request
+    await owner.client.send(BriefingDecide(request_id=asked.id, decision="allow"))
+    return await asker.next(BriefingDelivered)
+
+
 async def test_an_update_tells_the_model_what_the_reader_already_has(
     room: tuple[Session, FakeProvider],
 ) -> None:
     session, provider = room
     owner = await worked_session(session)
-    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
-    await owner.next(BriefingSharingChanged)
     cleo = await session.guest("Cleo", Role.VIEWER)
 
-    await cleo.client.send(BriefingRequest())
-    first = await cleo.next(BriefingDelivered)
+    first = await briefed(owner, cleo)
     assert "<earlier>" not in provider.requests[-1].messages[-1].content
 
-    await cleo.client.send(BriefingRequest(update=True))
-    second = await cleo.next(BriefingDelivered)
+    second = await briefed(owner, cleo, update=True)
     prompt = provider.requests[-1].messages[-1].content
     assert (
         "<earlier>\nGoal: fix login. Done: added a retry in login.py. Open: the test.\n</earlier>"
@@ -184,11 +174,8 @@ async def test_a_model_that_cannot_write_it_says_so(tmp_path: Path) -> None:
     provider = worked(reply(""), reply(""))
     async with running_session(tmp_path, relayed=False, provider=provider) as session:
         owner = await worked_session(session)
-        await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
-        await owner.next(BriefingSharingChanged)
         cleo = await session.guest("Cleo", Role.VIEWER)
-        await cleo.client.send(BriefingRequest())
-        delivered = await cleo.next(BriefingDelivered)
+        delivered = await briefed(owner, cleo)
         assert delivered.text == ""
         assert delivered.error is not None
         assert delivered.error.startswith("the model could not write it")

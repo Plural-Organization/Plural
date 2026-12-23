@@ -32,6 +32,7 @@ from plural.protocol.hub import (
     InviteAccept,
     InviteCreate,
     InvitePage,
+    InvitePreview,
     InviteRole,
     InviteSummary,
     MemberUpdate,
@@ -78,6 +79,8 @@ from plural.security.tokens import b64encode
 
 Clock = Callable[[], datetime]
 PASS_TTL = timedelta(seconds=60)
+# How far from the hub's clock a computer may sign a request, in seconds.
+PROOF_SKEW_S = 60
 Body = TypeVar("Body", bound=BaseModel)
 Item = TypeVar("Item")
 IdempotencyToken = tuple[tuple[str, str, str], bytes]
@@ -186,8 +189,7 @@ class FakeHub:
             self.idempotency[identity] = (body, model, status)
         return self._json(model, status)
 
-    @staticmethod
-    async def _machine(request: Request) -> tuple[str, str, str]:
+    async def _machine(self, request: Request) -> tuple[str, str, str]:
         """A host's signed request (ADR 0024). The fake checks that the machine holds the key its
         certificate names, but not who signed the certificate, which a real hub must."""
         refused = FakeHubError(
@@ -195,6 +197,10 @@ class FakeHub:
         )
         try:
             signed = parse_authorization(request.headers.get("authorization"))
+            if abs(int(self.clock().timestamp()) - signed.timestamp) > PROOF_SKEW_S:
+                raise FakeHubError(
+                    401, "signed_out", "this computer's clock is off by more than a minute"
+                )
             claims = EntitlementClaims.model_validate_json(
                 b64decode(signed.certificate.split(".")[0])
             )
@@ -311,7 +317,7 @@ class FakeHub:
     def _open_channels(self, organization_id: str) -> int:
         return sum(c.archived_at is None for c in self._channels(organization_id))
 
-    def _active_rooms(self, organization_id: str, other_than: str) -> int:
+    def _active_rooms(self, organization_id: str, other_than: str | None = None) -> int:
         channels = {c.id for c in self._channels(organization_id)}
         return sum(
             room.channel_id in channels
@@ -343,6 +349,20 @@ class FakeHub:
                 invite.organization_id == organization_id
                 and invite.created_by == creator
                 and (role is None or not self._may_invite(role, invite.role))
+            ):
+                del self.invites[code]
+
+    def _close_way_back(self, member: OrgMember, *, gone: bool) -> None:
+        """Drop the invite the member came by, for everybody, if it would give back what somebody
+        else took from them (`gone`: all of it)."""
+        for code, invite in list(self.invites.items()):
+            if invite.id == member.invite_id and (
+                gone
+                or (invite.role == InviteRole.ADMIN and member.role == OrgRole.MEMBER)
+                or (
+                    invite.billing_role == BillingRole.CONTRIBUTOR
+                    and member.billing_role == BillingRole.GUEST
+                )
             ):
                 del self.invites[code]
 
@@ -426,6 +446,7 @@ class FakeHub:
                 source=source,
                 until=ends if source == AccessSource.TRIAL else None,
                 contributors=self._contributors(organization_id),
+                rooms=self._active_rooms(organization_id),
             )
         )
 
@@ -455,7 +476,7 @@ class FakeHub:
         for channel in channels:
             del self.channels[channel]
         for invite in [i for i in self.invites.values() if i.organization_id == organization_id]:
-            del self.invites[invite.id]
+            del self.invites[invite.code]
         for key in [key for key in self.members if key[0] == organization_id]:
             del self.members[key]
         del self.organizations[organization_id]
@@ -504,6 +525,8 @@ class FakeHub:
             self._revoke_invites(organization_id, target.account_id, asked.role)
         changed = target.model_copy(update=update)
         self.members[(organization_id, target.account_id)] = changed
+        if (asked.role or asked.billing_role) and target.account_id != account:
+            self._close_way_back(changed, gone=False)
         return self._json(changed)
 
     async def remove_member(self, request: Request) -> Response:
@@ -522,6 +545,8 @@ class FakeHub:
             lambda room: room.channel_id in channels and room.owner_account_id == target.account_id
         )
         self._revoke_invites(organization_id, target.account_id, None)
+        if target.account_id != account:
+            self._close_way_back(target, gone=True)
         del self.members[(organization_id, target.account_id)]
         self.connectors.forget_member(organization_id, target.account_id)
         self.inbox.forget_member(organization_id, target.account_id)
@@ -636,6 +661,24 @@ class FakeHub:
                 del self.invites[code]
                 return Response(status_code=204)
         raise FakeHubError(404, "not_found", "invite not found")
+
+    async def preview_invite(self, request: Request) -> Response:
+        account, _, _ = await self._identity(request)
+        invite = self.invites.get(str(request.path_params["code"]))
+        if invite is None or invite.expires_at <= self.clock():
+            raise FakeHubError(404, "invalid_invite", "the invite is wrong, used or expired")
+        organization = self.organizations[invite.organization_id]
+        return self._json(
+            InvitePreview(
+                organization_id=organization.id,
+                name=organization.name,
+                logo=organization.logo,
+                description=organization.description,
+                banner_color=organization.banner_color,
+                expires_at=invite.expires_at,
+                member=(organization.id, account) in self.members,
+            )
+        )
 
     async def accept_invite(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
@@ -1053,6 +1096,7 @@ class FakeHub:
             Route(
                 "/v1/orgs/{organization}/invites/{invite}", self.revoke_invite, methods=["DELETE"]
             ),
+            Route("/v1/invites/{code}", self.preview_invite, methods=["GET"]),
             Route("/v1/invites/{code}/accept", self.accept_invite, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms", self.list_rooms, methods=["GET"]),
             Route("/v1/channels/{channel}/rooms/{room}", self.publish_room, methods=["PUT"]),

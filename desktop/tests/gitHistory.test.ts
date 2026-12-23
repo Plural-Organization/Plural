@@ -163,3 +163,13 @@ test("a stash is found by itself, not by its number, and stays when it meets a c
   assert.deepEqual(await changed(folder), ["conflict a.txt"]);
   assert.deepEqual((await stashes(folder)).map((item) => item.sha), [one!.sha]);
 });
+
+test("the history and a commit's diff of a file named like a pattern are that file's alone", async (t) => {
+  const { folder, save } = repo(t);
+  save("first", { "old.tsx": "1\n2\n3\n4\n", "d.tsx": "d\n" });
+  const moved = save("move", { "old.tsx": null, "[id].tsx": "1\n2\n3\n4\n5\n", "d.tsx": "dd\n" });
+  save("other", { "d.tsx": "ddd\n" });
+  assert.deepEqual((await log(folder, "[id].tsx", 0)).commits.map((item) => [item.subject, item.path]), [["move", "[id].tsx"], ["first", "old.tsx"]]);
+  assert.deepEqual((await commitDiff(folder, moved, "[id].tsx", "old.tsx")).text.match(/^diff --git .*/gm), ["diff --git a/old.tsx b/[id].tsx"]);
+  assert.deepEqual((await blame(folder, "[id].tsx", null)).lines.length, 5);
+});

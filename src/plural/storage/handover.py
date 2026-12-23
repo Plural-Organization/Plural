@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -19,19 +20,25 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from plural.protocol.models import HOST_PARTICIPANT_ID
-from plural.storage.sessions import ROOM_ID, delete_session, session_path
+from plural.protocol.models import HOST_PARTICIPANT_ID, SpanKind
+from plural.storage.sessions import (
+    HUB_ACCOUNT,
+    KEPT,
+    ROOM_ID,
+    WATCHING,
+    remove_history,
+    session_path,
+)
 
 MANIFEST: Final = "manifest.json"
 DATABASE: Final = "session.db"
 ATTACHMENTS: Final = "attachments"
 # A transfer larger than this is a mistake or an attack, not a conversation.
 MAX_UNPACKED_BYTES: Final = 2 * 1024 * 1024 * 1024
-# What a computer already had under this session's id is renamed to end in this, never deleted.
-KEPT: Final = ".before-takeover-"
 _DATABASE_FILES: Final = ("", "-wal", "-shm")
-# Meta the new host starts its own: its link base, title and start are carried, its folder is not.
-_DROPPED_META: Final = ("workspace", "host_name")
+# Meta the new host starts its own: its link base, title and start are carried. Its folder, the
+# link the old host let anyone watch with and the account they shared it from are not.
+_DROPPED_META: Final = ("workspace", "host_name", WATCHING, HUB_ACCOUNT)
 NOT_HANDED_OVER: Final = "(a private message, not handed over to the new host)"
 
 
@@ -81,6 +88,10 @@ def pack(data_dir: Path, manifest: HandoverManifest) -> bytes:
             # The backup API copies a database another connection is writing to, WAL and all.
             reader.backup(writer)
             _blank_others_private_chat(writer, manifest.successor_id)
+            _blank_model_input(writer)
+            _forget_the_old_machine(writer)
+            # The old text would otherwise stay in the file's free space.
+            writer.execute("VACUUM")
         finally:
             writer.close()
             reader.close()
@@ -120,8 +131,20 @@ def _blank_others_private_chat(db: sqlite3.Connection, successor_id: str) -> Non
             blanked.append((json.dumps({**body, "text": NOT_HANDED_OVER}), seq))
     db.executemany("UPDATE events SET payload = ? WHERE seq = ?", blanked)
     db.commit()
-    # The old text would otherwise stay in the file's free space.
-    db.execute("VACUUM")
+
+
+def _blank_model_input(db: sqlite3.Connection) -> None:
+    """What a model was sent holds the old host's system prompt and notes, which nobody else in
+    the room sees in a trace."""
+    # A session written before traces were kept has no spans table yet.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'spans'").fetchone() is None:
+        return
+    db.execute(
+        "UPDATE spans SET payload = json_set(payload, '$.input', '') "
+        "WHERE json_extract(payload, '$.kind') = ?",
+        (SpanKind.LLM,),
+    )
+    db.commit()
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +191,8 @@ def unpack(data_dir: Path, blob: bytes, *, room: str, own_key: str) -> Unpacked:
         kept = _set_aside(target)
         try:
             shutil.move(database, target)
-            _forget_the_old_machine(target)
+            with closing(sqlite3.connect(target)) as db:
+                _forget_the_old_machine(db)  # a host from before 0.4.15 sends it along
             attached = root / ATTACHMENTS
             if attached.is_dir():
                 shutil.copytree(
@@ -185,7 +209,9 @@ def unpack(data_dir: Path, blob: bytes, *, room: str, own_key: str) -> Unpacked:
 def discard(data_dir: Path, unpacked: Unpacked) -> None:
     """Takes back an `unpack`: removes what arrived and restores what was there."""
     room = unpacked.manifest.room
-    delete_session(data_dir, room)
+    # Not the whole session: older copies set aside here are the person's, and what is put back
+    # refers to its files.
+    remove_history(data_dir, room)
     if unpacked.kept is None:
         shutil.rmtree(data_dir.expanduser() / ATTACHMENTS / room, ignore_errors=True)
     else:
@@ -218,13 +244,9 @@ def _check(member: tarfile.TarInfo) -> None:
         raise HandoverError(f"the transfer holds something it should not: {member.name}")
 
 
-def _forget_the_old_machine(path: Path) -> None:
-    db = sqlite3.connect(path)
-    try:
-        db.executemany("DELETE FROM meta WHERE key = ?", [(key,) for key in _DROPPED_META])
-        db.commit()
-    finally:
-        db.close()
+def _forget_the_old_machine(db: sqlite3.Connection) -> None:
+    db.executemany("DELETE FROM meta WHERE key = ?", [(key,) for key in _DROPPED_META])
+    db.commit()
 
 
 def _sha256(path: Path) -> str:

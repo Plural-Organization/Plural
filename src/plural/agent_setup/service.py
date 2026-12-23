@@ -11,8 +11,9 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 from pydantic.alias_generators import to_camel
 
 from plural.agent.providers.base import ProviderError
-from plural.agent.providers.catalog import PRESETS, Preset, preset
-from plural.agent.providers.cli import CLI_PROVIDERS
+from plural.agent.providers.catalog import PRESETS, Preset, preset, registry
+from plural.agent.providers.cli import CLI_PROVIDERS, codex
+from plural.agent.providers.registry import Offer
 from plural.agent_setup import probes
 from plural.agent_setup.store import (
     ANY_ADDRESS,
@@ -67,6 +68,9 @@ class PresetView(View):
     editable_url: bool
     context_window: bool
     models: tuple[str, ...]
+    # Those of them that came out in the last weeks.
+    new_models: tuple[str, ...] = ()
+    efforts: tuple[str, ...]
     hint: str
     connection: str
     key_env: tuple[str, ...]
@@ -107,6 +111,11 @@ def key_source(
     return None
 
 
+def _unsure(login: str) -> Readiness:
+    """Installed, but whether it is signed in cannot be told."""
+    return Readiness(state=State.READY, detail=f"If it answers with a sign-in error: {login}")
+
+
 def readiness_of(
     entry: Preset,
     store: AgentStore,
@@ -143,6 +152,8 @@ def readiness_of(
                 detail=f"{spec.label} is not signed in",
                 command=spec.login,
             )
+        if signed_in.get(tool) is None:
+            return _unsure(spec.login)
         return READY
     cli = CLI_PROVIDERS.get(adapter)
     if cli is not None:
@@ -152,9 +163,7 @@ def readiness_of(
                 detail=f"{cli.label} is not installed",
                 command=cli.install,
             )
-        return Readiness(
-            state=State.READY, detail=f"If it answers with a sign-in error: {cli.login}"
-        )
+        return _unsure(cli.login)
     extra = extras.extra_for(adapter)
     if extra is not None and not extras.is_installed(extra):
         return Readiness(
@@ -192,6 +201,7 @@ def config_for(entry: Preset, choice: Choice, key: str | None) -> AgentConfig:
         api_key=SecretStr(key) if key else None,
         context_window=context if entry.context_window else None,
         fast_model=choice.fast_model,
+        effort=choice.effort if choice.effort and choice.effort in entry.efforts else None,
     )
 
 
@@ -209,6 +219,7 @@ class AgentSetup:
         self._directory = directory
         self._store = AgentStore(directory)
         self._environ = os.environ if environ is None else environ
+        self._registry = registry(directory, enabled=HostSettings().model_registry)
 
     def current(self) -> Choice:
         """The agent sessions run on: the one picked, else the first agent app installed here (in
@@ -236,11 +247,24 @@ class AgentSetup:
             set=True, source="saved" if source == "saved" else "environment", last4=last
         )
 
+    def _offer(self, entry: Preset) -> Offer:
+        picked = entry.models
+        if entry.id == codex.CodexCliProvider.adapter:
+            # Codex keeps a list of its own, of what this account may use.
+            picked = tuple(dict.fromkeys((*picked[:1], *codex.catalog_models(), *picked[1:])))
+        if not entry.vendor or not entry.offers_new:
+            return Offer(picked, ())
+        return self._registry.offer(entry.vendor, picked)
+
     async def catalog(self) -> Catalog:
-        claude, codex, local = await asyncio.gather(
-            probes.claude_signed_in(), probes.codex_signed_in(), probes.local_servers()
+        claude_in, codex_in, local, _ = await asyncio.gather(
+            probes.claude_signed_in(),
+            probes.codex_signed_in(),
+            probes.local_servers(),
+            self._registry.catch_up(),
         )
-        signed_in = {"claude": claude, "codex": codex}
+        signed_in = {"claude": claude_in, "codex": codex_in}
+        offers = {entry.id: self._offer(entry) for entry in PRESETS}
         return Catalog(
             presets=tuple(
                 PresetView(
@@ -251,7 +275,9 @@ class AgentSetup:
                     needs_key=entry.needs_key,
                     editable_url=entry.editable_url,
                     context_window=entry.context_window,
-                    models=entry.models,
+                    models=offers[entry.id].models,
+                    new_models=offers[entry.id].new,
+                    efforts=entry.efforts,
                     hint=entry.hint,
                     connection=entry.connection,
                     key_env=entry.key_env,

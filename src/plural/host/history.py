@@ -1,7 +1,9 @@
 from collections.abc import Iterable, Mapping
 
+from plural.agent.context.trimming import GONE
 from plural.agent.loop.messages import (
     CHAT_SOURCE,
+    HARNESS_SOURCE,
     PLUGIN_SOURCE,
     AssistantTurn,
     Message,
@@ -11,12 +13,14 @@ from plural.agent.loop.messages import (
     UserTurn,
     chat_lines,
 )
+from plural.agent.media import SHOWN
 from plural.agent.providers.base import ToolCallRequest
 from plural.protocol.events import (
     BriefingImported,
     ChatPosted,
     ContextCompacted,
     EventRecord,
+    FilesRestored,
     MessageEnded,
     PluginContextAdded,
     PromptAccepted,
@@ -29,6 +33,16 @@ from plural.protocol.events import (
 from plural.protocol.models import Actor, ActorKind, DequeueReason
 
 INTERRUPTED = "Not executed: run interrupted"
+
+
+def restored_note(event: FilesRestored) -> NotesTurn:
+    """What the agent is told when the host put its files back: what it did is no longer there."""
+    files = "\n".join(f"- {path}" for path in event.restored)
+    return NotesTurn(
+        source=HARNESS_SOURCE,
+        text=f"The host put these files back to how they were earlier in this session, so changes "
+        f"you made to them since are gone. Read one again before you rely on it:\n{files}",
+    )
 
 
 def unheard(records: Iterable[EventRecord]) -> list[ChatPosted]:
@@ -103,7 +117,8 @@ def replay(
                     ToolResultTurn(
                         call_id=call_id,
                         name=tool_names.get(call_id, ""),
-                        content=output,
+                        # The log keeps the text of a result, not the picture it came with.
+                        content=f"{output}\n{GONE}" if SHOWN in output else output,
                         is_error=not ok,
                     )
                 )
@@ -121,6 +136,8 @@ def replay(
             case BriefingImported(item=item, text=text):
                 turn = NotesTurn(source=item.source, text=text)
                 (notes if run_prompt is not None else messages).append(turn)
+            case FilesRestored(restored=restored) as event if restored:
+                messages.append(restored_note(event))
             case ContextCompacted(summary=summary, kept_from=kept):
                 tail = _kept(messages, kept)
                 again = (

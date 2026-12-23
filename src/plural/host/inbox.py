@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from plural.agent.loop.events import AgentEvent
 from plural.agent.providers.base import LLMProvider
@@ -17,8 +18,10 @@ from plural.protocol.models import (
     DelegationOutcome,
     PreviewView,
     QuestionItem,
+    StepView,
 )
 from plural.protocol.preview import PreviewTarget
+from plural.storage.imports import News
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,8 +101,30 @@ class Reconfigure:
 
 
 @dataclass(frozen=True, slots=True)
+class ForeignNews:
+    """The agent this session was continued from went on with it (host/follow.py)."""
+
+    news: News
+    since: datetime
+    # Its file's time of change when it was read.
+    changed: int
+
+
+@dataclass(frozen=True, slots=True)
 class McpUpdated:
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class ShellsChanged:
+    """The agent left a command in the background, or one there ended."""
+
+
+@dataclass(frozen=True, slots=True)
+class StepsShown:
+    """The agent's list of steps, as it stands now."""
+
+    steps: tuple[StepView, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +238,11 @@ class PluginLineUpdate:
 
 
 @dataclass(frozen=True, slots=True)
+class WindowLearned:
+    """The provider said how much its model takes in: the room is shown it."""
+
+
+@dataclass(frozen=True, slots=True)
 class IdleCompactionDue:
     """The room has been quiet for most of the prompt cache's life."""
 
@@ -311,8 +341,11 @@ InboxMessage = (
     | TypingExpired
     | JoinExpired
     | Reconfigure
+    | ForeignNews
     | SkillsUpdated
     | McpUpdated
+    | StepsShown
+    | ShellsChanged
     | BriefingReady
     | ChatAccepted
     | HubSweep
@@ -332,6 +365,7 @@ InboxMessage = (
     | PluginLineUpdate
     | PluginLineFlush
     | IdleCompactionDue
+    | WindowLearned
     | QuestionNeeded
     | DelegationNeeded
     | PeopleDropped

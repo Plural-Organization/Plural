@@ -159,6 +159,9 @@ class OrgSubscription(Model):
     units: int = Field(ge=1)
     current_period_end: AwareDatetime
     cancel_at_period_end: bool = False
+    # Whether the person asking is the one who pays, which a new owner need not be: they alone
+    # see the card and the invoices and can cancel. None from a hub that does not say.
+    yours: bool | None = None
 
 
 class OrgBilling(Model):
@@ -170,6 +173,9 @@ class OrgBilling(Model):
     # When that access ends by itself; null when nothing ends it.
     until: AwareDatetime | None = None
     contributors: int = Field(ge=0)
+    # The shared sessions the plan's limit counts, also those the person asking cannot see. None
+    # from a hub that does not say.
+    rooms: int | None = Field(default=None, ge=0)
     subscription: OrgSubscription | None = None
 
 
@@ -287,6 +293,20 @@ class OrganizationInvite(InviteSummary):
 class InvitePage(Model):
     items: tuple[InviteSummary, ...] = Field(max_length=100)
     next_cursor: Cursor | None = None
+
+
+class InvitePreview(Model):
+    """Where an invite leads, for a signed-in person to see before accepting it. Reading it spends
+    no use of the invite."""
+
+    organization_id: ResourceId
+    name: DisplayName
+    logo: Logo | None = None
+    description: str | None = Field(default=None, max_length=300)
+    banner_color: HexColor = "#743ed8"
+    expires_at: AwareDatetime
+    # Already in it: accepting only opens it.
+    member: bool
 
 
 class InviteCreate(HubWrite):
@@ -1527,6 +1547,7 @@ class HubContract(BaseModel):
     invite_accept: InviteAccept
     invite_summary: InviteSummary
     invite_page: InvitePage
+    invite_preview: InvitePreview
     shared_room: SharedRoom
     shared_room_publish: SharedRoomPublish
     shared_room_update: SharedRoomUpdate

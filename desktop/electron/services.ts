@@ -15,7 +15,9 @@ export function run(args: string[], input: string | null = null, timeoutMs = 120
   // Anything but a plain read may change what the cached answers say.
   const reads = args[0] === "whoami" && args.length <= 2;
   if (!reads) forgetAnswers();
-  return engineSlots(() => spawnRun(args, input, timeoutMs));
+  const done = engineSlots(() => spawnRun(args, input, timeoutMs));
+  // And one read meanwhile says how it was before.
+  return reads ? done : done.finally(forgetAnswers);
 }
 
 function spawnRun(args: string[], input: string | null, timeoutMs: number): Promise<RunResult> {
@@ -106,6 +108,8 @@ export class Login {
         if (!line.startsWith("{")) continue;
         const event = JSON.parse(line) as { url?: string; code?: string; email?: string; error?: string };
         if (event.email || event.error) finished = true;
+        // Asked again as soon as this is told: an answer from before would say "not signed in".
+        if (event.email) forgetAnswers();
         onEvent(event);
       }
     });

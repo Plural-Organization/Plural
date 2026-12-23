@@ -1,9 +1,12 @@
 // Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page asks, and
 // asks again while it is looked at; the last answers are kept for the page's life, so going back to
-// something shows it at once while it is asked again. Nothing is written to disk.
+// something shows it at once while it is asked again. Of all this the desktop app writes down only which
+// organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
-import { shell, type Hosted, type SavedSession } from "~/platform";
+import { base64url, createHub, HubError, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
+import { remember, remembered } from "~/lib/remembered";
+import { reason, shell, type Hosted, type SavedSession } from "~/platform";
+import { report, resolve } from "./problems";
 import { signingKey } from "~/shell/keystore";
 import { noteHomes } from "./roomHomes";
 
@@ -23,10 +26,22 @@ export interface Polled<T> {
 
 // The last answer for each thing asked, by `name:key`.
 const answers = new Map<string, unknown>();
+// What was last said of each organization's plan, by its id: apart from the rest, which is also kept on this computer.
+const billings = new Map<string, OrgBilling | null>();
+
+// What is asked without an answer now: the hub is back when all of it has one, not when any other ask gets through.
+const failing = new Set<string>();
+export function hubAnswers(asked: string, answers: boolean): void {
+  if (!answers) failing.add(asked);
+  else failing.delete(asked);
+  if (failing.size === 0) resolve("hub");
+}
 
 /** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing.
- * Until the first answer for `key`, the last one this page had for it shows. */
-function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, unseen = false): Polled<T> {
+ * Until the first answer for `key`, the last one this page had for it shows. The hub not answering is
+ * reported (state/problems); any other refusal only when `tells`, as most are expected (a member asking
+ * for the plan). */
+function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, unseen = false, tells = false): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
   const refresh = useCallback(() => setAsked((count) => count + 1), []);
@@ -44,8 +59,15 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
           const data = await load();
           answers.set(`${name}:${key}`, data);
           if (alive) setState({ key, data, error: null });
+          hubAnswers(`${name}:${key}`, true);
+          resolve(`${name}:${key}`);
         } catch (error) {
           const status = (error as { status?: number }).status;
+          // The hub not answering is one problem however many asks fail, shown until one gets through.
+          const away = status === undefined || status === 0 || status >= 500;
+          if (alive) hubAnswers(`${name}:${key}`, !away);
+          if (away) report(reason(error), { key: "hub", sticky: true });
+          else if (tells) report(reason(error), { key: `${name}:${key}` });
           if (status === 401 || status === 404) wait = RETRY_MS;
           if (alive) setState((before) => ({ key, data: before.key === key ? before.data : null, error: error instanceof Error ? error : new Error(String(error)) }));
         }
@@ -56,6 +78,8 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
     return () => {
       alive = false;
       clearTimeout(timer);
+      // Nobody waits for this one any more; the next answer to anything else says whether the hub is back.
+      failing.delete(`${name}:${key}`);
     };
     // `load` is made anew on every render; `key` says when it asks for something else.
   }, [key, asked]);
@@ -66,8 +90,13 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
 
 /** The organizations of this account. `who` changes with the sign-in; null while there is none. */
 export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
+  if (who !== null && answers.size === 0) {
+    const last = remembered<{ who: string; list: OrganizationView[] }>("organizations");
+    if (last?.who === who) answers.set(`organizations:${who}`, last.list);
+  }
   return usePolled("organizations", who, async () => {
     const found = await hub().organizations();
+    remember("organizations", { who, list: found });
     // Each organization is read once in the background, so switching to it shows it at once.
     for (const { organization } of found) {
       if (!answers.has(`organization:${organization.id}`)) void loadOrganization(organization.id).then((data) => answers.set(`organization:${organization.id}`, data), () => undefined);
@@ -137,12 +166,31 @@ async function loadOrganization(id: string): Promise<Organized> {
 }
 
 export function useOrganization(id: string | null): Polled<Organized> {
-  return usePolled("organization", id, () => loadOrganization(id!));
+  return usePolled("organization", id, () => loadOrganization(id!), false, true);
 }
 
-/** The plan and what is paid for; the hub tells only an owner or admin. */
-export function useBilling(organization: string | null): Polled<OrgBilling> {
-  return usePolled("billing", organization, () => hub().billing(organization!));
+/** The plan of each organization and what is paid for. Null: the hub does not say, as it takes no payments or
+ * this person does not run the organization. `undefined`: it has not answered yet. */
+export const knownBillings = (organizations: readonly string[]) => organizations.map((id) => billings.get(id));
+
+/** Asks for all of them, and fails when one had no answer: what was last said of that one stays, and the others are read. */
+export async function loadBillings(found: { billing(organization: string): Promise<OrgBilling> }, organizations: readonly string[]): Promise<void> {
+  const asked = await Promise.allSettled(
+    organizations.map(async (id) => {
+      const billing = await found.billing(id).catch((error: { status?: number }) => {
+        if (error.status === 403 || error.status === 404) return null;
+        throw error;
+      });
+      billings.set(id, billing);
+    }),
+  );
+  const failed = asked.find((one) => one.status === "rejected");
+  if (failed !== undefined) throw failed.reason;
+}
+
+export function useBillings(organizations: readonly string[]): { data: (OrgBilling | null | undefined)[]; error: Error | null; refresh: () => void } {
+  const { error, refresh } = usePolled("billings", organizations.join(",") || null, () => loadBillings(hub(), organizations));
+  return { data: knownBillings(organizations), error, refresh };
 }
 
 export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave" | "agent_writes" | "agent_proposes";
@@ -152,8 +200,33 @@ export const canShare = (member: Pick<OrgMember, "billing_role">) => member.bill
 
 /** The plan has no place left for one more person who shares. */
 export function sharingFull(organization: Organization, members: readonly OrgMember[]): boolean {
+  return placesLeft(organization, members) === 0;
+}
+
+/** How many more people who share the plan has room for; null: no limit. */
+export function placesLeft(organization: Organization, members: readonly OrgMember[]): number | null {
   const limit = organization.entitlements.contributor_limit;
-  return limit !== null && members.filter(canShare).length >= limit;
+  return limit === null ? null : Math.max(0, limit - members.filter(canShare).length);
+}
+
+export const isCode = (error: unknown, code: string): boolean => error instanceof HubError && error.code === code;
+
+/** What the account calls this person; null until the hub said it, or while `who` is null. */
+export function useAccountName(who: string | null): string | null {
+  const [found, setFound] = useState<{ who: string; name: string } | null>(null);
+  useEffect(() => {
+    if (who === null) return;
+    let live = true;
+    hub()
+      .profile()
+      .then((profile) => live && setFound({ who, name: profile.display_name }))
+      // The person joins under the next best name, which the invite shows.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [who]);
+  return found !== null && found.who === who && found.name.trim() !== "" ? found.name : null;
 }
 
 /** What `me` may do about `target` (docs/protocol.md); the hub refuses the rest anyway. */

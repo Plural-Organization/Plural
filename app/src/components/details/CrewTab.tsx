@@ -2,11 +2,11 @@
 // off, add one from a template), teammates' agents lent to this session, and the team's other
 // sessions. For the last two the host picks how much the agent may do on its own: ask first,
 // go ahead, or never.
-import { t } from "~/i18n";
-import type { AgentView, Command, FeedItem, PolicyRuleView, Projection } from "@plural/client";
+import { lang, t } from "~/i18n";
+import type { AgentView, BackgroundView, Command, FeedItem, PolicyRuleView, Projection } from "@plural/client";
 
 type PolicyAction = PolicyRuleView["action"];
-import { EllipsisIcon, GlobeIcon, PlusIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
+import { EllipsisIcon, GlobeIcon, PlusIcon, SquareIcon, TerminalIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Avatar } from "../chat/Timeline";
@@ -118,24 +118,24 @@ function SubAgent({ agent, isHost, send }: { agent: AgentView; isHost: boolean; 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-mono text-xs text-foreground">{agent.name}</span>
-          <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{agent.role === "main" ? "main model" : "fast model"}</span>
-          <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{agent.read_only ? "reads" : "edits"}</span>
+          <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{agent.role === "main" ? t("main model") : t("fast model")}</span>
+          <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{agent.read_only ? t("reads") : t("edits")}</span>
         </div>
         <p className="line-clamp-2 text-2xs leading-relaxed text-muted-foreground">{agent.description}</p>
       </div>
       {isHost && agent.scope !== null ? (
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={`More for ${agent.name}`}>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("More for {name}", { name: agent.name })}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuItem variant="destructive" onClick={() => send({ type: "agents.remove", name: agent.name })}>
-              <Trash2Icon /> Delete {agent.name}
+              <Trash2Icon /> {t("Delete {name}", { name: agent.name })}
             </MenuItem>
           </MenuPopup>
         </Menu>
       ) : null}
-      <Switch on={on} disabled={!isHost} label={`${agent.name} on`} onChange={(enabled) => send({ type: "agents.toggle", name: agent.name, enabled })} />
+      <Switch on={on} disabled={!isHost} label={t("Use {name}", { name: agent.name })} onChange={(enabled) => send({ type: "agents.toggle", name: agent.name, enabled })} />
     </div>
   );
 }
@@ -151,6 +151,33 @@ function setAction(projection: Projection, tool: string, action: PolicyAction, s
   send({ type: "policy.add", tool, pattern: "*", action });
 }
 
+/** What the agent left running, since when, and the way to stop it. */
+function Running({ commands, isHost, send }: { commands: readonly BackgroundView[]; isHost: boolean; send: (command: Command) => void }) {
+  if (commands.length === 0) return null;
+  return (
+    <Section icon={<span aria-hidden className="block size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />} title={t("Running in the background")} note={t("The agent is told when one ends and goes on by itself.")}>
+      {commands.map((command) => (
+        <div key={command.id} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-accent/50">
+          {command.agent ? <Critter name={command.about || command.command} mood="working" size={18} /> : <TerminalIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+          <div className="min-w-0 flex-1" title={command.command}>
+            <p className="truncate text-xs text-foreground">{command.about || command.command}</p>
+            <p className="text-2xs text-muted-foreground tabular-nums">{t("Since {time}", { time: clock(command.started_at) })}</p>
+          </div>
+          {isHost ? (
+            <Button size="icon-xs" variant="ghost-muted" aria-label={t("Stop")} title={t("Stop")} onClick={() => send({ type: "background.stop", id: command.id })}>
+              <SquareIcon className="size-3 fill-current" />
+            </Button>
+          ) : null}
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+function clock(at: string): string {
+  return new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
+}
+
 export function CrewTab({ projection, isHost, send, items }: { projection: Projection; isHost: boolean; send: (command: Command) => void; items: FeedItem[] }) {
   const state = projection.state;
   const [made, setMade] = useState<string | null>(null);
@@ -159,6 +186,8 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
   return (
     <>
       <CrewStage agents={state.agents.filter((agent) => agent.enabled !== false)} items={items} />
+
+      <Running commands={state.background ?? []} isHost={isHost} send={send} />
 
       <Section
         icon={<UsersRoundIcon className="size-3.5" />}
@@ -172,7 +201,7 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-64">
                 <MenuGroup>
-                  <MenuGroupLabel>Start from</MenuGroupLabel>
+                  <MenuGroupLabel>{t("Start from")}</MenuGroupLabel>
                   {TEMPLATES.map((template) => (
                     <MenuItem
                       key={template.name}
@@ -184,14 +213,14 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
                     >
                       <Critter name={template.name} mood="idle" size={18} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm">{template.label}</span>
-                        <span className="block truncate text-2xs text-muted-foreground">{template.description}</span>
+                        <span className="block text-sm">{t(template.label)}</span>
+                        <span className="block truncate text-2xs text-muted-foreground">{t(template.description)}</span>
                       </span>
                     </MenuItem>
                   ))}
                 </MenuGroup>
                 <MenuSeparator />
-                <div className="max-w-64 px-2 py-1.5 text-2xs text-muted-foreground">Saved to .agents/agents in this project, like Claude Code's agents.</div>
+                <div className="max-w-64 px-2 py-1.5 text-2xs text-muted-foreground">{t("Saved to {folder} in this project, like Claude Code's agents.", { folder: ".agents/agents" })}</div>
               </MenuPopup>
             </Menu>
           ) : undefined
@@ -200,7 +229,7 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
         {state.agents.map((agent) => (
           <SubAgent key={agent.name} agent={agent} isHost={isHost} send={send} />
         ))}
-        {made ? <p className="px-2 text-2xs text-success">{made} added</p> : null}
+        {made ? <p className="px-2 text-2xs text-success">{t("{name} is added", { name: t(made) })}</p> : null}
       </Section>
 
       <Section
@@ -224,9 +253,9 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
                   </span>
                 </span>
                 <span className="min-w-0 flex-1 truncate text-xs">
-                  {person?.name ?? "Someone"}'s {helper.agent}
+                  {t("{name}'s {agent}", { name: person?.name ?? t("someone"), agent: helper.agent })}
                 </span>
-                <span className={cn("text-2xs", busy ? "activity-dots text-foreground/80" : "text-muted-foreground")}>{busy ? "on a task" : "free"}</span>
+                <span className={cn("text-2xs", busy ? "activity-dots text-foreground/80" : "text-muted-foreground")}>{busy ? t("on a task") : t("not busy")}</span>
               </div>
             );
           })

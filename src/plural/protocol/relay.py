@@ -40,6 +40,9 @@ def plural_relay(url: str) -> str:
     raise ForeignRelay(parts.netloc)
 
 
+# Said by the relay (with close code 4429) and by the host to someone there is no place for.
+NO_ROOM = "There is no room in this session right now. You get in as soon as there is."
+
 # The most the relay sends a host or a computer in one message, checked on the serialized frame: a
 # guest's text grows when wrapped (a control character is six bytes in JSON). Hosts read
 # HOST_MAX_MESSAGE_BYTES, which leaves room above it, and released hosts read 8 MiB.

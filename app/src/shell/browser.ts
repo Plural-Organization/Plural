@@ -8,6 +8,7 @@ import { copyText } from "~/lib/clipboard";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
+import { pendingInvite } from "../lib/orgInvite";
 import { BrowserAnalytics } from "./browserAnalytics";
 
 const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? `http://127.0.0.1:${DAEMON_PORT}`).replace(/\/+$/, "");
@@ -23,7 +24,7 @@ const HOSTS = !handheld();
 let currentAnalytics: BrowserAnalytics | null = null;
 
 function browserAnalytics(): BrowserAnalytics {
-  return (currentAnalytics ??= new BrowserAnalytics({ location: window.location, navigator, storage: localStorage, account: () => (ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me()) }));
+  return (currentAnalytics ??= new BrowserAnalytics({ location: window.location, navigator, storage: localStorage, invited: pendingInvite() !== null, account: () => (ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me()) }));
 }
 
 /** A ticket for one call: the engine accepts each once. A page that is not signed in says so, instead of sending the engine a call it must refuse. */
@@ -125,6 +126,15 @@ const bridge: PluralDesktop = {
   gitStash: refused,
   gitApplyStash: refused,
   gitDropStash: refused,
+  terminals: async () => [],
+  terminalOpen: refused,
+  terminalAttach: async () => null,
+  terminalDetach: () => undefined,
+  terminalWrite: () => undefined,
+  terminalResize: () => undefined,
+  terminalSeen: () => undefined,
+  terminalClose: () => undefined,
+  onTerminal: nothing,
   // The Clipboard API can be refused (an embedded page, no permission): the copy falls back to a selection.
   copy: async (text) => {
     if (!(await copyText(text))) throw new Error(t("The browser blocked the clipboard"));
@@ -143,6 +153,8 @@ const bridge: PluralDesktop = {
   },
   onFrameFailed: nothing,
   onMenu: nothing,
+  setShortcuts: async () => "on",
+  takeOpenedLink: async () => null,
   setTray: () => undefined,
   async openUrl(url) {
     if (/^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");
@@ -169,8 +181,9 @@ const bridge: PluralDesktop = {
     return { engine: { installed: status !== null, command: "plural daemon", problem }, account };
   },
   installEngine: async () => ({ opened: false, command: INSTALL }),
-  updateCheck: async () => ({ supported: false, current: "", latest: null, problem: null }),
-  updateInstall: async () => ({ ok: false, message: NOT_HERE }),
+  updateCheck: async () => ({ supported: false, current: "", latest: null, stage: "none", problem: null }),
+  onUpdate: () => () => undefined,
+  updateRestart: () => undefined,
   async login() {
     if (ACCOUNTS_URL === "") throw new Error(t("This build has no Plural sign-in."));
     browserAnalytics().track("sign_in_started");
@@ -201,13 +214,14 @@ const bridge: PluralDesktop = {
   analyticsHeard: async (answer) => browserAnalytics().setHeardFrom(answer),
   analyticsFirstRun: async () => browserAnalytics().firstRun(),
   track: (name, properties) => void browserAnalytics().track(name, properties),
+  sendReport: (report) => browserAnalytics().sendReport(report),
 };
 
 export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { host: HOSTS, git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
+    can: { host: HOSTS, git: false, reveal: false, terminal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),

@@ -12,6 +12,8 @@ from plural.protocol.models import Usage
 
 
 class GeminiCliProvider(PromptCliProvider):
+    vendor = "google"
+    whole_window = True
     adapter = "gemini_cli"
     label = "Gemini CLI"
     binary = "gemini"

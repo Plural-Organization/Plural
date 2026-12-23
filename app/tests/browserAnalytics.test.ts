@@ -35,6 +35,7 @@ test("the address is reduced to a fixed entry kind", () => {
   expect(browserEntry({ href: "https://plrl.host/?join=secret", search: "?join=secret" })).toBe("room_link");
   expect(browserEntry({ href: "https://plrl.host/#join=secret", search: "" })).toBe("room_link");
   expect(browserEntry({ href: "https://plrl.host/?team=secret", search: "?team=secret" })).toBe("team_invite");
+  expect(browserEntry({ href: "https://plrl.host/app/", search: "" }, true)).toBe("team_invite");
   expect(browserEntry({ href: "https://plrl.host/?device=secret", search: "?device=secret" })).toBe("device_link");
 });
 

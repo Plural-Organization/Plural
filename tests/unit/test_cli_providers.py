@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmImage,
     LlmMessage,
     LlmRequest,
@@ -17,9 +19,9 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
 )
-from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS
+from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS, prompt_cli
 from plural.agent.providers.cli import grok as grok_module
-from plural.agent.providers.cli.answer import parse_answer, tool_call
+from plural.agent.providers.cli.answer import TextFieldStream, parse_answer, tool_call
 from plural.agent.providers.cli.copilot import CopilotCliProvider
 from plural.agent.providers.cli.gemini import GeminiCliProvider
 from plural.agent.providers.cli.grok import GrokCliProvider
@@ -81,6 +83,15 @@ def test_an_answer_is_found_in_a_fence_or_after_a_sentence() -> None:
     assert parse_answer('{"other": 1}') is None
 
 
+def test_an_emoji_cut_in_the_middle_of_its_escape_does_not_stop_the_text() -> None:
+    raw = r'{"text": "hi \ud83d\ude00 there \ud83d, bye"}'
+    for size in range(1, 14):
+        stream = TextFieldStream()
+        pieces = [stream.feed(raw[at : at + size]) for at in range(0, len(raw), size)]
+        assert "".join(pieces) == "hi \U0001f600 there \ud83d, bye"
+        assert not any(piece.endswith("\ud83d") for piece in pieces)
+
+
 async def test_copilot_streams_the_text_and_returns_the_tool_call(tmp_path: Path) -> None:
     half = len(ANSWER) // 2
     cli = fake_cli(
@@ -140,6 +151,69 @@ async def test_a_cli_error_names_how_to_sign_in(tmp_path: Path) -> None:
         await run(OpencodeCliProvider(workspace=tmp_path, cli=str(cli)))
 
 
+def shell_cli(tmp_path: Path, script: str) -> str:
+    cli = tmp_path / "cli"
+    cli.write_text(f"#!/bin/sh\n{script}\n")
+    cli.chmod(0o755)
+    return str(cli)
+
+
+LONG = LlmRequest(system="s", messages=(LlmMessage(role="user", content="x" * 1_000_000),))
+
+
+@pytest.mark.parametrize("launcher", ["wait", "exit 0"])
+async def test_stop_ends_the_program_a_cli_starts(tmp_path: Path, launcher: str) -> None:
+    started = tmp_path / "started"
+    # As CLIs that start themselves again: the child holds the output.
+    script = f"sleep 30 &\necho $! > {started}.new\nmv {started}.new {started}\n{launcher}"
+    provider = GeminiCliProvider(workspace=tmp_path, cli=shell_cli(tmp_path, script))
+    cancel = asyncio.Event()
+
+    async def answer() -> list[object]:
+        return [event async for event in provider.stream(LONG, cancel=cancel)]
+
+    call = asyncio.create_task(answer())
+    while not started.exists():
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.1)
+    cancel.set()
+    # The prompt it never read is no reason to wait either.
+    await asyncio.wait_for(call, timeout=2)
+    child = int(started.read_text())
+    for _ in range(100):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        pytest.fail("the program goes on")
+
+
+async def test_a_prompt_too_long_for_one_argument_asks_for_a_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prompt_cli, "ARGUMENT_LIMIT", 100_000)
+    cli = fake_cli(tmp_path, [{"type": "message", "role": "assistant", "content": "hello"}])
+    for adapter in ("copilot_cli", "cursor_cli", "kimi_cli", "opencode_cli"):
+        provider = CLI_PROVIDERS[adapter](model="m", workspace=tmp_path, cli=str(cli))
+        with pytest.raises(ContextOverflow, match="one argument"):
+            await run(provider, LONG)
+        # What the model takes counts for no more than what can be sent to it.
+        provider.windows.learn(f"{adapter}:m", 10_000_000)
+        assert await provider.context_window() == prompt_cli.ARGUMENT_WINDOW
+        provider.windows.learn(f"{adapter}:m", 5_000)
+        assert await provider.context_window() == 5_000
+    # On stdin it may be as long as it is.
+    await run(GeminiCliProvider(workspace=tmp_path, cli=str(cli)), LONG)
+
+
+async def test_a_cli_that_ends_without_reading_the_prompt_says_why(tmp_path: Path) -> None:
+    cli = shell_cli(tmp_path, "echo 'unknown option --approval-mode' >&2; exit 1")
+    with pytest.raises(ProviderError, match="unknown option --approval-mode"):
+        await run(GeminiCliProvider(workspace=tmp_path, cli=cli), LONG)
+
+
 async def test_a_tool_plural_does_not_have_goes_back_to_the_model(tmp_path: Path) -> None:
     # The run tells the model the tool does not exist, so it can try again; it does not end.
     answer = json.dumps({"text": "", "tool_calls": [{"name": "shell", "args": {}}]})
@@ -147,6 +221,20 @@ async def test_a_tool_plural_does_not_have_goes_back_to_the_model(tmp_path: Path
     events = await run(CopilotCliProvider(workspace=tmp_path, cli=str(cli)))
     (call,) = [event.call for event in events if isinstance(event, ToolCallReady)]
     assert call.name == "shell"
+
+
+async def test_opencode_is_started_with_its_own_tools_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the person has set for their own use of it does not count here.
+    monkeypatch.setenv("OPENCODE_PERMISSION", '{"*":"allow"}')
+    seen = tmp_path / "seen"
+    cli = tmp_path / "opencode"
+    cli.write_text(f'#!/bin/sh\nprintf %s "$OPENCODE_PERMISSION" > {seen}\n')
+    cli.chmod(0o755)
+    with pytest.raises(ProviderError):
+        await run(OpencodeCliProvider(workspace=tmp_path, cli=str(cli)))
+    assert json.loads(seen.read_text()) == {"*": "deny"}
 
 
 def test_opencode_counts_the_cached_prompt_apart() -> None:

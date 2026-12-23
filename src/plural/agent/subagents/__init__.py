@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Literal
 
+from plural.agent.media import own_text
 from plural.agent.prompts import tag
 from plural.agent.skills import NAME, frontmatter
 from plural.protocol.models import AgentView, SkillScope
@@ -104,10 +105,10 @@ def _turns(raw: str | None) -> int:
         return DEFAULT_TURNS
 
 
-def read_agent(path: Path, scope: SkillScope) -> AgentSpec | None:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+def read_agent(path: Path, scope: SkillScope, project: Path | None = None) -> AgentSpec | None:
+    """`project` is the one the file was found in, if it was in one."""
+    text = own_text(path, project)
+    if text is None:
         return None
     fields = frontmatter(text)
     name = fields.get("name") or path.stem
@@ -141,6 +142,9 @@ def _builtin(name: str) -> AgentSpec:
 
 
 EXPLORE: Final = _builtin("explore")
+REVIEW: Final = _builtin("review")
+# A sub-agent of the same name in the project or the home folder takes a built-in one's place.
+BUILTIN: Final = {EXPLORE.name: EXPLORE, REVIEW.name: REVIEW}
 
 
 class AgentLibrary:
@@ -149,7 +153,8 @@ class AgentLibrary:
             *((project.joinpath(*parts), SkillScope.PROJECT) for parts in AGENT_DIRS),
             *((home.joinpath(*parts), SkillScope.GLOBAL) for parts in AGENT_DIRS),
         )
-        self._agents: dict[str, AgentSpec] = {EXPLORE.name: EXPLORE}
+        self._project = project
+        self._agents: dict[str, AgentSpec] = dict(BUILTIN)
         self._off: set[str] = set()
         self._targets = {
             SkillScope.PROJECT: project.joinpath(*AGENT_DIRS[0]),
@@ -187,10 +192,12 @@ class AgentLibrary:
             except OSError:
                 continue
             for path in files:
-                spec = read_agent(path, scope)
+                spec = read_agent(
+                    path, scope, self._project if scope is SkillScope.PROJECT else None
+                )
                 if spec is not None and spec.name not in found:
                     found[spec.name] = spec
-        self._agents = {EXPLORE.name: EXPLORE} | found
+        self._agents = BUILTIN | found
         return self.agents
 
     def describe(self) -> str | None:

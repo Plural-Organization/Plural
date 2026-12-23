@@ -60,6 +60,7 @@ class ContextFill:
     compact_at: float
     parts: tuple[ContextPart, ...] = ()
     hit: float | None = None
+    window_known: bool = True
 
 
 @dataclass(frozen=True, slots=True)

@@ -328,6 +328,11 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
         ...feed,
         items: [...feed.items, { kind: "assistant", id: event.message_id, text: "", streaming: true }],
       };
+    case "session.live":
+      return {
+        ...feed,
+        items: feed.items.map((item) => (item.kind === "assistant" && item.streaming ? { ...item, text: event.streaming[item.id] ?? item.text } : item)),
+      };
     case "message.delta": {
       if (event.thinking) {
         return feed;
@@ -454,10 +459,16 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
     case "context.compacted":
       // Coded, so a screen can draw it as a quiet divider in the transcript rather than as a line of the answer.
       return withNotice(feed, "dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`, undefined, "compacted");
+    case "files.restored": {
+      // Coded, so a screen can say it in its own language; the names stand one to a line.
+      const text = [...event.restored.map((path) => `restored ${path}`), ...event.left.map((path) => `left ${path}`)].join("\n");
+      return withNotice(feed, "dim", text, undefined, "restored");
+    }
     case "attachment.added":
       return withNotice(feed, "dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`, undefined, ATTACHED_NOTICE);
     case "invite.created":
-      return note("ok", `invite for a ${event.role}: ${event.link}`);
+      // The app copies it as a link to its web page and says so; the bare room address would only confuse.
+      return feed;
     case "import.link":
       return note(
         event.url === null ? "warn" : "ok",

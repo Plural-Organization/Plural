@@ -14,18 +14,24 @@ from plural.agent.loop.events import AgentEvent, ToolEnd, ToolOutput, ToolStart
 from plural.agent.loop.gate import GateResult, PolicyGate
 from plural.agent.loop.hooks import LoopHooks, NoHooks
 from plural.agent.loop.interrupt import Interrupted, TimedOut, interruptible
-from plural.agent.providers.base import ToolCallRequest
-from plural.agent.sandbox.base import SandboxError, Workspace
+from plural.agent.providers.base import ToolCallRequest, whole
+from plural.agent.sandbox.base import ExecutionBackend, SandboxError, Workspace
 from plural.agent.tools.base import PreparedCall, ToolCtx, ToolError, ToolResult
 from plural.agent.tools.registry import ToolRegistry, UnknownTool
 from plural.agent.tracing import OUTPUT_CHARS, Span, args_input, clip
 from plural.core.provenance import is_guest_originated
 from plural.protocol.models import Provenance, SpanKind, SpanStatus, ToolCallView, ToolRisk
-from plural.security.secrets import is_credential_store, is_denied_path
 
 log = structlog.get_logger(__name__)
 
 ABORTED = "Not executed: run aborted"
+
+
+def _failed(tool: str, error: Exception) -> ToolResult:
+    """One call that fails, for whatever reason, is a result the model reads: the run goes on."""
+    if not isinstance(error, (ToolError, SandboxError, OSError, UnicodeError)):
+        log.error("tool.failed", tool=tool, exc_info=error)
+    return ToolResult(f"{type(error).__name__}: {error}", is_error=True)
 
 
 class ToolRunner:
@@ -45,6 +51,8 @@ class ToolRunner:
         self._timeout_s = timeout_s
         # The span tool calls open under: the run's, while one is going.
         self.span: Span | None = None
+        # The prompt they are part of the work on: the last one the model was given.
+        self.prompt_id: str | None = None
         self._nested_calls = 0
 
     def groups(self, calls: Sequence[ToolCallRequest]) -> list[list[ToolCallRequest]]:
@@ -98,6 +106,14 @@ class ToolRunner:
         for outcome in outcomes:
             if isinstance(outcome, Exception):
                 raise outcome
+
+    def _backend(self, verdict: GateResult) -> ExecutionBackend:
+        if not verdict.boxed:
+            return self._tool_ctx.backend
+        if self._tool_ctx.box is None:
+            # Never outside instead: that is not what was allowed.
+            raise RuntimeError("the call was allowed in the sandbox, and there is none")
+        return self._tool_ctx.box
 
     async def _execute(
         self,
@@ -181,8 +197,11 @@ class ToolRunner:
                         replace(
                             self._tool_ctx,
                             workspace=workspace,
+                            backend=self._backend(verdict),
+                            boxed=verdict.boxed,
                             emit=queue.put_nowait,
                             provenance=provenance,
+                            prompt_id=self.prompt_id,
                             cancel=cancel,
                             span=span,
                             call=partial(
@@ -203,6 +222,8 @@ class ToolRunner:
                 finally:
                     if not runner.done():
                         runner.cancel()
+                        # A command is stopped before its run is over.
+                        await asyncio.wait({runner})
                 result = await interruptible(
                     self._hooks.tool_result(view, result, provenance), cancel
                 )
@@ -210,6 +231,10 @@ class ToolRunner:
                 result = ToolResult(f"Denied: {verdict.reason}", is_error=True)
         except Interrupted:
             result = ToolResult(ABORTED, is_error=True)
+        except Exception as error:
+            result = _failed(prepared.name, error)
+        # A file name on Linux need not be UTF-8, and a result with one in it is stored and sent.
+        result = replace(result, content=whole(result.content))
         done = time.monotonic()
         if span is not None:
             status = (
@@ -262,6 +287,10 @@ class ToolRunner:
                     emit(text)
                 case ToolEnd(result=ended):
                     result = ended
+                    if ended.images:
+                        # The code that made the call gets text only.
+                        note = f"{ended.content}\n[not shown here: call {name} itself to see it]"
+                        result = replace(ended, content=note, images=())
                 case _:
                     pass
         return result
@@ -281,10 +310,14 @@ class ToolRunner:
         reach = prepared.reach
         if reach is None:
             return workspace
-        folder = workspace.outside(reach.path)
+        try:
+            folder = workspace.outside(reach.path)
+        except (OSError, ValueError, RuntimeError) as error:
+            # No path at all, or links that lead round in a circle.
+            return GateResult(allowed=False, reason=f"{reach.path!r} cannot be opened: {error}")
         if folder is None:
             return workspace
-        if is_denied_path(folder) or is_credential_store(folder):
+        if workspace.closed(folder):
             return GateResult(allowed=False, reason=f"{folder} is protected")
         if provenance.read_only:
             # A question from someone else's room, put here by this host's own app: its answer
@@ -311,10 +344,12 @@ class ToolRunner:
     ) -> ToolResult:
         try:
             return await interruptible(prepared.execute(ctx), cancel, self._timeout_s)
+        except Interrupted:
+            raise
         except TimedOut:
             return ToolResult("Tool timed out", is_error=True)
-        except (ToolError, SandboxError, OSError, UnicodeError) as error:
-            return ToolResult(f"{type(error).__name__}: {error}", is_error=True)
+        except Exception as error:
+            return _failed(prepared.name, error)
 
     def skip(self, call: ToolCallRequest, reason: str) -> tuple[ToolStart, ToolEnd]:
         view = ToolCallView(id=call.id, name=call.name, risk=ToolRisk.EXEC, args=call.args)

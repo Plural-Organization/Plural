@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
 import { handheld } from "~/lib/device";
+import type { Action } from "~/lib/shortcuts";
+import { onOtherTab } from "~/lib/otherTabs";
 
 export type NotifyWhen = "off" | "background" | "always";
 export type SendKey = "enter" | "mod-enter";
@@ -29,6 +31,8 @@ export interface Preferences {
   chatMode: ChatMode;
   /** Holding Option alone in the message box talks; off by default since Option has other jobs. */
   holdToTalk: boolean;
+  /** Shortcuts given other keys, or "" for one turned off; the rest have the keys they came with. */
+  keys: Partial<Record<Action, string>>;
 }
 
 export const DEFAULTS: Preferences = {
@@ -42,6 +46,7 @@ export const DEFAULTS: Preferences = {
   showTools: true,
   chatMode: "all",
   holdToTalk: false,
+  keys: {},
 };
 
 const KEY = "plural.desktop.preferences";
@@ -56,6 +61,10 @@ function load(): Preferences {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 export function preferences(): Preferences {
   return current;
@@ -79,17 +88,27 @@ export function usePreferences(): Preferences {
       return () => listeners.delete(listener);
     },
     () => current,
+    () => current,
   );
 }
+
+/** Whether the system shows alerts for this page. Browsers on Android have `Notification` and refuse to make one. */
+export const canNotify = (): boolean => typeof Notification !== "undefined" && !/Android/i.test(navigator.userAgent);
 
 /** A system notification, if the person wants one now. Clicking it brings the window forward. `silent`: the caller made its own sound. */
 export function notify(title: string, body: string, onClick?: () => void, silent = false): void {
   const when = current.notify;
   if (when === "off") return;
   if (when === "background" && document.hasFocus()) return;
-  if (typeof Notification === "undefined") return;
+  if (!canNotify()) return;
   const show = () => {
-    const note = new Notification(title, { body, silent });
+    let note: Notification;
+    try {
+      note = new Notification(title, { body, silent });
+    } catch {
+      // Refused all the same: whoever asked for the alert goes on.
+      return;
+    }
     note.onclick = () => {
       window.focus();
       onClick?.();

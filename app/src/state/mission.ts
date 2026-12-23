@@ -4,12 +4,17 @@
 // session either way, closed when the session goes away.
 import { useSyncExternalStore } from "react";
 import { trackCommand } from "~/lib/analytics";
+import { rememberRoom } from "~/lib/saved";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
 import {
+  approvalAskedBy,
+  approverRequests,
+  compactionPoint,
+  contextShare,
   displayName,
+  isApprover,
   kindOf,
-  label,
   Projection,
   questionsFor,
   SessionClient,
@@ -23,6 +28,7 @@ import {
   type JoinRequestView,
   type Participant,
   type QuestionView,
+  type TranscriptEntry,
   type ToolCallView,
 } from "@plural/client";
 
@@ -30,8 +36,8 @@ import {
 export interface Target {
   room: string;
   kind: "hosted" | "joined";
-  /** How to connect; null when connecting would spend a single-use invite. */
-  link: JoinLink | null;
+  /** How to connect now, asked for at each try as a pass is renewed; null when connecting would spend a single-use invite. */
+  link: () => JoinLink | null;
   name: string;
   title: string;
   /** The project folder of a hosted session, the host's name of a joined one. */
@@ -46,6 +52,12 @@ export interface Doing {
 
 export type Status = "approval" | "question" | "join" | "running" | "idle" | "offline" | "connecting";
 
+/** An approval as a card shows it, away from its session. */
+export interface CardApproval extends ApprovalView {
+  /** Whose prompt started the run, or null when it is the host's own. */
+  askedBy: string | null;
+}
+
 export interface Card {
   room: string;
   kind: "hosted" | "joined";
@@ -55,9 +67,9 @@ export interface Card {
   /** What the agent does right now, as an English template ("Editing {thing}") and its value. Null when it is not running. */
   doing: Doing | null;
   people: Participant[];
-  /** Approvals this person may answer: all of them for the host, none for a guest. */
-  approvals: ApprovalView[];
-  /** Approvals waiting for someone else (the host), shown for a guest. */
+  /** Approvals this person may answer: all of them for the host, those of others for a named approver, none for a guest. */
+  approvals: CardApproval[];
+  /** Approvals waiting for someone else, the host as a rule. */
   waitingOnHost: number;
   questions: QuestionView[];
   /** People knocking to be let in; only the host is told of them. */
@@ -66,8 +78,6 @@ export interface Card {
   lastActivity: number;
   /** How full the agent's context is, 0..1, or null before the first prompt. */
   context: number | null;
-  /** Who started the run that waits, for the tray's sentence. */
-  askedBy: string | null;
   /** The latest prompt, shown while the session is idle. */
   lastPrompt: string | null;
   /** The agent's run, if one goes on, and whether this person started it. */
@@ -182,10 +192,19 @@ const RETRY_FIRST_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 
 function ensureWatcher(target: Target): void {
-  if (live.has(target.room) || watchers.has(target.room) || target.link === null) return;
-  const link = target.link;
-  const connect = () => new SessionClient(link, { name: target.name, client: clientInfo(), device: hostDevice });
-  const watcher: Watcher = { client: connect(), tool: null, status: "connecting", stop: () => undefined };
+  const first = target.link();
+  if (live.has(target.room) || watchers.has(target.room) || first === null) return;
+  const connect = (link: JoinLink) =>
+    new SessionClient(link, {
+      name: target.name,
+      client: clientInfo(),
+      device: hostDevice,
+      // The host renews a pass on the connection that is open, which is this one while nobody opens the session.
+      onWelcome: ({ room, token, key }) => {
+        if (target.kind === "joined") rememberRoom({ room, url: link.url, key }, token, target.name);
+      },
+    });
+  const watcher: Watcher = { client: connect(first), tool: null, status: "connecting", stop: () => undefined };
   let alive = true;
   let off: () => void = () => undefined;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -228,7 +247,7 @@ function ensureWatcher(target: Target): void {
       retry = setTimeout(() => {
         retry = null;
         if (!alive) return;
-        watcher.client = connect();
+        watcher.client = connect(target.link() ?? first);
         void run();
       }, delay);
       delay = Math.min(delay * 2, RETRY_MAX_MS);
@@ -264,7 +283,6 @@ function cardOf(target: Target): Card {
     // To the 10 s: the cards say "a minute ago", and a card that moved on every token would redraw the app on each.
     lastActivity: Math.max(target.updatedAt, Math.floor((touched.get(target.room) ?? 0) / ACTIVITY_STEP) * ACTIVITY_STEP),
     context: null,
-    askedBy: null,
     lastPrompt: null,
     run: null,
   };
@@ -273,36 +291,36 @@ function cardOf(target: Target): Card {
   const state = projection.state;
   const isHost = projection.me?.role === "host";
   const all = Object.values(state.approvals);
-  const approvals = isHost ? all : [];
+  const mine = isHost ? all : isApprover(state, projection.meId) ? approverRequests(state, projection.meId).flatMap((request) => (request.kind === "approval" ? [request.approval] : [])) : [];
+  const approvals = mine.map((approval): CardApproval => ({ ...approval, askedBy: approvalAskedBy(state, approval) }));
   const questions = questionsFor(state, projection.meId);
   const joins = Object.values(state.join_requests);
   const tool = borrowed ? runningTool(borrowed.feed) : (watcher?.tool ?? null);
   const running = state.run !== null;
   const status: Status =
     connection === "offline" ? "offline" : approvals.length > 0 ? "approval" : questions.length > 0 ? "question" : joins.length > 0 ? "join" : running ? "running" : "idle";
-  const initiator = all[0]?.provenance.initiator_id ?? state.run?.provenance.initiator_id ?? null;
-  const asker = initiator ? state.participants[initiator] : undefined;
   return {
     ...base,
     status,
     doing: running ? doing(projection, tool, all.length > 0) : null,
     people: Object.values(state.participants).filter((person) => person.role !== "viewer" || person.connected),
     approvals,
-    waitingOnHost: isHost ? 0 : all.length,
+    waitingOnHost: all.length - approvals.length,
     questions,
     joins,
     isHost,
-    context: state.context && state.context.window > 0 && state.context.tokens > 0 ? state.context.tokens / state.context.window : null,
+    context: state.context && state.context.tokens > 0 && compactionPoint(state.context) > 0 ? contextShare(state.context) : null,
     lastPrompt: lastPrompt(state.transcript),
-    askedBy: asker ? label(state, asker) : null,
     run: state.run ? { id: state.run.id, mine: state.run.provenance.initiator_id === projection.meId } : null,
   };
 }
 
-function lastPrompt(transcript: { kind: string; text: string }[]): string | null {
+/** The latest prompt as the chat shows it. That a command left running has ended (`job`) nobody asked. */
+export function lastPrompt(transcript: Pick<TranscriptEntry, "kind" | "text" | "via" | "display">[]): string | null {
   for (let index = transcript.length - 1; index >= 0; index--) {
-    const entry = transcript[index]!;
-    if (entry.kind === "prompt" && entry.text.trim()) return entry.text.trim().split("\n")[0]!.slice(0, 200);
+    const { kind, via, display, text } = transcript[index]!;
+    const shown = (display || text).trim();
+    if (kind === "prompt" && via !== "job" && shown) return shown.split("\n")[0]!.slice(0, 200);
   }
   return null;
 }
@@ -368,7 +386,7 @@ export async function decideJoin(room: string, requestId: string, decision: Extr
 }
 
 /** How to connect to a session this app hosts or joined, or null when connecting would spend a single-use invite. */
-export const linkOf = (room: string): JoinLink | null => targets.find((target) => target.room === room)?.link ?? null;
+export const linkOf = (room: string): JoinLink | null => targets.find((target) => target.room === room)?.link() ?? null;
 
 /** Any command to a session this app is connected to; a refusal reaches the caller. */
 export async function sendTo(room: string, command: Command): Promise<void> {

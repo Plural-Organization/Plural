@@ -1,7 +1,7 @@
 {
   "name": "@plural/desktop",
   "productName": "Plural",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "private": true,
   "description": "Plural Code: the desktop app for Plural's shared coding-agent sessions",
   "type": "module",
@@ -42,7 +42,8 @@
       "dist-electron/**",
       "package.json",
       "!node_modules/**",
-      "!dist-electron/plural-speech"
+      "!dist-electron/plural-speech",
+      "!dist-electron/pty/**"
     ],
     "beforePack": "scripts/before-pack.cjs",
     "asar": true,
@@ -54,6 +55,14 @@
       "onlyLoadAppFromAsar": true,
       "enableEmbeddedAsarIntegrityValidation": true
     },
+    "protocols": [
+      {
+        "name": "Plural",
+        "schemes": [
+          "plural"
+        ]
+      }
+    ],
     "mac": {
       "target": [
         "dmg",
@@ -73,6 +82,10 @@
         {
           "from": "host/plural",
           "to": "plural"
+        },
+        {
+          "from": "dist-electron/pty",
+          "to": "pty"
         }
       ],
       "extendInfo": {
@@ -118,6 +131,10 @@
         {
           "from": "host/plural",
           "to": "plural"
+        },
+        {
+          "from": "dist-electron/pty",
+          "to": "pty"
         }
       ]
     },
@@ -147,6 +164,10 @@
         {
           "from": "host/plural",
           "to": "plural"
+        },
+        {
+          "from": "dist-electron/pty",
+          "to": "pty"
         }
       ]
     },
@@ -157,5 +178,8 @@
     }
   },
   "license": "GPL-3.0-only",
-  "homepage": "https://plrl.host"
+  "homepage": "https://plrl.host",
+  "optionalDependencies": {
+    "node-pty": "1.1.0"
+  }
 }

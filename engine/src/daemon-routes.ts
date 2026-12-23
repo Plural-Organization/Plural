@@ -25,13 +25,14 @@ const ID = "([A-Za-z0-9_.~%-]+)";
 
 const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID).replace("{id3}", ID)}$`), timeoutMs });
 
+// Where a page of the hub begins: the hub's own text, which only it reads.
 const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
+const BEFORE = /^\?before=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
 const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR });
 // A chat, read back from the newest: `?before=` names where the older page ends.
+const history = (path: string): Route => ({ ...route("GET", path), query: BEFORE });
 const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
-
-const history = (path: string): Route => ({ ...route("GET", path), query: /^\?before=[0-9]{1,12}$/ });
 
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
@@ -62,6 +63,7 @@ export const ROUTES: readonly Route[] = [
   paged("/v1/hub/orgs/{id}/invites"),
   route("POST", "/v1/hub/orgs/{id}/invites"),
   route("DELETE", "/v1/hub/orgs/{id}/invites/{id2}"),
+  route("GET", "/v1/hub/invites/{id}"),
   route("POST", "/v1/hub/invites/{id}/accept"),
   // The inbox between colleagues (ADR 0026).
   paged("/v1/hub/inbox"),
@@ -83,7 +85,7 @@ export const ROUTES: readonly Route[] = [
   // A profile carries its pictures: the avatar and the banner.
   { ...route("PATCH", "/v1/hub/me/profile"), maxBytes: 1024 * 1024 },
   route("PUT", "/v1/hub/me/presence"),
-  route("GET", "/v1/hub/orgs/{id}/profiles"),
+  paged("/v1/hub/orgs/{id}/profiles"),
   { ...route("PATCH", "/v1/hub/orgs/{id}/me/profile"), maxBytes: 512 * 1024 },
   // A picture, a voice message or a file: at most 5 MB, sent as base64.
   { ...route("POST", "/v1/hub/channels/{id}/attachments", 2 * MINUTES), maxBytes: 7 * 1024 * 1024 + 64 * 1024 },
@@ -154,8 +156,14 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions"),
   route("DELETE", "/v1/sessions/{id}"),
   route("POST", "/v1/sessions/{id}/resume", 3 * MINUTES),
+  // A session's worktree: how far it is from its base, merged into it, or discarded (ADR 0044).
+  route("GET", "/v1/sessions/{id}/worktree"),
+  route("POST", "/v1/sessions/{id}/worktree", 2 * MINUTES),
+  route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
+  // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.
+  { ...route("PUT", "/v1/sessions/{id}/file"), maxBytes: 2 * 1024 * 1024 },
   // `?folder=` names a folder chosen here by its id, for all the sessions that worked in it.
   { ...route("GET", "/v1/imports", 60 * SECONDS), query: /^\?folder=f_[A-Za-z0-9_-]{1,32}$/ },
   route("POST", "/v1/imports/{id}/open", 3 * MINUTES),

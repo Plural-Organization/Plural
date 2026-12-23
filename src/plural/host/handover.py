@@ -22,6 +22,7 @@ from plural.protocol.capability import SuccessionClaims
 from plural.protocol.events import HostHandoverChunk, HostHandoverGrant
 from plural.protocol.models import HOST_PARTICIPANT_ID, SessionState
 from plural.security.seal import seal
+from plural.security.service_time import service_now
 from plural.security.succession import STATEMENT_TTL, sign_succession
 from plural.security.tokens import TokenSigner
 from plural.storage.handover import HandoverManifest, RepoNote, pack
@@ -33,6 +34,7 @@ CHUNK_BYTES: Final = 1024 * 1024
 OFFER_TTL: Final = timedelta(minutes=5)
 # After the host signs its word, how long it waits to be displaced before it goes on as the host.
 GRANT_PATIENCE: Final = STATEMENT_TTL + timedelta(seconds=5)
+SHARED_IN_CHANNEL: Final = "this room is shared in a channel: stop sharing it there first"
 
 
 class HandedAway(Exception):
@@ -61,7 +63,8 @@ class HandoverDesk:
         workspace: Path,
         ids: IdGenerator,
         clock: Clock,
-        allowed: Callable[[], bool],
+        relay: Callable[[], str | None],
+        in_channel: Callable[[], bool],
     ) -> None:
         self._room = room
         self._signer = signer
@@ -69,12 +72,17 @@ class HandoverDesk:
         self._workspace = workspace
         self._ids = ids
         self._clock = clock
-        self._allowed = allowed
+        # The address of the relay that hands the room to another host; a direct one cannot move.
+        self._relay = relay
+        # The hub knows the room by the account and the key of the host that showed it there.
+        self._in_channel = in_channel
         self._transfer: Transfer | None = None
 
     def require_allowed(self) -> None:
-        if not self._allowed() or self._data_dir is None:
+        if self._relay() is None or self._data_dir is None:
             raise Conflict("this session cannot be handed over: it needs a relay")
+        if self._in_channel():
+            raise Conflict(SHARED_IN_CHANNEL)
 
     @property
     def frozen(self) -> bool:
@@ -95,6 +103,8 @@ class HandoverDesk:
     def accept(self, *, seal_key: str | None, host_key: str | None) -> None:
         if self._transfer is None:
             raise Conflict("nobody is being handed the host")
+        # It may have been shared in a channel since the offer.
+        self.require_allowed()
         if seal_key is None or host_key is None:
             raise Invalid("accepting needs a key to seal the session to and your host key")
         self._transfer.seal_key, self._transfer.host_key = seal_key, host_key
@@ -119,7 +129,8 @@ class HandoverDesk:
         transfer = self._accepted()
         if transfer.parts is None or transfer.host_key is None:
             raise Conflict("fetch the session first")
-        now = self._clock.now()
+        # The relay says by its own clock whether the word is still fresh.
+        now = service_now(self._relay() or "")
         claims = SuccessionClaims(
             room=self._room,
             from_key=self._signer.verifier.public_b64(),

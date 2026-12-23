@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import sqlite3
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,12 +9,14 @@ from pathlib import Path
 import pytest
 from tests.doubles import FakeProvider, reply, use_tool
 
+from plural.host import actor as actor_module
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.inbox import Disconnected, Incoming
 from plural.protocol.codec import decode_event, encode_command
 from plural.protocol.commands import (
     ApprovalRespond,
+    ChatSend,
     ClientInfo,
     Command,
     FileAttach,
@@ -36,6 +39,7 @@ from plural.protocol.events import (
     PromptAccepted,
     ProposalCreated,
     RunEnded,
+    SessionLive,
     SessionSnapshot,
     SessionWelcome,
     ToolEnded,
@@ -128,6 +132,30 @@ def send(host: Host, connection: MemoryConnection, command: Command) -> str:
     return envelope.id
 
 
+async def test_a_command_that_fails_in_the_host_is_answered(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+
+    async def full(*_: object, **__: object) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host.store, "append", full)
+        lost = send(host, owner, PromptSubmit(text="check the notes"))
+        await eventually(lambda: owner.ack_for(lost))
+    answer = owner.ack_for(lost)
+    assert answer is not None
+    assert answer.error is not None
+    assert answer.error.code is ErrorCode.INTERNAL
+    again = send(host, owner, PromptSubmit(text="check the notes"))
+    await eventually(lambda: owner.ack_for(again))
+    taken = owner.ack_for(again)
+    assert taken is not None
+    assert taken.error is None
+
+
 async def test_guest_proposal_to_approved_tool_call(host: Host) -> None:
     owner = MemoryConnection("c_host")
     await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
@@ -204,6 +232,29 @@ async def test_revoked_guest_loses_access(host: Host) -> None:
     assert ack.error.code is ErrorCode.UNAUTHORIZED
 
 
+async def test_a_connection_says_who_it_is_once(host: Host) -> None:
+    guest = MemoryConnection("c_guest")
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    await connect(host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia"))
+    other = host.invites.create(Role.PARTICIPANT, 600)
+    again = send(host, guest, SessionHello(client=CLIENT, invite=other.code, name="Bek"))
+    await eventually(lambda: guest.ack_for(again))
+    ack = guest.ack_for(again)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.CONFLICT
+    names = [person.name for person in host.actor.state.participants.values()]
+    assert "Bek" not in names
+    assert guest.closed is None
+
+
+async def test_a_connection_that_was_not_let_in_is_closed(host: Host) -> None:
+    stranger = MemoryConnection("c_1")
+    refused = send(host, stranger, SessionHello(client=CLIENT, invite="no such code"))
+    await eventually(lambda: stranger.closed)
+    assert stranger.ack_for(refused) is not None
+
+
 async def test_reconnect_replays_since(host: Host) -> None:
     owner = MemoryConnection("c_host")
     await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
@@ -218,6 +269,46 @@ async def test_reconnect_replays_since(host: Host) -> None:
     send(host, again, SessionHello(client=CLIENT, token=host.host_token, since=last_seq))
     await eventually(lambda: any(e.seq and e.seq > last_seq for e in again.sent))
     assert again.first(SessionSnapshot) is None
+
+
+async def test_someone_who_missed_very_much_gets_the_session_as_it_is(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(actor_module, "MAX_CATCH_UP", 2)
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    for since, whole in ((host.actor.state.last_seq, False), (0, True)):
+        send(host, owner, ChatSend(text="a"))
+        await eventually(lambda since=since: host.actor.state.last_seq > since)
+        again = MemoryConnection(f"c_{since}")
+        await connect(host, again, SessionHello(client=CLIENT, token=host.host_token, since=since))
+        await eventually(lambda again=again: len(again.sent) >= 3)
+        assert (again.first(SessionSnapshot) is not None) is whole
+
+
+async def test_reconnect_gives_what_is_written_and_typed_now(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    welcome = await connect(
+        host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia")
+    )
+    send(host, guest, TypingSet(typing=True))
+    await eventually(lambda: owner.first(ParticipantTyping) is not None)
+    host.actor._streaming["m_1"] = "half an answer"  # pyright: ignore[reportPrivateUsage]
+    host.inbox.put(Disconnected(owner))
+    again = MemoryConnection("c_host_2")
+    await connect(
+        host,
+        again,
+        SessionHello(client=CLIENT, token=host.host_token, since=host.actor.state.last_seq),
+    )
+    await eventually(lambda: again.first(SessionLive) is not None)
+    live = again.first(SessionLive)
+    assert live is not None
+    assert live.streaming == {"m_1": "half an answer"}
+    assert live.typing == (welcome.participant.id,)
 
 
 async def test_a_short_disconnect_does_not_write_leave_and_join_events(host: Host) -> None:

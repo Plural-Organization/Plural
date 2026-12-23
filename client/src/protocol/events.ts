@@ -54,7 +54,7 @@ export type GuestAgent = "host" | "own";
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
-export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "danger";
+export type PermissionMode = "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
 /**
  * Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
  * the room's chat as context; all: every message, /team writes to people only.
@@ -204,6 +204,11 @@ export type DelegationStatus = "waiting" | "working";
  * via the `definition` "SpanStatus".
  */
 export type SpanStatus = "running" | "ok" | "error" | "denied" | "cancelled";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepState".
+ */
+export type StepState = "todo" | "doing" | "done";
 
 export interface EventsSchema {
   envelope: Envelope;
@@ -273,6 +278,9 @@ export interface EventsSchema {
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
+    | FilesRestored
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded
@@ -300,6 +308,7 @@ export interface EventsSchema {
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised;
@@ -333,6 +342,7 @@ export interface Envelope {
  */
 export interface ErrorInfo {
   code: ErrorCode;
+  expired: boolean;
   message: string;
 }
 /**
@@ -1180,6 +1190,7 @@ export interface ContextView {
   parts: ContextPart[];
   tokens: number;
   window: number;
+  window_known: boolean;
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1203,6 +1214,7 @@ export interface McpChanged {
  * via the `definition` "McpServerView".
  */
 export interface McpServerView {
+  digest: string | null;
   error: string | null;
   launch: string;
   name: string;
@@ -1210,6 +1222,60 @@ export interface McpServerView {
   status: McpStatus;
   tools: number;
   transport: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepsChanged".
+ */
+export interface StepsChanged {
+  steps: StepView[];
+  type: "steps.changed";
+}
+/**
+ * One step of what the agent is going to do (ADR 0049).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepView".
+ */
+export interface StepView {
+  state: "todo" | "doing" | "done";
+  /**
+   * A few words on what is done, in the language of the conversation.
+   */
+  text: string;
+}
+/**
+ * The host put the agent's files back to before a prompt (ADR 0050).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestored".
+ */
+export interface FilesRestored {
+  before_prompt_id: string;
+  left: string[];
+  restored: string[];
+  type: "files.restored";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundChanged".
+ */
+export interface BackgroundChanged {
+  commands: BackgroundView[];
+  type: "background.changed";
+}
+/**
+ * A command, or a sub-agent, that the agent left running.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundView".
+ */
+export interface BackgroundView {
+  about: string;
+  agent: boolean;
+  command: string;
+  id: string;
+  started_at: string;
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1671,6 +1737,7 @@ export interface SessionWelcome {
   base_policy: PolicyRuleView[];
   participant: Participant;
   room: string;
+  sandbox: boolean;
   token: string;
   type: "session.welcome";
 }
@@ -1704,6 +1771,7 @@ export interface SessionState {
   attachments: {
     [k: string]: AttachmentMeta;
   };
+  background: BackgroundView[];
   board: BoardView;
   briefing_requests: {
     [k: string]: BriefingRequestView;
@@ -1743,7 +1811,7 @@ export interface SessionState {
   peer_requests: {
     [k: string]: PeerRequestView;
   };
-  permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
+  permission_mode: "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
   plugins: PluginView[];
   policy: PolicyRuleView[];
@@ -1758,6 +1826,7 @@ export interface SessionState {
   queue: QueuedPrompt[];
   run: RunView | null;
   skills: SkillView[];
+  steps: StepView[];
   summary: string | null;
   transcript: TranscriptEntry[];
   trusted: string[];
@@ -1839,6 +1908,19 @@ export interface TranscriptEntry {
   text: string;
   tool: ToolCallView | null;
   via: string | null;
+}
+/**
+ * What the events replayed after `since` leave out: replies being written and who is typing.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "SessionLive".
+ */
+export interface SessionLive {
+  streaming: {
+    [k: string]: string;
+  };
+  type: "session.live";
+  typing: string[];
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1942,6 +2024,9 @@ export interface EventRecord {
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
+    | FilesRestored
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded
@@ -1969,6 +2054,7 @@ export interface EventRecord {
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised;

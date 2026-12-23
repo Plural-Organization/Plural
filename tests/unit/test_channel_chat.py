@@ -100,6 +100,18 @@ async def test_the_newest_messages_go_into_the_system_prompt_with_their_authors(
     assert text.count("Tamirlan:") == 1
 
 
+async def test_authors_past_the_first_hundred_have_names_too() -> None:
+    hub, where = Hub(), "/v1/orgs/org_1/profiles"
+    first = ProfilePage.model_validate_json(profiles(a_vlad="Vlad"))
+    more = first.model_copy(update={"next_cursor": "WyI="})
+    hub.answers[(where, "")] = more.model_dump_json().encode()
+    hub.answers[(where, "cursor=WyI%3D")] = profiles(a_tam="Tamirlan")
+    hub.page("/v1/channels/ch_1/messages", [message(1, "a_tam", "looking")])
+    room = chat(hub)
+    await room.refresh()
+    assert "Tamirlan: looking" in (room.describe() or "")
+
+
 async def test_a_room_not_in_a_channel_has_no_chat(tmp_path: Path) -> None:
     room = chat(Hub(), channel=None)
     await room.refresh()
