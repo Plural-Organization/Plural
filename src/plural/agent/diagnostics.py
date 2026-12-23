@@ -286,13 +286,17 @@ class Diagnostics:
             return ""
         if len(after) > MAX_CHARS or not path.is_relative_to(self._root):
             return ""
-        task = asyncio.create_task(self._compare(path, before, after), name="diagnostics")
+        given_up = asyncio.Event()
+        task = asyncio.create_task(self._compare(path, before, after, given_up), name="diagnostics")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         done, _ = await asyncio.wait({task}, timeout=self._wait_s)
-        return task.result() if done else ""
+        if not done:
+            given_up.set()
+            return ""
+        return task.result()
 
-    async def _compare(self, path: Path, before: str, after: str) -> str:
+    async def _compare(self, path: Path, before: str, after: str, given_up: asyncio.Event) -> str:
         async with self._turn:
             found = await asyncio.to_thread(find_server, path, self._root, self._box)
             if found is None or self._failures[found[0]] >= MAX_FAILURES:
@@ -315,8 +319,9 @@ class Diagnostics:
                 await server.stop()
                 return ""
             self._rest_later()
-            known = self._known[path]
-            self._known[path] = Counter(problem.text for problem in problems)
+            known, now = self._known[path], Counter(problem.text for problem in problems)
+            # Nobody waits for this answer any more, so the next one tells what is new here.
+            self._known[path] = known & now if given_up.is_set() else now
             fresh: list[Problem] = []
             for problem in problems:
                 if known[problem.text] > 0:
