@@ -44,7 +44,7 @@ _LOOKS: Final = _keys(
 _CHANGES: Final = _keys(
     r"merge\..+\.driver",
     r"core\.(pager|editor)|pager\..*|sequence\.editor",
-    r"gpg\.(.+\.)?program",
+    r"gpg\.(.+\.)?(program|defaultkeycommand)",
     r"gc\.recentobjectshook",
 )
 # ...and what reaching a remote runs. A partial clone does that by itself, for the files it lacks.
