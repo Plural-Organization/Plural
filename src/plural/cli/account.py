@@ -176,7 +176,11 @@ def _open_browser(url: str) -> bool | None:
 def logout() -> None:
     """Forget the account on this computer. Remove it on the web to end its access."""
     store = _store()
-    if store.load() is None:
+    try:
+        linked = store.load() is not None
+    except AccountError:
+        linked = True  # damaged: there is a link here to forget all the same
+    if not linked:
         console.print("This computer is not linked to an account.")
         return
     store.clear()
