@@ -529,9 +529,12 @@ async function applyHunks(folder: string, header: string, hunks: Hunk[], how: { 
   return await git(folder, ["apply", ...(how.cached ? ["--cached"] : []), ...(how.reverse ? ["-R"] : []), "--whitespace=nowarn", "-"], header + patch.join(""));
 }
 
+/** One file for git, by its name: a path after `--` is a pattern otherwise, and `[id]` would mean `d` too. */
+export const exact = (rel: string) => `:(literal)${rel}`;
+
 /** What is not staged of a file, and what is: the two halves of its change against the last commit. */
 async function halves(folder: string, rel: string) {
-  const [unstaged, staged] = await Promise.all([git(folder, [...DIFF, "--", rel]), git(folder, [...DIFF, "--cached", "--", rel])]);
+  const [unstaged, staged] = await Promise.all([git(folder, [...DIFF, "--", exact(rel)]), git(folder, [...DIFF, "--cached", "--", exact(rel)])]);
   if (unstaged.code !== 0) throw failed(unstaged, "git diff failed");
   if (staged.code !== 0) throw failed(staged, "git diff failed");
   // A file with a conflict has no two halves: git shows it as a diff of three sides.
@@ -542,11 +545,11 @@ async function halves(folder: string, rel: string) {
 /** The whole diff of one file against the last commit, or all added when it is untracked. */
 async function fullDiff(folder: string, rel: string, from: string | null): Promise<{ text: string; tracked: boolean; cut: boolean }> {
   const head = await hasHead(folder);
-  const tracked = (await git(folder, ["ls-files", "--error-unmatch", "--", rel])).code === 0 || (head && (await git(folder, ["cat-file", "-e", `HEAD:./${rel}`])).code === 0);
+  const tracked = (await git(folder, ["ls-files", "--error-unmatch", "--", exact(rel)])).code === 0 || (head && (await git(folder, ["cat-file", "-e", `HEAD:./${rel}`])).code === 0);
   // Without its old name a renamed file would read as all new.
   const paths = from === null ? [rel] : [from, rel];
   // `--no-index` answers 1 when the files differ, which they always do here.
-  const run = tracked ? await git(folder, [...DIFF, "-M", head ? "HEAD" : EMPTY_TREE, "--", ...paths]) : await git(folder, [...DIFF, "--no-index", "--", "/dev/null", rel]);
+  const run = tracked ? await git(folder, [...DIFF, "-M", head ? "HEAD" : EMPTY_TREE, "--", ...paths.map(exact)]) : await git(folder, [...DIFF, "--no-index", "--", "/dev/null", rel]);
   if (run.code !== 0 && !run.cut && (tracked || run.code !== 1)) throw failed(run, "git diff failed");
   // Two files: git no longer takes the one for the other, so this one is new.
   if (from !== null && (run.out.match(/^diff --git /gm)?.length ?? 0) > 1) return await fullDiff(folder, rel, null);
@@ -603,14 +606,14 @@ function conflictsOf(text: string): Conflict[] {
 
 /** Which sides of a conflict have the file; null when it has none. */
 async function unmergedSides(folder: string, rel: string): Promise<{ ours: boolean; theirs: boolean } | null> {
-  const run = await git(folder, ["ls-files", "--unmerged", "-z", "--", rel]);
+  const run = await git(folder, ["ls-files", "--unmerged", "-z", "--", exact(rel)]);
   const stages = run.out.split("\0").map((entry) => entry.match(/^\S+ \S+ (\d)\t/)?.[1]);
   return stages.some(Boolean) ? { ours: stages.includes("2"), theirs: stages.includes("3") } : null;
 }
 
 /** Adding a file tells git its conflict is resolved, so one that still has the markers in it must not be added. */
 async function refuseConflicts(folder: string, rels: string[]): Promise<void> {
-  const run = await git(folder, ["ls-files", "--unmerged", "-z", "--", ...rels]);
+  const run = await git(folder, ["ls-files", "--unmerged", "-z", "--", ...rels.map(exact)]);
   const paths = new Set(run.out.split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
   // One marker left behind is as wrong to commit as all of them. "=======" alone may be a heading's underline.
   const open = [...paths].filter((path) => /^(<{7}|>{7})( |\r?$)/m.test(readBytes(folder, path)?.toString("latin1") ?? ""));
@@ -640,9 +643,9 @@ export async function resolveFile(folder: string, path: string, take: "ours" | "
   const rel = inside(folder, path);
   const sides = await unmergedSides(folder, rel);
   if (sides === null) throw new Error("that conflict is no longer there; refresh and try again");
-  const run = sides[take] ? await git(folder, ["checkout", `--${take}`, "--", rel]) : await git(folder, ["rm", "--quiet", "--", rel]);
+  const run = sides[take] ? await git(folder, ["checkout", `--${take}`, "--", exact(rel)]) : await git(folder, ["rm", "--quiet", "--", exact(rel)]);
   if (run.code !== 0) throw refusal(run, "could not resolve the conflict");
-  if (sides[take]) await add(folder, [rel]);
+  if (sides[take]) await add(folder, [exact(rel)]);
 }
 
 /** Finds a hunk the page named by its text; it must still be in the file's diff. */
@@ -685,13 +688,13 @@ export async function discardFile(folder: string, path: string): Promise<void> {
   const head = await hasHead(folder);
   const inHead = head && (await git(folder, ["cat-file", "-e", `HEAD:./${rel}`])).code === 0;
   if (inHead) {
-    const run = await git(folder, ["checkout", "HEAD", "--", rel]);
+    const run = await git(folder, ["checkout", "HEAD", "--", exact(rel)]);
     if (run.code !== 0) throw failed(run, "could not discard the file");
     return;
   }
   // Not in the last commit: drop it from the index if it is there, then delete the file.
-  if ((await git(folder, ["ls-files", "--error-unmatch", "--", rel])).code === 0) {
-    const run = await git(folder, ["rm", "--cached", "--quiet", "-f", "--", rel]);
+  if ((await git(folder, ["ls-files", "--error-unmatch", "--", exact(rel)])).code === 0) {
+    const run = await git(folder, ["rm", "--cached", "--quiet", "-f", "--", exact(rel)]);
     if (run.code !== 0) throw failed(run, "could not discard the file");
   }
   const full = resolve(realpathSync(folder), rel);
@@ -712,11 +715,11 @@ export async function stage(folder: string, paths: string[]): Promise<void> {
   const rels = paths.map((path) => inside(folder, path));
   if (rels.length === 0) return;
   await refuseConflicts(folder, rels);
-  await add(folder, rels);
+  await add(folder, rels.map(exact));
 }
 
-async function add(folder: string, rels: string[]): Promise<void> {
-  const run = await git(folder, ["add", "-A", "--", ...rels]);
+async function add(folder: string, specs: string[]): Promise<void> {
+  const run = await git(folder, ["add", "-A", "--", ...specs]);
   if (run.code !== 0) throw failed(run, "could not stage");
 }
 
@@ -729,7 +732,7 @@ export async function withoutNested(folder: string): Promise<string[]> {
 export async function unstage(folder: string, paths: string[]): Promise<void> {
   const rels = paths.map((path) => inside(folder, path));
   if (rels.length === 0) return;
-  const run = (await hasHead(folder)) ? await git(folder, ["restore", "--staged", "--", ...rels]) : await git(folder, ["rm", "--cached", "--quiet", "-r", "--", ...rels]);
+  const run = (await hasHead(folder)) ? await git(folder, ["restore", "--staged", "--", ...rels.map(exact)]) : await git(folder, ["rm", "--cached", "--quiet", "-r", "--", ...rels.map(exact)]);
   if (run.code !== 0) throw failed(run, "could not unstage");
 }
 

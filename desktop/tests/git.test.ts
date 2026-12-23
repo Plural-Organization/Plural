@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseDiff } from "../../app/src/lib/diff.ts";
-import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, undoCommit, unstageHunk } from "../electron/git.ts";
+import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, undoCommit, unstage, unstageHunk } from "../electron/git.ts";
+import { log } from "../electron/gitHistory.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
@@ -537,4 +538,29 @@ test("a file with one conflict marker left in it is not staged", async (t) => {
   await assert.rejects(commit(folder, "x", true), /resolve the conflicts first/);
   writeFileSync(file, "Title\n=======\n");
   await stage(folder, ["a.txt"]);
+});
+
+test("a file whose name reads as a pattern is the only one touched", async (t) => {
+  const folder = workspace(t);
+  repo(folder, "");
+  for (const name of ["[id]", "d", "*"]) writeFileSync(join(folder, name), "first of its own\n");
+  run(folder, "add", "-A");
+  run(folder, "commit", "-qm", "names");
+  for (const name of ["[id]", "d", "*"]) writeFileSync(join(folder, name), "two\n");
+  assert.equal((await diff(folder, "[id]", null)).text.match(/^diff --git /gm)?.length, 1);
+  await stage(folder, ["*"]);
+  assert.equal(run(folder, "diff", "--cached", "--name-only"), "*");
+  await stage(folder, ["d"]);
+  await unstage(folder, ["*"]);
+  assert.equal(run(folder, "diff", "--cached", "--name-only"), "d");
+  await discardFile(folder, "[id]");
+  assert.deepEqual(["[id]", "d", "*"].map((name) => readFileSync(join(folder, name), "utf8")), ["first of its own\n", "two\n", "two\n"]);
+  // Never in a commit, so discarding takes it out of the index first.
+  writeFileSync(join(folder, "[ab]"), "new\n");
+  writeFileSync(join(folder, "b"), "new\n");
+  await stage(folder, ["[ab]", "b"]);
+  await discardFile(folder, "[ab]");
+  assert.equal(existsSync(join(folder, "[ab]")), false);
+  assert.match(run(folder, "diff", "--cached", "--name-only"), /^b$/m);
+  assert.deepEqual((await log(folder, "[id]", 0)).commits.map((one) => one.subject), ["names"]);
 });
