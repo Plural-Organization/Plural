@@ -8,6 +8,7 @@ import { AssistantDialog } from "./hub/AssistantDialog";
 import { useRef, useState, type ReactNode } from "react";
 import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { folderName, reason, shell } from "~/platform";
 import { canShare, hub, sharingFull } from "~/state/hub";
 import { inviteCode, orgLink } from "~/lib/orgInvite";
@@ -142,7 +143,7 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
 }) {
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  // Who comes in by a link only watches and asks to write: sharing sessions may be a paid place, given on purpose.
+  // Who comes in by a link is a guest unless chosen otherwise: a member may be a paid place, given on purpose.
   const [wanted, setWanted] = useState(false);
   const billingRole = wanted && !full ? "contributor" : "guest";
   const link = code === null ? "" : orgLink(code, shell().kind === "desktop" ? null : window.location);
@@ -150,19 +151,26 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
     return (
       <Ask
         title={t("Invite people")}
-        description={t("Makes a link that adds whoever opens it to this organization as a member, for {days} days and up to {uses} people. Treat it like a password.", { days: INVITE_DAYS, uses: INVITE_USES })}
+        description={t("Makes a link that lets whoever opens it into this organization, for {days} days and up to {uses} people. Treat it like a password.", { days: INVITE_DAYS, uses: INVITE_USES })}
         submit={t("Create invite link")}
         onClose={onClose}
         choice={billingRole}
         onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole, maxUses: INVITE_USES, expiresInDays: INVITE_DAYS }, once)).code)}
         extra={
-          <div className="flex flex-col gap-1.5">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-primary" checked={billingRole === "contributor"} disabled={full} onChange={(event) => setWanted(event.target.checked)} />
-              {t("Can share sessions")}
-            </label>
-            {full && limit !== null ? <p className="text-xs text-muted-foreground">{t("All {limit} places for people who share are taken. They can still watch and ask to write.", { limit })} <button type="button" className="underline" onClick={onPlan}>{t("See the plan")}</button></p> : null}
-            {paid && billingRole === "contributor" ? <p className="text-xs text-muted-foreground">{t("If the organization has a subscription, each person who shares is added to it.")}</p> : null}
+          <div className="flex flex-col gap-3">
+            <div role="radiogroup" aria-label={t("Who they will be")} className="grid gap-2 sm:grid-cols-2">
+              {([[false, t("Guest"), t("Watches and helps, free")], [true, t("Member"), t("Shares their own sessions")]] as const).map(([as, title, note]) => {
+                const on = (billingRole === "contributor") === as;
+                return (
+                  <button key={title} type="button" role="radio" aria-checked={on} disabled={as && full} onClick={() => setWanted(as)} className={cn("flex flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", on ? "border-foreground bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]")}>
+                    <span className="text-sm font-medium">{title}</span>
+                    <span className="text-xs text-pretty text-muted-foreground">{note}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {full && limit !== null ? <p className="text-xs text-muted-foreground">{t("The plan has room for {limit} members and all are taken. Guests can still be invited.", { limit })} <button type="button" className="underline" onClick={onPlan}>{t("See the plan")}</button></p> : null}
+            {paid && billingRole === "contributor" ? <p className="text-xs text-muted-foreground">{t("Each member who joins is added to the subscription.")}</p> : null}
           </div>
         }
       />
@@ -219,7 +227,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
     <Ask
       title={t("Share a session in this channel")}
       blocked={!allowed}
-      description={!allowed ? t("You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.", { organization: organizationName }) : t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
+      description={!allowed ? t("You cannot share sessions in {organization} yet. Ask its owner or an admin to make you a member.", { organization: organizationName }) : t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
       submit={session === null ? t("Choose a folder and share") : t("Share this session")}
       onClose={onClose}
       onSubmit={async () => {
@@ -255,7 +263,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   );
 }
 
-export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare, onPages }: {
+export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare, onPages, onPlan }: {
   ask: HubAsk | null;
   /** What to call this person in an organization they join. */
   name: string;
@@ -277,6 +285,8 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   onShare: (channel: string, session: Shareable | null) => Promise<boolean>;
   /** Opens the organization's pages. */
   onPages: () => void;
+  /** The page with this organization's plan. */
+  onPlan: () => void;
 }) {
   if (ask === null) return null;
   const close = () => onAsk(null);
@@ -298,6 +308,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
         section={section}
         onSection={(next) => onAsk({ kind: "settings", section: next })}
         onPages={() => { close(); onPages(); }}
+        onPlan={() => { close(); onPlan(); }}
         onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })}
         onChanged={onChanged}
         onLeft={() => { close(); onLeft(); }}
@@ -306,7 +317,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     );
   }
   if (ask.kind === "invite") {
-    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} paid={view.organization.plan === "team_pro"} onPlan={() => onAsk({ kind: "settings", section: "plan" })} onClose={close} />;
+    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} paid={view.organization.plan === "team_pro"} onPlan={() => { close(); onPlan(); }} onClose={close} />;
   }
   if (ask.kind === "members") {
     return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;

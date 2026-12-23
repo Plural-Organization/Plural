@@ -12,11 +12,10 @@ import { ConnectorsDialog } from "./HubConnectors";
 import { OrgFace } from "../OrgRail";
 import { OrgStudio } from "./OrgStudio";
 import { HubSkillsDialog } from "./HubSkillsDialog";
-import { PlanDialog } from "./PlanDialog";
 
-export type SettingsSection = "people" | "skills" | "connectors" | "plural" | "plan" | "profile";
+export type SettingsSection = "people" | "skills" | "connectors" | "plural" | "profile";
 
-export function OrgSettings({ view, members, channels, section, onSection, onPages, onInvite, onChanged, onLeft, onClose }: {
+export function OrgSettings({ view, members, channels, section, onSection, onPages, onPlan, onInvite, onChanged, onLeft, onClose }: {
   view: OrganizationView;
   members: OrgMember[];
   channels: string[];
@@ -24,6 +23,8 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
   onSection: (section: SettingsSection) => void;
   /** The pages have a window of their own: this opens it in place of the settings. */
   onPages: () => void;
+  /** The plan is in the account's settings, beside those of the other organizations. */
+  onPlan: () => void;
   onInvite: () => void;
   onChanged: () => void;
   onLeft: () => void;
@@ -32,8 +33,8 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
   const organization = view.organization;
   const owner = view.me.role === "owner";
   const manages = owner || view.me.role === "admin";
-  const items: { id: SettingsSection | "pages"; label: string; icon: typeof UsersIcon }[] = [
-    { id: "people", label: "Members", icon: UsersIcon },
+  const items: { id: SettingsSection | "pages" | "plan"; label: string; icon: typeof UsersIcon }[] = [
+    { id: "people", label: "People", icon: UsersIcon },
     { id: "pages", label: "Pages", icon: BookOpenIcon },
     { id: "skills", label: "Skills", icon: BookMarkedIcon },
     { id: "connectors", label: "Connectors", icon: PlugIcon },
@@ -41,7 +42,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
     ...(manages ? [{ id: "plan" as const, label: "Plan", icon: CreditCardIcon }] : []),
     ...(owner ? [{ id: "profile" as const, label: "Profile", icon: PaletteIcon }] : []),
   ];
-  const shown = (section === "profile" && !owner) || (section === "plan" && !manages) ? "people" : section;
+  const shown = section === "profile" && !owner ? "people" : section;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="h-[min(46rem,calc(100dvh-4rem))] max-w-6xl overflow-hidden p-0" bottomStickOnMobile={false}>
@@ -61,7 +62,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
                 key={item.id}
                 type="button"
                 aria-current={item.id === shown ? "page" : undefined}
-                onClick={() => (item.id === "pages" ? onPages() : onSection(item.id))}
+                onClick={() => (item.id === "pages" ? onPages() : item.id === "plan" ? onPlan() : onSection(item.id))}
                 className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-sm transition hover:bg-accent", item.id === shown ? "bg-accent font-medium" : "text-muted-foreground")}
               >
                 <item.icon className="size-4" />
@@ -78,7 +79,6 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
                   {shown === "people" ? <MembersDialog view={view} members={members} onClose={onClose} onInvite={onInvite} onChanged={onChanged} onLeft={onLeft} /> : null}
                   {shown === "skills" ? <HubSkillsDialog at={{ level: "organization", organization: organization.id, may: manages }} onClose={onClose} /> : null}
                   {shown === "connectors" ? <ConnectorsDialog view={view} members={members} onClose={onClose} /> : null}
-                  {shown === "plan" ? <PlanDialog organization={organization} owner={owner} onChanged={onChanged} onClose={onClose} /> : null}
                   {shown === "plural" ? <AssistantDialog organization={organization.id} may={manages} onClose={onClose} /> : null}
                 </InlineDialogs>
               </div>

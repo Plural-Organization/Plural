@@ -102,6 +102,7 @@ export function DetailsPanel(props: DetailsProps) {
               <button
                 type="button"
                 role="tab"
+                data-tour={item.id === "people" ? "people-tab" : item.id === "changes" ? "changes-tab" : undefined}
                 onClick={() => onTab(item.id)}
                 aria-label={t(item.label)}
                 aria-selected={tab === item.id}
@@ -124,7 +125,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /> : null}
+        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /></div> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
@@ -209,6 +210,7 @@ function People(props: DetailsProps) {
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
     <>
+      <div data-tour="people">
       <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
@@ -273,6 +275,7 @@ function People(props: DetailsProps) {
           />
         );
       })}
+      </div>
       {isHost ? <RoomSettings {...props} /> : people.length === 0 ? null : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );

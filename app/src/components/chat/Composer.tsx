@@ -412,7 +412,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         ) : null}
         <ComposerSurface.Host className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
           {/* With a banner attached the outline moves to Main, so the focus cue follows it there. */}
-          <ComposerSurface.Main className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
+          <ComposerSurface.Main data-tour="composer" className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
             <div className="relative flex flex-col">
               {attachments ? <AttachmentTray items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} /> : null}
               {quotes.length > 0 ? (

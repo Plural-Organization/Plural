@@ -305,6 +305,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
       <button
         type="button"
         data-nav
+        data-tour="session"
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}

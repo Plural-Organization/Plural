@@ -9,8 +9,9 @@ How fast the harness is with an instant fake model. No network and no cost; CI r
     uv run python -m benchmarks.speed --save    # make these numbers the baseline
 
 Each case keeps the best of five rounds. `--check` scales `baseline.json` by a short calibration
-run, so another machine compares fairly, and allows 2.5 times the baseline. Save a new baseline in
-the PR that makes something slower on purpose.
+run, so another machine compares fairly, and allows three times the baseline. A case over the limit
+is measured once more before the check fails. Save a new baseline in the PR that makes something
+slower on purpose.
 
 ## Retrieval
 

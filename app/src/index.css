@@ -933,19 +933,15 @@ body {
   content: "…";
 }
 
-/* The first-run stage: a soft wash of the primary colour from the top, over the grain. */
-.onboarding-stage {
-  background:
-    radial-gradient(60% 45% at 50% -5%, color-mix(in srgb, var(--foreground) 7%, transparent), transparent 70%),
-    var(--background);
-}
-.onboarding-stage::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: var(--surface-grain);
-  background-size: var(--surface-grain-size);
+/* The agents at work in the window that opens first (components/setup/FirstRun.tsx): a task, a question, a yes. */
+.first-run-scene > * { animation: first-run-1 9s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-play-state: var(--visible-animation-state, running); }
+.first-run-scene > :nth-child(2) { animation-name: first-run-2; }
+.first-run-scene > :nth-child(3) { animation-name: first-run-3; }
+@keyframes first-run-1 { 0%, 3% { opacity: 0; transform: translateY(10px); } 10%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes first-run-2 { 0%, 20% { opacity: 0; transform: translateY(10px); } 27%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes first-run-3 { 0%, 42% { opacity: 0; transform: translateY(10px); } 49%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .first-run-scene > * { animation: none; }
 }
 
 @utility surface-grain {
@@ -1331,15 +1327,6 @@ body {
 [data-code="title"] { color: var(--syntax-title); }
 [data-code="property"] { color: var(--syntax-property); }
 [data-code="comment"] { color: var(--syntax-comment); }
-
-/* While the usage-data notice waits in the corner, the setup leaves room under it so nothing hides. */
-body:has(.usage-notice) .onboarding-body {
-  padding-bottom: 15.5rem;
-}
-/* The setup's Back and Continue bar stays clear too: the notice sits above it. */
-body:has(.onboarding-footer) .usage-notice {
-  bottom: 4.5rem;
-}
 
 /* Long timelines: rows scrolled out of view are not laid out or painted until they come near. The
    remembered height (`auto`) keeps the scrollbar steady after a row has been seen once. */
@@ -1954,52 +1941,33 @@ body:has(.onboarding-footer) .usage-notice {
   animation-play-state: paused;
 }
 
-/* The walk through the workspace (components/Tour.tsx): the window dims, the step's element stays lit with a
-   pulse, and a card beside it says what it is for. */
-.tour { position: fixed; inset: 0; z-index: 1000; }
-.tour-dim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.55); backdrop-filter: blur(3px); animation: tour-fade 0.25s ease both; }
-.tour-spot {
-  position: fixed; border-radius: 14px; pointer-events: none;
-  box-shadow: 0 0 0 1.5px var(--primary), 0 0 0 6px color-mix(in oklab, var(--primary) 22%, transparent), 0 0 0 100vmax rgb(0 0 0 / 0.55);
-  transition: top 0.35s var(--ease-tour), left 0.35s var(--ease-tour), width 0.35s var(--ease-tour), height 0.35s var(--ease-tour);
-  animation: tour-fade 0.25s ease both;
+/* A lesson's hint (components/Guide.tsx): the real button is ringed, a card beside it says what it is for, and
+   the app under them works as always. Under the app's own windows, except for a step inside the settings. */
+.guide { --ease-guide: cubic-bezier(0.16, 1, 0.3, 1); position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.guide[data-in-sheet] { position: absolute; z-index: 20; }
+.guide-ring {
+  position: absolute; border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--foreground), 0 0 0 6px color-mix(in oklab, var(--foreground) 18%, transparent);
+  transition: top 0.3s var(--ease-guide), left 0.3s var(--ease-guide), width 0.3s var(--ease-guide), height 0.3s var(--ease-guide);
+  animation: guide-fade 0.25s ease both;
 }
-.tour-spot::after { content: ""; position: absolute; inset: -1.5px; border-radius: inherit; animation: tour-pulse 2.2s ease-out infinite; }
-.tour-card {
-  --ease-tour: cubic-bezier(0.16, 1, 0.3, 1);
-  position: fixed; width: min(22rem, calc(100vw - 24px)); padding: 16px 18px; border-radius: 18px;
+.guide-ring::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; animation: guide-pulse 2.2s ease-out infinite; }
+.guide-card {
+  position: absolute; width: min(21.25rem, calc(100% - 24px)); padding: 14px 16px; border-radius: 18px; pointer-events: auto;
   border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: 0 28px 70px -18px rgb(0 0 0 / 0.55), 0 0 0 1px color-mix(in oklab, var(--primary) 10%, transparent);
+  box-shadow: 0 24px 60px -18px rgb(0 0 0 / 0.5), 0 4px 14px -6px rgb(0 0 0 / 0.25);
+  transition: top 0.3s var(--ease-guide), left 0.3s var(--ease-guide);
+  animation: guide-in 0.3s var(--ease-guide) both;
 }
-.tour { --ease-tour: cubic-bezier(0.16, 1, 0.3, 1); }
-.tour-pop { transition: top 0.35s var(--ease-tour), left 0.35s var(--ease-tour); animation: tour-pop 0.3s var(--ease-tour) both; }
-.tour-center { left: 50%; top: 50%; width: min(25rem, calc(100vw - 24px)); padding: 20px 22px; border-radius: 24px; transform: translate(-50%, -50%); animation: tour-rise 0.4s var(--ease-tour) both; }
-.tour-mark { display: grid; place-items: center; width: 52px; height: 52px; margin-top: 12px; border-radius: 16px; background: color-mix(in oklab, var(--primary) 15%, transparent); color: var(--primary); }
-.tour-dots { display: inline-flex; align-items: center; gap: 5px; }
-.tour-dots i { width: 6px; height: 6px; border-radius: 999px; background: color-mix(in oklab, var(--muted-foreground) 35%, transparent); transition: width 0.3s var(--ease-tour), background-color 0.3s; }
-.tour-dots i[data-past="true"] { background: color-mix(in oklab, var(--primary) 45%, transparent); }
-.tour-dots i[data-on="true"] { width: 18px; background: var(--primary); }
-@keyframes tour-fade { from { opacity: 0; } }
-@keyframes tour-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
-@keyframes tour-rise { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(0.97); } }
-@keyframes tour-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
-
+@keyframes guide-fade { from { opacity: 0; } }
+@keyframes guide-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes guide-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--foreground) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 14px transparent; } }
 
 /* A newer Plural for desktop is out: the dot on the settings button (components/SettingsButton.tsx). */
 .update-dot { animation: update-pulse 2.4s ease-out infinite; }
 @keyframes update-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
 
-/* A step of setup comes in from the side it lies on: from the right going on, from the left going back. */
-.onboarding-step { animation: onboarding-step-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.onboarding-step[data-back] { animation-name: onboarding-step-back; }
-@keyframes onboarding-step-in { from { opacity: 0; transform: translateX(28px); } }
-@keyframes onboarding-step-back { from { opacity: 0; transform: translateX(-28px); } }
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-step { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tour-dim, .tour-spot, .tour-pop, .tour-center { animation: none; }
-  .tour-spot, .tour-pop { transition: none; }
-  .tour-spot::after, .update-dot { animation: none; }
+  .guide-ring, .guide-card { animation: none; transition: none; }
+  .guide-ring::after, .update-dot { animation: none; }
 }

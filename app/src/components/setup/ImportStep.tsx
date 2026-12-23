@@ -10,7 +10,7 @@ import { ProviderLogo } from "../ProviderLogo";
 
 export function ImportStep({ projects, picked, onPick }: { projects: ForeignProject[]; picked: ReadonlySet<string>; onPick: (folder: string, on: boolean) => void }) {
   return (
-    <ul className="flex max-h-[min(22rem,50dvh)] flex-col gap-1 overflow-y-auto pe-1" aria-label={t("Projects from other agents")}>
+    <ul className="flex max-h-[min(17rem,34dvh)] flex-col gap-1 overflow-y-auto pe-1" aria-label={t("Projects from other agents")}>
       {projects.map((project) => {
         const on = picked.has(project.folder);
         return (

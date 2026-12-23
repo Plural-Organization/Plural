@@ -58,7 +58,8 @@ import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./l
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
-import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
+import { firstWindow, markSeen, visitOf } from "./lib/firstWindow";
+import { finishLesson, firstLesson, lessonAfter, LESSONS, lessonsDone, LessonPlace, lessonsFor, type Lesson, type Place as LessonArea } from "./lib/lessons";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
@@ -67,11 +68,10 @@ import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
-import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
-import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
+import { notReady, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -96,11 +96,12 @@ const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) =>
 const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxPanel })));
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
-const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
+const FirstRun = lazy(() => import("./components/setup/FirstRun").then((module) => ({ default: module.FirstRun })));
+const WhatsNew = lazy(() => import("./components/setup/WhatsNew").then((module) => ({ default: module.WhatsNew })));
 const PhoneSignIn = lazy(() => import("./components/PhoneSignIn").then((module) => ({ default: module.PhoneSignIn })));
-const Tour = lazy(() => import("./components/Tour").then((module) => ({ default: module.Tour })));
-// Dev only: `?tour` opens the workspace and its tour without an engine, to look at the tour in a browser.
-// `?demo` does the same with a busy account and no tour (lib/demo.ts).
+const Guide = lazy(() => import("./components/Guide").then((module) => ({ default: module.Guide })));
+// Dev only: `?tour` opens the workspace and its first lesson without an engine, to look at it in a browser.
+// `?demo` does the same with a busy account and no lesson (lib/demo.ts).
 const tourPreview = (import.meta.env.DEV && new URLSearchParams(location.search).has("tour")) || demoPreview;
 if (demoPreview) {
   showFixedCards(demoCards());
@@ -186,14 +187,21 @@ export function App() {
   const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   // An organization's invite is answered from the page itself, before any engine is set up.
   const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().length > 0));
-  const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
-  // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
-  const [walking, setWalking] = useState(() => {
-    adoptTour(onboarded());
-    return tourPreview && !demoPreview;
-  });
+  // Whether this version's first window is still to be shown (lib/firstWindow.ts).
+  const [firstVisit, setFirstVisit] = useState(() => (tourPreview ? "seen" : visitOf()));
+  const firstRunOver = () => {
+    if (firstVisit === "seen") return;
+    markSeen();
+    setFirstVisit("seen");
+    firstRunDone();
+  };
+  // The lesson shown on the app now, started from Settings.
+  const [lessonAt, setLessonAt] = useState<{ place: LessonArea } | null>(null);
+  const [lesson, setLesson] = useState<Lesson | null>(tourPreview && !demoPreview ? LESSONS[0]! : null);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
   const [settings, setSettings] = useState<null | SettingsSection>(() => (shell().can.remote && pendingPairing() !== null ? "computers" : null));
+  // The organization the page of plans opens on; null: the first one paid for.
+  const [plansOf, setPlansOf] = useState<string | null>(null);
   const joinedList = useJoined();
   const [joining, setJoining] = useState(shared !== "");
   const clearShared = () => {
@@ -525,13 +533,13 @@ export function App() {
   const polledOrganizations = useOrganizations(tourPreview ? null : who);
   const organizations = demoPreview ? DEMO_BUSY_ORGANIZATIONS : tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
+  // What to call this person where they join: the hub takes no nameless member.
+  const joinAs = organizations.data?.[0]?.me.name || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const polledOrganization = useOrganization(demoPreview ? null : (view?.organization.id ?? null));
   const organization = demoPreview ? demoOrganization(view?.organization.id ?? null) : polledOrganization;
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
-  // Bumped when the team's first steps are closed, so the start screen drops them.
-  const [, setTeamClosed] = useState(0);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
   const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -1029,35 +1037,32 @@ export function App() {
       );
     }
   }
-  if ((hosts && touring && !guest) || needsEngine) {
-    return (
-      <div className="h-full bg-background">
-        <Suspense fallback={<DeferredScreen />}>
-        <Onboarding
-          setup={setup}
-          onFinish={(projects) => {
-            // Oldest first, so the project worked in last ends up on top. `listForeign` learnt their ids.
-            for (const folder of [...projects].reverse()) rememberFolder(folder);
-            if (projects.length > 0) setFolders(savedFolders());
-            markOnboarded(true);
-            setTouring(false);
-            firstRunDone();
-            if (!tourSeen()) setWalking(true);
-          }}
-          onJoin={
-            browser
-              ? () => {
-                  setGuest(true);
-                  setJoining(true);
-                }
-              : undefined
-          }
-        />
-        </Suspense>
-        <UsageNotice firstRunOver={false} />
-      </div>
-    );
-  }
+  const opening = firstWindow({
+    visit: hosts && !guest ? firstVisit : "seen",
+    needsEngine: needsEngine || (hosts && !guest && !tourPreview && setup.engine === null && setup.stuck),
+    waiting: setup.loading,
+    busy: invited !== null || joining || settings !== null,
+  });
+  const lessons = lessonsFor({ hosts, desktop: shell().can.terminal, organizations: organizations.data?.length ?? 0, manages: organizations.data?.some((item) => item.me.role !== "member") ?? false }).filter((item) => item.part === "solo" || shell().can.hub);
+  const nextLesson = lesson === null ? null : lessonAfter(lessons, lesson.id, lessonsDone());
+  // All of them in a row, from the first not done yet: each ends with a button to the next.
+  const startLessons = () => setLesson(firstLesson(lessons, lessonsDone()));
+  // Brings the place a lesson's step is about on screen. The step itself says how to get to what is not there yet.
+  const showPlace = (place: LessonArea) => {
+    setLessonAt({ place });
+    setMission(false);
+    if (place === "plans") return setSettings("plans");
+    setSettings(null);
+    setChatAt(null);
+    if (place !== "home" && place !== "organization" && active !== null) return;
+    if (sidebarHidden) toggleSidebar();
+    // A phone shows its lists only with no session over them.
+    if (phone) setActive(null);
+    // One's own sessions are apart from every organization; an invite needs an organization the person runs.
+    if (place === "home" && view !== null) switchOrganization(null);
+    const first = organizations.data?.find((item) => item.me.role !== "member") ?? organizations.data?.[0];
+    if (place === "organization" && view === null && first !== undefined) switchOrganization(first.organization.id);
+  };
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
   const rail = showsRail(who !== null, organizations.data);
@@ -1071,14 +1076,24 @@ export function App() {
   return (
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
+    <LessonPlace value={lesson === null ? null : lessonAt}>
     <OrgProfiles value={shownProfiles}>
-    {walking && hosts && !guest && !phone && !touring && invited === null ? (
+    {lesson !== null && opening === null ? (
       <Suspense fallback={null}>
-        <Tour
-          steps={TOUR}
-          onClose={(how) => {
-            markTour(how);
-            setWalking(false);
+        <Guide
+          key={lesson.id}
+          lesson={lesson}
+          number={lessons.findIndex((item) => item.id === lesson.id) + 1}
+          count={lessons.length}
+          more={nextLesson !== null}
+          session={active}
+          onPlace={showPlace}
+          onEnd={({ done, then }) => {
+            if (done) finishLesson(lesson.id);
+            if (then === "next") return setLesson(nextLesson);
+            setLesson(null);
+            // The list again, with this one ticked: after a lesson about the settings the person is in them already.
+            if (then === "list" || (done && settings !== null)) setSettings("learning");
           }}
         />
       </Suspense>
@@ -1121,7 +1136,8 @@ export function App() {
           aria-hidden={hidden || screen || undefined}
           inert={hidden || screen || undefined}
           className={cn(
-            "relative shrink-0 overflow-hidden transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
+            // Clip, not hidden: a hidden overflow still scrolls to what takes the focus, and the organizations slid out of sight.
+            "relative shrink-0 overflow-clip transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
             hidden && "pointer-events-none",
           )}
           style={{ width: hidden ? 0 : sidebarShellWidth }}
@@ -1266,21 +1282,45 @@ export function App() {
             <Suspense fallback={<DeferredScreen />}>
               <Settings
                 setup={setup}
-                initial={settings}
-                onClose={() => setSettings(null)}
+                key={plansOf}
+                section={settings}
+                onSection={setSettings}
+                plans={{
+                  organizations: organizations.data,
+                  initial: plansOf,
+                  onChanged: () => {
+                    organization.refresh();
+                    organizations.refresh();
+                  },
+                }}
+                learning={{
+                  organizations: organizations.data ?? [],
+                  current: view?.organization.id ?? null,
+                  lessons,
+                  onStart: setLesson,
+                  onAll: startLessons,
+                  onAsk: (id, ask) => {
+                    switchOrganization(id);
+                    setSettings(null);
+                    setAsking(ask);
+                  },
+                  onContext: (id) => {
+                    switchOrganization(id);
+                    setSettings(null);
+                    setContextFor({ channel: null });
+                  },
+                }}
+                onClose={() => {
+                  setPlansOf(null);
+                  setSettings(null);
+                }}
                 onOpenRoom={(link) => {
                   addJoined(link, me?.name || savedName());
                   openJoined(link.room);
                 }}
-                onShowTour={() => {
-                  setSettings(null);
-                  setMission(false);
-                  setWalking(true);
-                }}
                 onRunSetup={() => {
-                  markOnboarded(false);
                   setSettings(null);
-                  setTouring(true);
+                  setGuest(false);
                 }}
               />
             </Suspense>
@@ -1391,18 +1431,6 @@ export function App() {
               onJoin={() => setJoining(true)}
               onOpen={open}
               onSettings={(section) => setSettings(section)}
-              team={
-                view !== null && organization.data !== null && teamStartShown(view) ? (
-                  <TeamStart
-                    organization={view.organization.id}
-                    name={view.organization.name}
-                    organized={organization.data}
-                    onAsk={setAsking}
-                    onContext={() => setContextFor({ channel: null })}
-                    onClose={() => setTeamClosed((count) => count + 1)}
-                  />
-                ) : null
-              }
             />
           )}
           {channelOpen && chat !== null && view !== null && chatAt !== null && chatChannel !== undefined ? (
@@ -1530,10 +1558,58 @@ export function App() {
         }}
         onShare={shareRoom}
         onPages={() => setContextFor({ channel: null })}
+        onPlan={() => {
+          setPlansOf(view?.organization.id ?? null);
+          setSettings("plans");
+        }}
       />
         </Suspense>
       ) : null}
-      <UsageNotice firstRunOver />
+      {/* It waits for the first window to be over: only then is the first run done. */}
+      {opening === null && (firstVisit === "seen" || !hosts || guest) ? <UsageNotice firstRunOver /> : null}
+      {opening === "engine" || opening === "agent" ? (
+        <Suspense fallback={null}>
+          <FirstRun
+            setup={setup}
+            engine={opening === "engine"}
+            onProject={() => {
+              firstRunOver();
+              void openFolder();
+            }}
+            onProjects={(projects) => {
+              firstRunOver();
+              // Oldest first, so the project worked in last ends up on top. `listForeign` learnt their ids.
+              for (const folder of [...projects].reverse()) rememberFolder(folder);
+              setFolders(savedFolders());
+            }}
+            onAgents={() => setSettings("ai")}
+            onLessons={() => {
+              firstRunOver();
+              startLessons();
+            }}
+            onLater={firstRunOver}
+            onJoin={
+              browser
+                ? () => {
+                    setGuest(true);
+                    setJoining(true);
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      ) : null}
+      {opening === "news" ? (
+        <Suspense fallback={null}>
+          <WhatsNew
+            onTry={() => {
+              firstRunOver();
+              startLessons();
+            }}
+            onClose={firstRunOver}
+          />
+        </Suspense>
+      ) : null}
       {hidden ? <UpdateNotice floating running={ownRunning} /> : null}
       {folderPast !== null ? (
         <FolderSessions
@@ -1604,6 +1680,8 @@ export function App() {
           { label: t("Join with a link"), run: () => setJoining(true) },
           ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
+          { label: t("Learning"), run: () => setSettings("learning") },
+          { label: t("Go through all the lessons"), run: startLessons },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
       />
@@ -1612,7 +1690,7 @@ export function App() {
       {switching !== null ? <RoomSwitcher rooms={switching.rooms} picked={switching.picked} current={active} /> : null}
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
-        open={joining}
+        open={joining && opening !== "engine"}
         onOpenChange={(open) => {
           setJoining(open);
           if (!open) clearShared();
@@ -1631,14 +1709,16 @@ export function App() {
           openJoined(read.link.room);
         }}
       />
-      {invited !== null && shell().can.hub && settings === null ? (
+      {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
           code={invited}
           signedIn={setup.account?.linked === true}
-          name={organizations.data?.[0]?.me.name || setup.account?.email?.split("@")[0] || t("Member")}
+          name={joinAs}
           onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
           onOpen={(id) => {
             endInvite();
+            // They came for this organization: the lessons can wait in Settings.
+            firstRunOver();
             switchOrganization(id);
             organizations.refresh();
           }}
@@ -1685,6 +1765,7 @@ export function App() {
       </Dialog>
     </div>
     </OrgProfiles>
+    </LessonPlace>
     </PhoneBack.Provider>
     </SetupContext.Provider>
   );
@@ -1712,7 +1793,6 @@ function Welcome({
   onJoin,
   onOpen,
   onSettings,
-  team,
 }: {
   agent: { id: string; label: string; ready: boolean } | null;
   account: { linked: boolean; email: string | null } | null;
@@ -1731,8 +1811,6 @@ function Welcome({
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
   onSettings: (section: "ai" | "connectors" | "account") => void;
-  /** The organization's first steps, while it has some left and they are not closed. */
-  team: React.ReactNode;
 }) {
   const keys = useShortcutKeys();
   const { wallpaper } = useAppearance();
@@ -1809,12 +1887,9 @@ function Welcome({
             ].sort((x, y) => y.at.localeCompare(x.at))}
           />
         </section>
-        {engineMissing && team === null ? null : (
+        {engineMissing ? null : (
         <aside className="flex min-w-0 flex-col gap-2 @3xl:pt-[4.25rem]">
-          {team}
-          {engineMissing ? null : (
-          <>
-          <p className={cn("px-1 text-xs font-medium text-foreground/70", team !== null && "mt-3")}>{t("This computer")}</p>
+          <p className="px-1 text-xs font-medium text-foreground/70">{t("This computer")}</p>
           <div className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
@@ -1842,8 +1917,6 @@ function Welcome({
               </div>
             ))}
           </dl>
-          </>
-          )}
         </aside>
         )}
       </div>

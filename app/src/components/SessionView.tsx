@@ -26,11 +26,12 @@ import {
   type StartedRoom,
 } from "@plural/client";
 import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
 import { shareLink } from "~/lib/joinLink";
+import { LessonPlace } from "~/lib/lessons";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
@@ -746,6 +747,16 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, [session.trace?.tab, session.trace?.waiting]);
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  // A lesson's step is about this session: what it points at is brought in sight, and nothing lies over it. What the
+  // person had open is not forgotten: the next session opens with it.
+  const lessonAt = useContext(LessonPlace);
+  useEffect(() => {
+    if (!active || lessonAt === null) return;
+    const { place } = lessonAt;
+    if (place !== "session" && place !== "people" && place !== "changes") return;
+    setCanvas(null);
+    setDetails(place === "session" || (place === "changes" && changes === null) ? null : place);
+  }, [active, lessonAt]);
   // This person's own terminals, in the folder on this computer; a guest has no way to them (ADR 0043).
   const terminalRoom = shell().can.terminal ? (hosted?.room ?? null) : null;
   const terminals = useTerminals(terminalRoom);
@@ -885,7 +896,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {isHost ? (
                 <Menu>
                   <Tip label={t("What the agent may do without asking: {mode}", { mode: t(PERMISSION_LABELS[state.permission_mode]) })} side="top">
-                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" className="min-w-0 shrink-[2] max-@xl/composer:w-6 max-@xl/composer:px-0" aria-label={t("Permission mode")} />}>
+                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" data-tour="rights" className="min-w-0 shrink-[2] max-@xl/composer:w-6 max-@xl/composer:px-0" aria-label={t("Permission mode")} />}>
                       <ShieldIcon />
                       <span className="hidden truncate @xl/composer:inline">{sentenceCase(t(PERMISSION_LABELS[state.permission_mode]))}</span>
                     </MenuTrigger>
@@ -964,13 +975,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {isHost && hosted !== null ? (
             <div className="me-1 flex">
               <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
-                <Button size="sm" variant="outline" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
                   {reaching ? <Spinner size="xs" /> : <LinkIcon />}
                   <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
                 </Button>
               </Tip>
             <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
+              <MenuTrigger render={<Button size="sm" variant="outline" data-tour="invites" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
                 <ChevronDownIcon className="size-3 opacity-60" />
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-60">
@@ -999,7 +1010,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           ) : null}
           {state.preview || isHost ? (
             <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys={shortcut("preview")}>
-              <Button size="icon-sm" variant="ghost" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
+              <Button size="icon-sm" variant="ghost" data-tour="preview" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
                 <AppWindowIcon />
                 {state.preview ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
@@ -1012,14 +1023,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           </Tip>
           {toggleTerminal !== null ? (
             <Tip label={t("Terminal, only for you")} keys={shortcut("terminal")}>
-              <Button size="icon-sm" variant="ghost" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
+              <Button size="icon-sm" variant="ghost" data-tour="terminal" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
                 <TerminalIcon />
                 {!terminals.shown && terminals.list.some((item) => item.busy) ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
             </Tip>
           ) : null}
           <Tip label={t("Session details")} keys={shortcut("details")}>
-            <Button size="icon-sm" variant="ghost" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
+            <Button size="icon-sm" variant="ghost" data-tour="details" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
               <PanelRightIcon />
             </Button>
           </Tip>

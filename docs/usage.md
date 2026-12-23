@@ -115,7 +115,7 @@ A new session opens in that folder. The other conversation is put in your agent'
 
 Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The apps also list the Claude Code and Codex sessions of this computer, to continue them the same way.
 
-On its first run the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
+On its first run, once you have chosen an agent, the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
 
 ## Send a chat from Claude, ChatGPT or Grok
 
@@ -477,8 +477,7 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 - **General**: language, alerts, the sidebar, and whether to ask before deleting a session.
 - **Appearance**: theme and colours.
 - **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
-- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer.
-- **Agent apps**: the command line agents Plural can drive, to install and sign in.
+- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer. Agent apps are installed and signed in here too.
 - **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Computers** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
