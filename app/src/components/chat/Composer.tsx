@@ -304,9 +304,10 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   const shortcut = useShortcutKeys();
   useShortcuts({ voice: () => disabled === null && onScreen(root.current) && voice.toggle() });
   const holdToTalk = usePreferences().holdToTalk;
+  // Outlives the effect below, which starts anew as the recording begins.
+  const holding = useRef(false);
   useEffect(() => {
     let hold: ReturnType<typeof setTimeout> | null = null;
-    let holding = false;
     const disarm = () => {
       if (hold !== null) clearTimeout(hold);
       hold = null;
@@ -323,14 +324,14 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         disarm();
         hold = setTimeout(() => {
           hold = null;
-          holding = true;
+          holding.current = true;
           voice.start();
         }, 350);
       } else {
         // Option as part of a shortcut or a special character, not a hold.
         disarm();
-        if (holding && event.key.startsWith("Arrow")) {
-          holding = false;
+        if (holding.current && event.key.startsWith("Arrow")) {
+          holding.current = false;
           voice.cancel();
         }
       }
@@ -338,8 +339,8 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
     const up = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Alt") return;
       disarm();
-      if (holding) {
-        holding = false;
+      if (holding.current) {
+        holding.current = false;
         voice.stop();
       }
     };

@@ -64,6 +64,8 @@ export function useVoice(onText: (text: string) => void): Voice {
   const [message, setMessage] = useState<string | null>(null);
   const [via, setVia] = useState<Voice["via"]>(null);
   const live = useRef<{ recorder: MediaRecorder; stream: MediaStream; context: AudioContext; frame: number; timer: ReturnType<typeof setTimeout>; started: number; keep: boolean; chunks: Blob[] } | null>(null);
+  // The recording asked for last: one still starting stops there when this is no longer it.
+  const wanted = useRef(0);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const deliver = useRef(onText);
@@ -79,6 +81,7 @@ export function useVoice(onText: (text: string) => void): Voice {
   };
 
   useEffect(() => () => {
+    wanted.current++;
     if (live.current) live.current.keep = false;
     teardown();
     if (live.current?.recorder.state === "recording") live.current.recorder.stop();
@@ -114,8 +117,10 @@ export function useVoice(onText: (text: string) => void): Voice {
     if (phaseRef.current === "recording" || phaseRef.current === "starting" || phaseRef.current === "transcribing") return;
     setPhase("starting");
     setMessage(null);
+    const mine = ++wanted.current;
     void (async () => {
       const status = await shell().voice().catch(() => ({ ready: false, via: null }));
+      if (wanted.current !== mine) return;
       setVia(status.via);
       if (!status.ready) {
         setPhase("setup");
@@ -127,16 +132,22 @@ export function useVoice(onText: (text: string) => void): Voice {
         if (window.plural?.microphone && !(await window.plural.microphone())) throw new DOMException("microphone", "NotAllowedError");
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       } catch {
+        if (wanted.current !== mine) return;
         setMessage(t("Plural cannot use the microphone. Allow it in System Settings, Privacy and security."));
         setPhase("error");
         return;
       }
-      if (phaseRef.current !== "starting") {
+      if (wanted.current !== mine) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       const context = new AudioContext();
       if (context.state === "suspended") await context.resume().catch(() => undefined);
+      if (wanted.current !== mine) {
+        stream.getTracks().forEach((track) => track.stop());
+        void context.close();
+        return;
+      }
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;
       context.createMediaStreamSource(stream).connect(analyser);
@@ -173,10 +184,13 @@ export function useVoice(onText: (text: string) => void): Voice {
   };
 
   const stop = () => {
-    if (live.current?.recorder.state === "recording") live.current.recorder.stop();
+    // Let go before the microphone was open: nothing was said yet.
+    if (live.current === null && phaseRef.current === "starting") cancel();
+    else if (live.current?.recorder.state === "recording") live.current.recorder.stop();
   };
 
   const cancel = () => {
+    wanted.current++;
     if (live.current) {
       live.current.keep = false;
       stop();
