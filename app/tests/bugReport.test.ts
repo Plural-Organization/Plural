@@ -20,11 +20,38 @@ test("what may be private is taken out of an error, what tells where it broke st
     ["ada.l@example.com is not a member", "<email> is not a member"],
     ["bad key sk-ant-REDACTED", "bad key <secret>"],
     ["token 0123456789abcdef0123456789abcdef refused", "token <secret> refused"],
+    ["ENOENT: no such file, open /Users/ada/My Clients/Acme Bank/plan.md", "ENOENT: no such file, open <path>"],
+    ["cannot open C:\\Users\\Ada Lovelace\\Acme\\plan.md: denied", "cannot open <path>: denied"],
+    ["cannot open \\\\server\\share\\Acme\\plan.md", "cannot open <path>"],
+    ["not a git repository: /Users/ada/Client Work/acme", "not a git repository: <path>"],
+    ["error: pathspec 'clients/acme-bank/plan.md' did not match", "error: pathspec '<path>' did not match"],
+    ["src/клиенты/банк.ts is not in the project", "<path> is not in the project"],
+    ["no room r_01macjf3dknp2tdzwz3tzjs3h7", "no room <session>"],
+    ["Authorization: Bearer hunter2secret was refused", "Authorization: Bearer <secret> was refused"],
+    ["denied for AKIAABCDEFGHIJKLMNOP", "denied for <secret>"],
+    ["aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "aws_secret_access_key=<secret>"],
+    ["bad config: password=hunter2, port 1", "bad config: password=<secret>, port 1"],
+    ["git@github.com:acme-bank/secret-plan.git: denied", "<email> denied"],
+    ["connect ECONNREFUSED 10.12.0.7:5432", "connect ECONNREFUSED <host>"],
+    ["getaddrinfo ENOTFOUND db.internal.acme-bank.test", "getaddrinfo ENOTFOUND <host>"],
+    ["connect to host build.acme.internal port 22: refused", "connect to host <host> port 22: refused"],
+    ["Plural 0.4.15 answered 2/3 times", "Plural 0.4.15 answered 2/3 times"],
+    ["Cannot read properties of undefined (reading 'token')", "Cannot read properties of undefined (reading 'token')"],
+    ["Unexpected token < in JSON", "Unexpected token < in JSON"],
+    ["token expired", "token expired"],
     ["x is undefined and/or null", "x is undefined and/or null"],
     ["    at open (file:///Applications/Plural.app/Contents/Resources/app.asar/dist/assets/index-Ba9qe0RV.js:12:3456)", "    at open (index-Ba9qe0RV.js:12:3456)"],
     ["    at https://plrl.host/app/assets/index-Ba9qe0RV.js:1:2", "    at index-Ba9qe0RV.js:1:2"],
   ];
   for (const [given, expected] of cases) expect(scrub(given)).toBe(expected);
+});
+
+test("a long line is cleaned at once", () => {
+  for (const text of ["/" + "a ".repeat(50_000), "a/".repeat(50_000), "a ".repeat(50_000) + "/", "/a ".repeat(30_000), "@".repeat(50_000), "a".repeat(50_000)]) {
+    const start = performance.now();
+    scrub(text);
+    expect(performance.now() - start, text.slice(0, 6)).toBeLessThan(1500);
+  }
 });
 
 test("the details hold what went wrong since the start, closed or not, newest first", () => {

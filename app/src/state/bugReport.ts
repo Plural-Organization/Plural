@@ -12,6 +12,9 @@ const set = (next: string | null) => {
   listeners.forEach((listener) => listener());
 };
 
+/** What the person has written and not sent: closing the window by a stray key does not lose it. */
+export const unsent = { text: "" };
+
 export const openReport = (problem = ""): void => set(problem);
 export const closeReport = (): void => set(null);
 
@@ -25,16 +28,25 @@ export function useReport(): string | null {
   );
 }
 
+const PATH = /(^|[\s(=:])(?:~|[a-z]:)?[\\/](?!v1\/)(?:[^\s'"`”(),;:]| (?=[^'"`”(),;:\n]{0,200}[\\/]))+/gi;
+// Of two parts at least, the last one a file's name or the first a known kind of folder: "and/or" is no path.
+const RELATIVE = /(^|[\s'"`“(=:])(?:\.{1,2}[\\/])?(?:[\p{L}\p{N}@._+-]{1,100}[\\/]){1,20}[\p{L}\p{N}@_+-][\p{L}\p{N}@._+-]{0,100}\.[a-z][a-z0-9]{0,9}(?![\p{L}\p{N}./\\])/giu;
+
 /** An error's words without what may be private in them: links, addresses, keys, session ids and paths. Of a stack the file's name and place stay. */
 export function scrub(text: string): string {
   return text
     .replace(/\b[a-z-]+:\/\/[^\s()]*\/([\w.-]+\.[jt]sx?)(?:\?[^\s():]*)?(:\d+:\d+)/gi, "$1$2")
     .replace(/\b[a-z][a-z+.-]*:\/\/[^\s'"`”)]+/gi, "<link>")
-    .replace(/[^\s@'"`“<(]+@[^\s@'"`”>)]+\.[a-z]+/gi, "<email>")
-    .replace(/\br_[0-9A-Z]{10,}\b/g, "<session>")
-    .replace(/\b(?:sk|pk|gh[a-z]|xox[a-z]|key)[-_][\w-]{8,}|\beyJ[\w.-]{10,}|\b[\w-]{32,}\b/g, "<secret>")
+    .replace(/[^\s@'"`“<(]{1,100}@[^\s@'"`”>):]+\.[a-z]+(?::[^\s'"`”)]+)?/gi, "<email>")
+    .replace(/\br_[0-9A-Z]{10,}\b/gi, "<session>")
+    .replace(/\bBearer\s+[^\s'"`”]+/gi, "Bearer <secret>")
+    .replace(/\b([\w-]{0,60}(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]{0,60}\s?[=:]\s?)(["']?)[^\s'",;]+/gi, "$1$2<secret>")
+    .replace(/\b(?:(?:sk|pk|gh[a-z]|xox[a-z]|key)[-_][\w-]{8,}|github_pat_\w+|(?:AKIA|ASIA)[0-9A-Z]{12,}|eyJ[\w.-]{10,}|[\w-]{32,})\b/g, "<secret>")
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "<host>")
+    .replace(/\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|host(?:name)?)(\s+)(?!<)([\w-]+(?:\.[\w-]+)+)(?::\d+)?/gi, "$1$2<host>")
     .replace(/(['"`“])(?:~|[a-z]:)?[\\/](?!v1\/)[^'"`”]+/gi, "$1<path>")
-    .replace(/(^|[\s(=:])(?:~|[a-z]:)?[\\/](?!v1\/)[^\s'"`”(),;:]+/gi, "$1<path>");
+    .replace(PATH, "$1<path>")
+    .replace(RELATIVE, "$1<path>");
 }
 
 const line = ({ at, text, detail }: PastProblem): string => `${at.toISOString().slice(11, 19)} ${scrub(text)}${detail === null ? "" : `\n${scrub(detail)}`}`;

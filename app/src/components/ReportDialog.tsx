@@ -5,7 +5,7 @@ import { lang, t } from "~/i18n";
 import { copyText } from "~/lib/clipboard";
 import { NOT_SENT, TEXT_MAX } from "~/lib/report-schema";
 import { shell, type Account, type Engine } from "~/platform";
-import { closeReport, details, useReport } from "~/state/bugReport";
+import { closeReport, details, unsent, useReport } from "~/state/bugReport";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Spinner } from "./ui/spinner";
@@ -21,11 +21,14 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (o
 }
 
 function Form({ about }: { about: string }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(unsent.text);
   const [withDetails, setWithDetails] = useState(true);
   const [answerable, setAnswerable] = useState(true);
   const [phase, setPhase] = useState<"writing" | "sending" | "sent">("writing");
   const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    unsent.text = phase === "sent" ? "" : text;
+  });
   const [copied, setCopied] = useState(false);
   const [found, setFound] = useState<{ engine: Engine | null; account: Account | null }>({ engine: null, account: null });
   useEffect(() => {
