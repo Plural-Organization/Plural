@@ -6,13 +6,15 @@ from plural.client.connection import CommandRejected
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
     ApprovalRespond,
+    ParticipantRevoke,
+    ParticipantSetRole,
     PromptSubmit,
     QueueCancel,
     RunAbort,
 )
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import ApprovalRequested, PromptDequeued, RunEnded
-from plural.protocol.models import ApprovalDecision, Delivery, DequeueReason, EntryKind
+from plural.protocol.models import ApprovalDecision, Delivery, DequeueReason, EntryKind, Role
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Session, Watcher, running_session
 
@@ -110,6 +112,27 @@ async def test_a_prompt_that_already_reached_the_agent_cannot_be_cancelled(tmp_p
         with pytest.raises(CommandRejected) as late:
             await guest.client.send(QueueCancel(prompt_id=entry.prompt_id))
         assert late.value.error.code is ErrorCode.NOT_FOUND
+
+
+@pytest.mark.parametrize("removed", [True, False])
+async def test_what_someone_queued_is_withdrawn_with_their_right_to_ask(
+    tmp_path: Path, removed: bool
+) -> None:
+    async with running_session(tmp_path, relayed=False, provider=waiting_provider()) as session:
+        owner = await session.owner()
+        guest, other = await session.guest("Alia"), await session.guest("Bek")
+        await hold_a_run(owner)
+        await guest.client.send(PromptSubmit(text="mine"))
+        await other.client.send(PromptSubmit(text="stays"))
+        person = guest.client.projection.me_id
+        assert person is not None
+        await owner.client.send(
+            ParticipantRevoke(participant_id=person)
+            if removed
+            else ParticipantSetRole(participant_id=person, role=Role.VIEWER)
+        )
+        assert (await owner.next(PromptDequeued)).reason is DequeueReason.CANCELLED
+        assert [queued.text for queued in owner.client.projection.state.queue] == ["stays"]
 
 
 async def test_aborting_the_run_drops_what_was_queued(tmp_path: Path) -> None:

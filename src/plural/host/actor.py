@@ -2135,6 +2135,15 @@ class SessionActor:
             actor_id=participant.id,
         )
 
+    async def _withdraw_prompts(self, participant_id: str) -> None:
+        """What they asked before they lost the right to ask, and the agent has not begun."""
+        for queued in self._state.queue:
+            if queued.author_id == participant_id and self._agent.cancel_pending(queued.prompt_id):
+                await self._emit(
+                    PromptDequeued(prompt_id=queued.prompt_id, reason=DequeueReason.CANCELLED),
+                    actor_id=self._host.id,
+                )
+
     async def _set_prompt_mode(self, mode: PromptMode, *, actor_id: str) -> None:
         if mode is not self._state.prompt_mode:
             await self._emit(PromptModeChanged(mode=mode), actor_id=actor_id)
@@ -3558,6 +3567,14 @@ class SessionActor:
         ):
             self._sync_policy()
         self._publisher.publish(record)
+        match event:
+            case (
+                ParticipantRevoked(participant_id=silenced)
+                | ParticipantRoleChanged(participant_id=silenced, role=Role.VIEWER)
+            ):
+                await self._withdraw_prompts(silenced)
+            case _:
+                pass
 
     def _sync_policy(self) -> None:
         self._gate.use_session_rules(policies.to_rules(self._state.policy))
