@@ -1,6 +1,7 @@
 """Plural's own git runs nothing that a project brought with it."""
 
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 
 from plural.daemon import worktrees
 from plural.host.repo import git_branch, git_dirty, git_head, repo_facts
-from plural.security.git import programs
+from plural.security.git import programs, programs_on_sight
 
 
 def run(folder: Path, *args: str) -> None:
@@ -111,3 +112,52 @@ async def test_git_lfs_is_what_it_says_it_is(tmp_path: Path) -> None:
     run(repo, "config", "filter.lfs.clean", "git-lfs clean -- %f; true")
     assert set(await programs(repo, timeout=10)) == {"filter.lfs.clean", "core.pager"}
     assert await programs(tmp_path, timeout=10) == []
+    run(repo, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+    run(repo, "config", "--unset", "core.pager")
+    run(repo, "config", "lfs.customtransfer.x.path", "/tmp/x")
+    run(repo, "config", "lfs.https://example.com.standalonetransferagent", "x")
+    assert len(await programs(repo, timeout=10)) == 2
+
+
+@pytest.mark.parametrize("key", ["remote.origin.uploadpack", "core.sshCommand"])
+async def test_a_partial_clone_reaches_its_remote_by_itself(tmp_path: Path, key: str) -> None:
+    repo = project(tmp_path / "shop")
+    run(repo, "config", key, "x")
+    assert await programs(repo, timeout=10) == []
+    run(repo, "config", "remote.origin.promisor", "true")
+    assert await programs(repo, timeout=10) == [key.lower()]
+    assert await programs_on_sight(repo, timeout=10) == [key.lower()]
+
+
+async def test_what_git_status_would_run_by_itself(tmp_path: Path, ran: Path) -> None:
+    project(tmp_path / "library")
+    repo = project(tmp_path / "shop")
+    allowed = ("-c", "protocol.file.allow=always")
+    run(repo, *allowed, "submodule", "add", "-q", str(tmp_path / "library"), "library")
+    # What an everyday project sets is no program that looking at it runs.
+    run(repo, "config", "core.fsmonitor", "true")
+    run(repo, "config", "core.hooksPath", ".husky/_")
+    run(repo, "config", "core.editor", "vim")
+    assert await programs_on_sight(repo, timeout=10) == []
+    assert await programs_on_sight(tmp_path, timeout=10) == []
+
+    run(repo / "library", "config", "core.fsmonitor", leaves_a_mark(ran))
+    assert await programs_on_sight(repo, timeout=10) == ["core.fsmonitor"]
+    run(repo / "library", "config", "--unset", "core.fsmonitor")
+    hook = repo / ".husky" / "_" / "post-index-change"
+    hook.parent.mkdir(parents=True)
+    hook.write_text("x")
+    assert await programs_on_sight(repo, timeout=10) == ["post-index-change"]
+    run(repo, "config", "--unset", "core.hooksPath")
+    assert await programs_on_sight(repo, timeout=10) == []
+    run(repo, "config", "hook.x.command", leaves_a_mark(ran))
+    assert await programs_on_sight(repo, timeout=10) == ["hook.x.command"]
+    assert not marked(ran)
+
+
+async def test_a_git_folder_made_of_ordinary_files_is_seen(tmp_path: Path) -> None:
+    app = tmp_path / "app"
+    app.mkdir()
+    shutil.copytree(project(tmp_path / "seed") / ".git", app, dirs_exist_ok=True)
+    (app / "config").write_text("[core]\n\tbare = false\n\tworktree = .\n\tfsmonitor = x\n")
+    assert "core.fsmonitor" in await programs_on_sight(app, timeout=10)

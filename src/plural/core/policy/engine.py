@@ -47,6 +47,8 @@ class ToolInvocation(Model):
     protected: bool = False
     # It would run in the box: no network, no change outside the project.
     boxed: bool = False
+    # It reads as harmless, but here it would run programs that the project names.
+    runs_programs: bool = False
 
 
 class Decision(Model):
@@ -122,6 +124,9 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
     session = policy.session.resolve(invocation.name, invocation.subject)
     action = session or base or policy.default
     reason = "session rule" if session else "policy rule" if base else "default"
+    if invocation.runs_programs and session is None:
+        # The rule that lets it pass is about the command's words, not about what it runs here.
+        action, reason = policy.default, "runs programs the project names"
     if policy.mode is PermissionMode.PLAN and _changes_things(invocation, action):
         return Decision(action=PolicyAction.DENY, reason=PLAN_MODE)
     if invocation.protected:

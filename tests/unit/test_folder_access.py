@@ -172,6 +172,7 @@ class _Harness:
         self.registry = ApprovalRegistry()
         self.gate = HostPolicyGate(
             policy=Policy(),
+            workspace=Path("/nowhere"),
             registry=self.registry,
             inbox=self.inbox,
             ids=UlidGenerator(),

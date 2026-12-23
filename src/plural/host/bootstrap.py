@@ -494,6 +494,7 @@ async def _assemble(
     registry = ApprovalRegistry()
     gate = HostPolicyGate(
         policy=Policy(guest_run_tokens=settings.guest_run_tokens),
+        workspace=workspace.root,
         registry=registry,
         inbox=inbox,
         ids=ids,

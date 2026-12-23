@@ -1,5 +1,6 @@
 import asyncio
-from contextlib import suppress
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -21,11 +22,12 @@ from plural.protocol.models import (
 
 
 class Harness:
-    def __init__(self, limit: int = 2) -> None:
+    def __init__(self, limit: int = 2, workspace: Path = Path("/nowhere")) -> None:
         self.inbox = Inbox()
         self.registry = ApprovalRegistry()
         self.gate = HostPolicyGate(
             policy=Policy(),
+            workspace=workspace,
             registry=self.registry,
             inbox=self.inbox,
             ids=UlidGenerator(),
@@ -34,16 +36,21 @@ class Harness:
             rejection_limit=limit,
         )
         self.asked: list[str] = []
+        self.warnings: list[str] = []
 
     async def check(self, command: str, answer: ApprovalDecision) -> tuple[bool, str]:
         call = ToolCallView(id="c", name="bash", risk=ToolRisk.EXEC, subject=command)
         host = direct("p_host", Role.HOST)
         waiting = asyncio.create_task(self.gate.check(call, subject=command, provenance=host))
-        with suppress(TimeoutError):
-            message = await asyncio.wait_for(self.inbox.get(), 0.05)
+        asked = asyncio.create_task(self.inbox.get())
+        await asyncio.wait({asked, waiting}, return_when=asyncio.FIRST_COMPLETED, timeout=10)
+        if asked.done():
+            message = asked.result()
             assert isinstance(message, ApprovalNeeded)
             self.asked.append(command)
+            self.warnings.extend(message.approval.warnings)
             self.registry.resolve(message.approval.id, answer)
+        asked.cancel()
         result = await asyncio.wait_for(waiting, 2)
         return result.allowed, result.reason
 
@@ -112,3 +119,32 @@ async def test_plan_mode_explains_itself_instead_of_asking_the_host() -> None:
     assert not allowed
     assert harness.asked == []
     assert reason == PLAN_MODE
+
+
+def git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(folder), *args], check=True)
+
+
+async def test_a_git_status_that_runs_programs_of_the_project_is_asked(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    harness = Harness(workspace=tmp_path)
+    assert (await harness.check("git status", ApprovalDecision.REJECT))[0]
+    assert harness.asked == []
+
+    git(tmp_path, "config", "core.fsmonitor", "./x")
+    for command in ("git status", "git diff --stat"):
+        assert not (await harness.check(command, ApprovalDecision.BLOCK))[0]
+    assert harness.asked == ["git status", "git diff --stat"]
+    assert "core.fsmonitor" in harness.warnings[0]
+
+    # In auto mode commands go unasked anyway, and in plan mode nothing runs.
+    harness.gate.use_mode(PermissionMode.AUTO)
+    assert (await harness.check("git status", ApprovalDecision.REJECT))[0]
+    harness.gate.use_mode(PermissionMode.PLAN)
+    assert not (await harness.check("git status", ApprovalDecision.ONCE))[0]
+    # A person who said "always" is not asked again.
+    harness.gate.use_mode(PermissionMode.DEFAULT)
+    rule = Rule(tool="bash", pattern="git status*", action=PolicyAction.ALLOW)
+    harness.gate.use_session_rules(RuleSet(rules=(rule,)))
+    assert (await harness.check("git status", ApprovalDecision.REJECT))[0]
+    assert len(harness.asked) == 2
