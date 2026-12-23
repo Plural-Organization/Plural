@@ -75,3 +75,11 @@ test("the board keeps strokes, erases one and clears", () => {
   projection.observe({ type: "participant.cursor", participant_id: "p_alia", cursor: { x: 0.5, y: 0.5, ink: false, color: null, width: null, surface: "board" } });
   expect(projection.cursors.get("p_alia")?.x).toBe(0.5);
 });
+
+test("a summary that failed is not shown as being written once the agent goes on", () => {
+  const projection = new Projection();
+  projection.observe({ type: "context.compacting", run_id: "r_1", tokens_before: 9000 });
+  expect(projection.compacting?.tokens).toBe(9000);
+  projection.apply({ seq: 1, id: "e1", ts: "2026-12-24T00:00:00Z", actor_id: null, event: { type: "message.started", run_id: "r_1", message_id: "m_1" } });
+  expect(projection.compacting).toBeNull();
+});

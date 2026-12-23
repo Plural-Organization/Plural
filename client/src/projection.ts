@@ -53,6 +53,8 @@ export class Projection {
     switch (event.type) {
       case "message.started":
         this.streaming[event.message_id] = "";
+        // The agent speaks again: a summary that failed says nothing of its end.
+        this.compacting = null;
         break;
       case "message.ended":
         delete this.streaming[event.message_id];
