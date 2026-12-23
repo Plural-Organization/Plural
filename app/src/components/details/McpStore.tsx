@@ -177,7 +177,7 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
         <SearchField.Group>
           <SearchField.SearchIcon />
           <SearchField.Input placeholder={t("Search the official MCP registry")} />
-          <SearchField.ClearButton />
+          <SearchField.ClearButton aria-label={t("Clear search")} />
         </SearchField.Group>
       </SearchField>
       {problem ? <p className="text-xs text-destructive-foreground">{problem}</p> : null}

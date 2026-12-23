@@ -2418,4 +2418,5 @@ export const ru: Record<string, string> = {
   "Uses the installed Grok CLI and its own sign-in (grok login)": "Работает через установленный Grok CLI и его собственный вход (grok login)",
   "Uses the installed Amp and its own sign-in (amp login)": "Работает через установленный Amp и его собственный вход (amp login)",
   "Uses the installed opencode and its own sign-in (opencode auth login)": "Работает через установленный opencode и его собственный вход (opencode auth login)",
+  "Clear search": "Очистить поиск",
 };

@@ -2406,4 +2406,5 @@ export const kk: Record<string, string> = {
   "Uses the installed Grok CLI and its own sign-in (grok login)": "Орнатылған Grok CLI және оның өз кіруі арқылы жұмыс істейді (grok login)",
   "Uses the installed Amp and its own sign-in (amp login)": "Орнатылған Amp және оның өз кіруі арқылы жұмыс істейді (amp login)",
   "Uses the installed opencode and its own sign-in (opencode auth login)": "Орнатылған opencode және оның өз кіруі арқылы жұмыс істейді (opencode auth login)",
+  "Clear search": "Іздеуді тазарту",
 };

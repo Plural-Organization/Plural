@@ -91,7 +91,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
             <SearchField.Group>
               <SearchField.SearchIcon />
               <SearchField.Input placeholder={t("Search providers")} />
-              <SearchField.ClearButton />
+              <SearchField.ClearButton aria-label={t("Clear search")} />
             </SearchField.Group>
           </SearchField>
         ) : null}
