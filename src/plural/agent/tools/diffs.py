@@ -15,6 +15,16 @@ def unified_diff(path: str, before: str, after: str) -> str:
     )
 
 
+def windows_lines(text: str) -> bool:
+    """Whether every line ends in \\r\\n. `read` shows lines without their ends, so a model writes
+    \\n; the file keeps its own."""
+    return 0 < text.count("\n") == text.count("\r\n")
+
+
+def as_windows_lines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
 async def current_bytes(ctx: ToolCtx, path: Path) -> bytes | None:
     try:
         return await ctx.backend.read_file(path)

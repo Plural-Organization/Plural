@@ -325,6 +325,30 @@ async def test_a_file_too_large_to_read_at_once_says_what_to_do(ctx: ToolCtx) ->
         await run(ctx, "read", path="huge.log")
 
 
+async def test_a_file_keeps_its_line_ends(ctx: ToolCtx) -> None:
+    file = ctx.workspace.root / "a.bat"
+    file.write_bytes(b"one\r\ntwo\r\nthree\r\n")
+    await run(ctx, "edit", path="a.bat", old="one\ntwo\n", new="1\n2\n")
+    await run(ctx, "edit", path="a.bat", old="three", new="3\r\n4\n5")
+    assert file.read_bytes() == b"1\r\n2\r\n3\r\n4\r\n5\r\n"
+    diff = await run(ctx, "write", path="a.bat", content="1\n2\nend\n")
+    assert file.read_bytes() == b"1\r\n2\r\nend\r\n"
+    assert "\n-1" not in diff
+    # With both kinds in one file, nothing but the place that is changed.
+    mixed = ctx.workspace.root / "mixed.txt"
+    mixed.write_bytes(b"one\ntwo\r\nthree\r\nfour\n")
+    await run(ctx, "edit", path="mixed.txt", old="two\nthree", new="2\n3")
+    await run(ctx, "edit", path="mixed.txt", old="four\n", new="4\n5\n")
+    assert mixed.read_bytes() == b"one\n2\r\n3\r\n4\n5\n"
+
+
+async def test_a_file_in_another_encoding_can_be_replaced(ctx: ToolCtx) -> None:
+    file = ctx.workspace.root / "old.txt"
+    file.write_bytes("привет\n".encode("cp1251"))
+    assert "+hello" in await run(ctx, "write", path="old.txt", content="hello\n")
+    assert file.read_bytes() == b"hello\n"
+
+
 async def test_reading_past_the_end_says_how_long_the_file_is(ctx: ToolCtx) -> None:
     (ctx.workspace.root / "short.txt").write_text("a\nb\n")
     assert await run(ctx, "read", path="short.txt", offset=10) == (

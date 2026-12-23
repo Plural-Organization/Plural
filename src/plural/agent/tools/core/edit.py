@@ -9,7 +9,7 @@ from plural.agent.tools.base import (
     ToolSpec,
     TypedTool,
 )
-from plural.agent.tools.diffs import unified_diff
+from plural.agent.tools.diffs import as_windows_lines, unified_diff, windows_lines
 from plural.protocol.models import ToolRisk
 
 
@@ -27,7 +27,11 @@ class EditArgs(Replacement):
 
 
 def replace(text: str, edit: Replacement) -> str:
-    occurrences = text.count(edit.old)
+    old, new = edit.old, edit.new
+    # In a file with both kinds of ends, only what is not found as it was written.
+    if windows_lines(text) or ("\r\n" in text and old not in text):
+        old, new = as_windows_lines(old), as_windows_lines(new)
+    occurrences = text.count(old)
     if occurrences == 0:
         raise ToolError(f"old text was not found{_near(text, edit.old)}")
     if occurrences > 1 and not edit.replace_all:
@@ -35,7 +39,7 @@ def replace(text: str, edit: Replacement) -> str:
             f"old text matches {occurrences} times; add context to make it unique "
             "or set replace_all"
         )
-    return text.replace(edit.old, edit.new, -1 if edit.replace_all else 1)
+    return text.replace(old, new, -1 if edit.replace_all else 1)
 
 
 def _near(text: str, old: str) -> str:
