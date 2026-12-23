@@ -52,6 +52,17 @@ test("a code fence names its language, its file, or both, and may sit inside a l
   expect(blocks("```ts title=a.ts\nconst a = 1\n```")[0]).toEqual({ kind: "code", lang: "ts", file: "a.ts", text: "const a = 1" });
 });
 
+// A message is read again with every word that streams in, so one long line must not hold the page up.
+test.each([
+  ["a fence", `\`\`\`${" ".repeat(400)}\``],
+  ["a table's second line", `a|b\n${" ".repeat(100_000)}x`],
+  ["open brackets", "[".repeat(100_000)],
+])("a long line is read at once: %s", async (_, text) => {
+  const { blocks } = await import("../src/lib/markdown");
+  expect(blocks(text)).toHaveLength(1);
+  expect(render(text)).toContain("<p");
+}, 2_000);
+
 test("a code block shows its file or language, a copy button, and keeps every line", () => {
   const html = render("```ts:src/greet.ts\nconst a = 1\n\nconst b = 2\n```");
   expect(html).toContain("greet.ts");

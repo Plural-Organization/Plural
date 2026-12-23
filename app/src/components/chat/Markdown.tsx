@@ -7,7 +7,7 @@ import { CodeBlock } from "./CodeBlock";
 import { DocCard, OpenDoc } from "./DocCard";
 import { FileLink, OpenFile, fileRef } from "./FileLink";
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^[\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
 
 function decoded(text: string): string {
   try {
