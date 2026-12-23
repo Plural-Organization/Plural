@@ -86,16 +86,16 @@ export function swapEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessE
   return rest;
 }
 
-/** The shell that replaces the app once it has quit: arguments are pid, app, new app, staging folder, and "open" to start the app again. A failed swap puts the old app back. */
+/** The shell that replaces the app once it has quit: what it works on comes in its environment (`swapEnvironment`), never in its text. A failed swap puts the old app back. */
 export const SWAP = `
-while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
-if mv "$2" "$2.old" && mv "$3" "$2"; then
-  rm -rf "$2.old" "$4"
+while kill -0 "$SWAP_PID" 2>/dev/null; do sleep 0.3; done
+if mv "$SWAP_APP" "$SWAP_APP.old" && mv "$SWAP_NEW" "$SWAP_APP"; then
+  rm -rf "$SWAP_APP.old" "$SWAP_STAGING"
 else
-  [ -e "$2.old" ] && [ ! -e "$2" ] && mv "$2.old" "$2"
-  rm -rf "$4"
+  [ -e "$SWAP_APP.old" ] && [ ! -e "$SWAP_APP" ] && mv "$SWAP_APP.old" "$SWAP_APP"
+  rm -rf "$SWAP_STAGING"
 fi
-if [ "$5" = open ]; then open "$2"; fi
+if [ "$SWAP_OPEN" = open ]; then open "$SWAP_APP"; fi
 `;
 
 export interface UpdateStatus {
@@ -193,7 +193,8 @@ export class Updater {
   install(reopen: boolean): void {
     if (this.ready === null) return;
     const { app, staging } = this.ready;
-    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), this.options.bundle, app, staging, reopen ? "open" : ""], { detached: true, stdio: "ignore", env: swapEnvironment(process.env) }).unref();
+    const env = { ...swapEnvironment(process.env), SWAP_PID: String(process.pid), SWAP_APP: this.options.bundle, SWAP_NEW: app, SWAP_STAGING: staging, SWAP_OPEN: reopen ? "open" : "" };
+    spawn("/bin/sh", ["-c", SWAP], { detached: true, stdio: "ignore", env }).unref();
   }
 
   /** Removes what an app that ended mid-way left beside itself. */

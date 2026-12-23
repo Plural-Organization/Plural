@@ -69,7 +69,7 @@ function swap(withNew: boolean, reopen = true) {
     writeFileSync(join(staging, "Plural.app", "version"), "new");
   }
   // Process 2^31-2 does not exist, so the wait for the app to quit ends at once.
-  const done = spawnSync("/bin/sh", ["-c", SWAP, "sh", "2147483646", app, join(staging, "Plural.app"), staging, reopen ? "open" : ""], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` } });
+  const done = spawnSync("/bin/sh", ["-c", SWAP], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, SWAP_PID: "2147483646", SWAP_APP: app, SWAP_NEW: join(staging, "Plural.app"), SWAP_STAGING: staging, SWAP_OPEN: reopen ? "open" : "" } });
   return { done, app, staging, opened: existsSync(join(dir, "opened")) ? readFileSync(join(dir, "opened"), "utf8").trim() : null };
 }
 
