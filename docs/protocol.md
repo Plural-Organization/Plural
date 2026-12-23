@@ -49,8 +49,10 @@ Organization rules:
 - An invite has a use limit (`max_uses`, default 1) and a lifetime (`expires_in_days`, default 7).
   A member accepting one again changes nothing. The member records the `invite_id` they came by.
 - Removing a member archives their shared rooms and revokes the invites they created. A demotion
-  revokes the invites the new role could not create. There is no ban list: someone who still holds
-  another valid invite can join again.
+  revokes the invites the new role could not create. When somebody else removes a member, or takes
+  from them a role their invite gives, the invite they came by is deleted too, for everyone who has
+  it. Leaving by oneself does not touch it. There is no ban list: someone who still holds another
+  valid invite can join again.
 - Only the first organization an account creates has the 14-day trial; it starts when a second member
   joins or the first shared room is published. Entitlements are computed on every read.
 - A contributor seat is `inactive` until its holder publishes a shared room.

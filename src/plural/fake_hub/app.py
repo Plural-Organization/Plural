@@ -352,6 +352,20 @@ class FakeHub:
             ):
                 del self.invites[code]
 
+    def _close_way_back(self, member: OrgMember, *, gone: bool) -> None:
+        """Drop the invite the member came by, for everybody, if it would give back what somebody
+        else took from them (`gone`: all of it)."""
+        for code, invite in list(self.invites.items()):
+            if invite.id == member.invite_id and (
+                gone
+                or (invite.role == InviteRole.ADMIN and member.role == OrgRole.MEMBER)
+                or (
+                    invite.billing_role == BillingRole.CONTRIBUTOR
+                    and member.billing_role == BillingRole.GUEST
+                )
+            ):
+                del self.invites[code]
+
     async def list_organizations(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
         views = [
@@ -462,7 +476,7 @@ class FakeHub:
         for channel in channels:
             del self.channels[channel]
         for invite in [i for i in self.invites.values() if i.organization_id == organization_id]:
-            del self.invites[invite.id]
+            del self.invites[invite.code]
         for key in [key for key in self.members if key[0] == organization_id]:
             del self.members[key]
         del self.organizations[organization_id]
@@ -511,6 +525,8 @@ class FakeHub:
             self._revoke_invites(organization_id, target.account_id, asked.role)
         changed = target.model_copy(update=update)
         self.members[(organization_id, target.account_id)] = changed
+        if (asked.role or asked.billing_role) and target.account_id != account:
+            self._close_way_back(changed, gone=False)
         return self._json(changed)
 
     async def remove_member(self, request: Request) -> Response:
@@ -529,6 +545,8 @@ class FakeHub:
             lambda room: room.channel_id in channels and room.owner_account_id == target.account_id
         )
         self._revoke_invites(organization_id, target.account_id, None)
+        if target.account_id != account:
+            self._close_way_back(target, gone=True)
         del self.members[(organization_id, target.account_id)]
         self.connectors.forget_member(organization_id, target.account_id)
         self.inbox.forget_member(organization_id, target.account_id)
