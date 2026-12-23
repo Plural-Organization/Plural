@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { approvalChoices, approvalDecisionFor, defaultApprovalChoice, emptyState, inboxRequests, participantName, type ApprovalView, type SessionState } from "../src";
+import { approvalChoices, approvalDecisionFor, callText, defaultApprovalChoice, emptyState, inboxRequests, participantName, type ApprovalView, type SessionState } from "../src";
 
 const call = { id: "ap1", folder: null, suggested_patterns: ["npm run*"] } as unknown as ApprovalView;
 const folder = { id: "ap2", folder: { folder: "/srv", write: false, broad: false } } as unknown as ApprovalView;
@@ -41,4 +41,14 @@ test("always is offered only where there is something to remember", () => {
   const destructive = { ...call, suggested_patterns: [] } as ApprovalView;
   expect(approvalChoices(destructive).map((choice) => choice.decision)).toEqual(["once", "reject", "block"]);
   expect(approvalDecisionFor(destructive, "a")).toBeUndefined();
+});
+
+test("what a call puts into a file and takes out of it is read before it is allowed", () => {
+  const text = (name: string, args: object) => callText({ id: "c", name, risk: "write", subject: "a.py", args, protected: false } as never);
+  expect(text("write", { path: "a.py", content: "one\r+ two\nthree\n" })).toBe("a.py\n+ one\n+ + two\n+ three");
+  expect(text("write", { path: "a.py", content: "" })).toBe("a.py");
+  expect(text("edit", { path: "a.py", old: "one", new: "two", replace_all: true })).toBe("a.py\nreplace_all\n- one\n+ two");
+  expect(text("multi_edit", { path: "a.py", edits: [{ old: "a\nb", new: "c" }, { old: "x", new: "" }] })).toBe("a.py\n- a\n- b\n+ c\n\n- x");
+  // Not the shape known here: all of it is shown.
+  expect(text("edit", { path: "a.py", odd: 1 })).toContain('"odd": 1');
 });

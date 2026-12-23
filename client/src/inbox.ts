@@ -42,14 +42,29 @@ export function approvalAskedBy(state: SessionState, approval: ApprovalView): st
 }
 
 // These act on what their subject names: the command, the file or the folder.
-const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "write", "edit", "multi_edit", "ls", "glob", "grep"]);
+const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep"]);
 
-/** What a person reads before they allow a call. The subject of the other tools only names what is called
- * ("github/delete_repo") or is cut short, so the arguments come with it: as JSON, where a line break inside
- * one cannot pass for the next. */
+/** Each line under its own sign, so what the text holds cannot pass for a line of the other side. */
+const signed = (sign: string, text: string): string[] => (text !== "" ? text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `${sign} ${line}`) : []);
+
+/** What a call puts into a file and takes out of it; null for a call that changes none, or not in a way known here. */
+function changeText(call: ToolCallView): string | null {
+  const edits = call.name === "edit" ? [call.args] : call.name === "multi_edit" ? call.args["edits"] : null;
+  if (call.name === "write" && typeof call.args["content"] === "string") return signed("+", call.args["content"].replace(/\n$/, "")).join("\n");
+  if (!Array.isArray(edits)) return null;
+  const parts = edits.map((edit) => {
+    if (typeof edit !== "object" || edit === null || Array.isArray(edit) || typeof edit["old"] !== "string" || typeof edit["new"] !== "string") return null;
+    return [...(edit["replace_all"] === true ? ["replace_all"] : []), ...signed("-", edit["old"]), ...signed("+", edit["new"])].join("\n");
+  });
+  return parts.includes(null) ? null : parts.join("\n\n");
+}
+
+/** What a person reads before they allow a call: for a file, what changes in it. The subject of the other tools only
+ * names what is called ("github/delete_repo") or is cut short, so the arguments come with it: as JSON, where a line
+ * break inside one cannot pass for the next. */
 export function callText(call: ToolCallView): string {
   if (call.subject !== "" && SUBJECT_SAYS_ALL.has(call.name)) return call.subject;
-  const args = Object.keys(call.args).length === 0 ? "" : JSON.stringify(call.args, null, 2);
+  const args = changeText(call) ?? (Object.keys(call.args).length === 0 ? "" : JSON.stringify(call.args, null, 2));
   return [call.subject, args].filter((part) => part !== "").join("\n");
 }
 

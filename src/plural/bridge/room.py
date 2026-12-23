@@ -13,6 +13,8 @@ participant invite, so the room sees them by name and treats their prompts as a 
 """
 
 import asyncio
+import json
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import structlog
+from pydantic import JsonValue
 
 from plural.bridge.model import (
     Answer,
@@ -64,7 +67,13 @@ from plural.protocol.events import (
     ToolEnded,
     ToolStarted,
 )
-from plural.protocol.models import ApprovalDecision, ApprovalView, Role, RunEndReason
+from plural.protocol.models import (
+    ApprovalDecision,
+    ApprovalView,
+    Role,
+    RunEndReason,
+    ToolCallView,
+)
 from plural.protocol.running import RunningRoom
 
 log = structlog.get_logger(__name__)
@@ -90,6 +99,7 @@ DECIDED = {
     ApprovalDecision.READ: "📖 Opened for reading",
     ApprovalDecision.WRITE: "✏️ Opened for writing",
 }
+SUBJECT_SAYS_ALL = {"bash", "read", "ls", "glob", "grep"}
 RISKY = {"edit": "change a file", "write": "write a file", "bash": "run a command"}
 
 
@@ -599,16 +609,22 @@ def approval_notice(
     else:
         what = RISKY.get(call.name, f"use `{call.name}`")
         title = f"**🔐 The agent{here} wants to {what}**"
-        subject = call.subject
+        subject = _call_text(call)
     warnings = [f"⚠️ {warning}" for warning in approval.warnings]
     lines = [title, *([_block(subject)] if subject else []), *warnings]
     whole = len("\n\n".join(lines)) <= MAX_APPROVAL
     if not whole:
+        cut = subject[:CUT_SUBJECT]
+        # A change to a file of the project is seen in its diff and can be taken back.
+        change = approval.folder is None and _changes(call) is not None
+        whole = change and not call.protected and not warnings
         lines = [
             title,
-            _block(f"{subject[:CUT_SUBJECT]}\n… (cut)"),
+            _block(f"{cut}\n… (cut)"),
             *(["\n".join(warnings)[:400]] if warnings else []),
-            "**Too long to show here in full.** Allow it in the terminal or the web client.",
+            f"{subject.count(chr(10), len(cut)) + 1} more lines, not shown here."
+            if whole
+            else "**Too long to show here in full.** Allow it in the terminal or the web client.",
         ]
     if outcome:
         lines.append(outcome)
@@ -630,8 +646,44 @@ def approval_notice(
     return Notice("\n\n".join(lines), choices)
 
 
+def _changes(call: ToolCallView) -> str | None:
+    """What a call takes out of a file and puts into it, as the apps show it; None for another."""
+
+    def signed(sign: str, text: str) -> list[str]:
+        return [f"{sign} {line}" for line in text.splitlines()]
+
+    match call.name, call.args:
+        case "write", {"content": str(content)}:
+            return "\n".join(signed("+", content))
+        case "edit", {"old": str(), "new": str()}:
+            edits: list[JsonValue] = [call.args]
+        case "multi_edit", {"edits": list(edits)}:
+            pass
+        case _:
+            return None
+    parts: list[str] = []
+    for edit in edits:
+        match edit:
+            case {"old": str(old), "new": str(new)}:
+                every = ["replace_all"] if edit.get("replace_all") is True else []
+                parts.append("\n".join([*every, *signed("-", old), *signed("+", new)]))
+            case _:
+                return None
+    return "\n\n".join(parts)
+
+
+def _call_text(call: ToolCallView) -> str:
+    """What a person reads before they allow a call; the apps' is callText (client/src/inbox.ts)."""
+    if call.subject and call.name in SUBJECT_SAYS_ALL:
+        return call.subject
+    args = _changes(call)
+    if args is None:
+        args = json.dumps(call.args, ensure_ascii=False, indent=2) if call.args else ""
+    return "\n".join(part for part in (call.subject, args) if part)
+
+
 def _block(text: str) -> str:
-    fence = "````" if "```" in text else "```"
+    fence = "`" * max(3, *(len(run) + 1 for run in re.findall("`+", text)), 0)
     return f"{fence}\n{text}\n{fence}"
 
 

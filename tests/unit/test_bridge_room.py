@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from pydantic import JsonValue
+
 from plural.bridge.model import Place
 from plural.bridge.platform import ChatPlatform
 from plural.bridge.room import (
@@ -151,3 +153,38 @@ def test_what_does_not_fit_in_a_message_can_only_be_rejected_from_the_chat() -> 
         assert "(cut)" in cut.text
         assert "TAIL" not in cut.text
         assert len(cut.text) <= MAX_APPROVAL
+
+
+def changing(name: str, args: dict[str, JsonValue], *, protected: bool = False) -> ApprovalView:
+    call = ToolCallView(
+        id="c1", name=name, risk=ToolRisk.WRITE, subject="a.py", args=args, protected=protected
+    )
+    return asking("").model_copy(update={"call": call})
+
+
+def test_what_a_call_writes_is_read_before_it_is_allowed() -> None:
+    edits: list[JsonValue] = [
+        {"old": "a\nb", "new": "c"},
+        {"old": "x", "new": "", "replace_all": True},
+    ]
+    calls: tuple[tuple[str, dict[str, JsonValue], str], ...] = (
+        ("write", {"path": "a.py", "content": "one\ntwo\n"}, "+ one\n+ two"),
+        ("edit", {"path": "a.py", "old": "one", "new": "two"}, "- one\n+ two"),
+        ("multi_edit", {"path": "a.py", "edits": edits}, "- a\n- b\n+ c\n\nreplace_all\n- x"),
+        ("github__delete", {"repo": "acme/site"}, '{\n  "repo": "acme/site"\n}'),
+    )
+    for name, args, shown in calls:
+        notice = approval_notice(changing(name, args), "s")
+        assert f"```\na.py\n{shown}\n```" in notice.text
+    fenced = approval_notice(changing("write", {"content": "````\nfree\n````"}), "s")
+    assert "`````\na.py\n+ ````" in fenced.text
+
+
+def test_a_long_change_is_allowed_from_its_start_but_not_in_a_protected_file() -> None:
+    long: dict[str, JsonValue] = {"path": "a.py", "content": "line\n" * 1000}
+    notice = approval_notice(changing("write", long), "s")
+    assert len(notice.text) <= MAX_APPROVAL
+    assert "more lines, not shown here." in notice.text
+    assert len(notice.choices) == 2
+    kept = approval_notice(changing("write", long, protected=True), "s")
+    assert [choice.data for row in kept.choices for choice in row] == ["ap:s:reject"]
