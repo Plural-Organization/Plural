@@ -8,6 +8,7 @@ import { copyText } from "~/lib/clipboard";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
+import { pendingInvite } from "../lib/orgInvite";
 import { BrowserAnalytics } from "./browserAnalytics";
 
 const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? `http://127.0.0.1:${DAEMON_PORT}`).replace(/\/+$/, "");
@@ -23,7 +24,7 @@ const HOSTS = !handheld();
 let currentAnalytics: BrowserAnalytics | null = null;
 
 function browserAnalytics(): BrowserAnalytics {
-  return (currentAnalytics ??= new BrowserAnalytics({ location: window.location, navigator, storage: localStorage, account: () => (ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me()) }));
+  return (currentAnalytics ??= new BrowserAnalytics({ location: window.location, navigator, storage: localStorage, invited: pendingInvite() !== null, account: () => (ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me()) }));
 }
 
 /** A ticket for one call: the engine accepts each once. A page that is not signed in says so, instead of sending the engine a call it must refuse. */

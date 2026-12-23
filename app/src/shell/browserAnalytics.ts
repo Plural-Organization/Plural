@@ -32,6 +32,8 @@ export interface BrowserAnalyticsOptions {
   navigator: Pick<Navigator, "doNotTrack"> & { globalPrivacyControl?: boolean };
   storage: Pick<Storage, "getItem" | "setItem">;
   account: () => Promise<AccountInfo | null>;
+  /** The page was opened with an organization's invite, which has left the address by now (`takeInvite`). */
+  invited?: boolean;
   fetcher?: typeof fetch;
   uuid?: () => string;
   now?: () => Date;
@@ -55,14 +57,14 @@ export function campaignOf(location: Pick<Location, "search">): Campaign {
 }
 
 /** How the page was opened, without retaining anything from its address. */
-export function browserEntry(location: Pick<Location, "href" | "search">): BrowserEntry {
+export function browserEntry(location: Pick<Location, "href" | "search">, invited = false): BrowserEntry {
   const query = new URLSearchParams(location.search);
   if (query.get("device")) return "device_link";
   if (query.get("join")) return "room_link";
   try {
     const url = new URL(location.href);
     if (new URLSearchParams(url.hash.slice(1)).get("join")) return "room_link";
-    return url.searchParams.has("team") ? "team_invite" : "direct";
+    return invited || url.searchParams.has("team") ? "team_invite" : "direct";
   } catch {
     return "direct";
   }
@@ -92,7 +94,7 @@ export class BrowserAnalytics {
     this.version = options.version ?? __PLURAL_APP_VERSION__;
     this.active = browserAnalyticsAllowed(options.location.hostname, options.navigator);
     this.saved = this.load();
-    this.track("app_opened", { version: this.version, entry: browserEntry(options.location), ...campaignOf(options.location) });
+    this.track("app_opened", { version: this.version, entry: browserEntry(options.location, options.invited), ...campaignOf(options.location) });
   }
 
   status(): AnalyticsStatus {
