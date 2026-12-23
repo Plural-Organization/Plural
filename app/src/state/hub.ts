@@ -27,6 +27,14 @@ export interface Polled<T> {
 // The last answer for each thing asked, by `name:key`.
 const answers = new Map<string, unknown>();
 
+// What is asked without an answer now: the hub is back when all of it has one, not when any other ask gets through.
+const failing = new Set<string>();
+export function hubAnswers(asked: string, answers: boolean): void {
+  if (!answers) failing.add(asked);
+  else failing.delete(asked);
+  if (failing.size === 0) resolve("hub");
+}
+
 /** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing.
  * Until the first answer for `key`, the last one this page had for it shows. The hub not answering is
  * reported (state/problems); any other refusal only when `tells`, as most are expected (a member asking
@@ -49,12 +57,14 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
           const data = await load();
           answers.set(`${name}:${key}`, data);
           if (alive) setState({ key, data, error: null });
-          resolve("hub");
+          hubAnswers(`${name}:${key}`, true);
           resolve(`${name}:${key}`);
         } catch (error) {
           const status = (error as { status?: number }).status;
           // The hub not answering is one problem however many asks fail, shown until one gets through.
-          if (status === undefined || status === 0 || status >= 500) report(reason(error), { key: "hub", sticky: true });
+          const away = status === undefined || status === 0 || status >= 500;
+          if (alive) hubAnswers(`${name}:${key}`, !away);
+          if (away) report(reason(error), { key: "hub", sticky: true });
           else if (tells) report(reason(error), { key: `${name}:${key}` });
           if (status === 401 || status === 404) wait = RETRY_MS;
           if (alive) setState((before) => ({ key, data: before.key === key ? before.data : null, error: error instanceof Error ? error : new Error(String(error)) }));
@@ -66,6 +76,8 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
     return () => {
       alive = false;
       clearTimeout(timer);
+      // Nobody waits for this one any more; the next answer to anything else says whether the hub is back.
+      failing.delete(`${name}:${key}`);
     };
     // `load` is made anew on every render; `key` says when it asks for something else.
   }, [key, asked]);

@@ -41,6 +41,8 @@ export function remember(text: string, error?: unknown): void {
 
 let problems: Problem[] = [];
 let next = 1;
+// Lasting problems the person closed: told again only after they were over.
+const closed = new Set<string>();
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
@@ -48,6 +50,7 @@ const emit = () => listeners.forEach((listener) => listener());
 export function report(text: string, options: { key?: string; sticky?: boolean; error?: unknown } = {}): void {
   remember(text, options.error);
   const key = options.key ?? null;
+  if (key !== null && closed.has(key)) return;
   const same = (problem: Problem) => (key !== null ? problem.key === key : problem.key === null && problem.text === text);
   // Kept under its id, so the stack does not play it in again; its time starts over.
   const id = problems.find(same)?.id ?? next++;
@@ -57,12 +60,15 @@ export function report(text: string, options: { key?: string; sticky?: boolean; 
 
 /** A problem named by `key` is over: the connection is back, the list loaded. */
 export function resolve(key: string): void {
+  closed.delete(key);
   if (!problems.some((problem) => problem.key === key)) return;
   problems = problems.filter((problem) => problem.key !== key);
   emit();
 }
 
 export function dismiss(id: number): void {
+  const key = problems.find((problem) => problem.id === id)?.key;
+  if (key) closed.add(key);
   problems = problems.filter((problem) => problem.id !== id);
   emit();
 }

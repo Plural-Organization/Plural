@@ -39,3 +39,15 @@ test("a crash is told; a page's noise is not", () => {
   handlers.error!({ error: null, message: "ResizeObserver loop limit exceeded" } as never);
   expect(texts(snapshot())).toEqual(["broke: send failed"]);
 });
+
+test("a lasting problem that was closed is told again only after it was over", () => {
+  snapshot().forEach((problem) => dismiss(problem.id));
+  report("Plural Hub cannot be reached.", { key: "hub", sticky: true });
+  dismiss(snapshot()[0]!.id);
+  report("Plural Hub cannot be reached.", { key: "hub", sticky: true });
+  expect(snapshot()).toEqual([]);
+  resolve("hub");
+  report("Plural Hub cannot be reached.", { key: "hub", sticky: true });
+  expect(snapshot()).toHaveLength(1);
+  resolve("hub");
+});

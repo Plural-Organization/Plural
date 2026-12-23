@@ -131,3 +131,15 @@ test("what was sent is hidden for a poll when the hub fails, and for good only w
   // Another account may be on a hub that has it.
   expect(await sentList(listing, "a_new")).toEqual([]);
 });
+
+test("the hub is back when all that had no answer has one, not when something else gets through", async () => {
+  const { hubAnswers } = await import("../src/state/hub.ts");
+  const { report, snapshot } = await import("../src/state/problems.ts");
+  const told = () => snapshot().some((problem) => problem.key === "hub");
+  hubAnswers("inbox:me", false);
+  report("Plural Hub cannot be reached.", { key: "hub", sticky: true });
+  hubAnswers("organization:o1", true);
+  expect(told()).toBe(true);
+  hubAnswers("inbox:me", true);
+  expect(told()).toBe(false);
+});
