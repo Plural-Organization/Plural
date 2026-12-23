@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { BillingInterval, Organization, OrgBilling } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { money } from "~/lib/money";
-import { FREE, PRICE, teamPrice } from "~/lib/price";
+import { FREE, PRICE, teamPrice, youPay } from "~/lib/price";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -27,6 +27,22 @@ export function planWords(billing: OrgBilling, plan: Organization["plan"]): { na
   return { name: t("Free"), next: t("Up to {members} members, {channels} channels and {rooms} shared sessions.", FREE) };
 }
 
+type Subscription = NonNullable<OrgBilling["subscription"]>;
+
+/** What one more member costs, asked before they become one. Null where it costs nothing: a cancelled plan keeps its places. */
+export function memberCost(name: string, subscription: Subscription | null): string | null {
+  if (subscription === null || subscription.cancel_at_period_end) return null;
+  const values = { name, price: PRICE[subscription.interval] };
+  return subscription.interval === "year" ? t("{name} becomes a member: ${price} a month more. The rest of the year is charged at once.", values) : t("{name} becomes a member: ${price} a month more, from the next invoice.", values);
+}
+
+/** Why the number paid for is not the number of members. */
+function placesNote({ cancel_at_period_end: cancelled }: Subscription, count: number, capped: boolean): string {
+  if (cancelled) return t("There {count:is|are} {count} {count:member|members} now. The number paid for stays the same, as the plan is cancelled.", { count });
+  if (capped) return t("There {count:is|are} {count} {count:member|members} now, and the number paid for could not be raised. Check the card.", { count });
+  return t("There {count:is|are} {count} {count:member|members} now. The number paid for follows within a few minutes.", { count });
+}
+
 export function IntervalPick({ interval, onInterval }: { interval: BillingInterval; onInterval: (interval: BillingInterval) => void }) {
   return (
     <div role="group" aria-label={t("How often to pay")} className="flex rounded-[0.8125rem] bg-foreground/10 p-[3px]">
@@ -42,6 +58,8 @@ export function IntervalPick({ interval, onInterval }: { interval: BillingInterv
 export interface PlanCardProps {
   billing: OrgBilling;
   plan: Organization["plan"];
+  /** The members are counted against the places paid for, as those could not be raised. */
+  capped: boolean;
   owner: boolean;
   busy: boolean;
   onPay: (interval: BillingInterval) => void;
@@ -66,7 +84,7 @@ const maths = (members: number, interval: BillingInterval) => {
   return interval === "year" ? t("{members} {members:member|members} × ${price} × 12 = ${total} a year, plus tax.", { members, price: PRICE.year, total }) : t("{members} {members:member|members} × ${price} = ${total} a month, plus tax.", { members, price: PRICE.month, total });
 };
 
-export function PlanCard({ billing, plan, owner, busy, onPay, onManage }: PlanCardProps) {
+export function PlanCard({ billing, plan, capped, owner, busy, onPay, onManage }: PlanCardProps) {
   const [interval, setInterval] = useState<BillingInterval>("year");
   const { name, next } = planWords(billing, plan);
   const { subscription, contributors } = billing;
@@ -81,15 +99,20 @@ export function PlanCard({ billing, plan, owner, busy, onPay, onManage }: PlanCa
           <p className={cn("text-sm text-pretty", late ? "text-destructive-foreground" : "text-muted-foreground")}>{next}</p>
         </div>
         {subscription ? <Price month={teamPrice(subscription.units, subscription.interval).month} note={maths(subscription.units, subscription.interval)} /> : null}
-        {subscription && subscription.units !== contributors ? <p className="text-sm text-muted-foreground">{t("There {count:is|are} {count} {count:member|members} now. The number paid for follows within a few minutes.", { count: contributors })}</p> : null}
-        {subscription && owner ? (
+        {subscription && subscription.units !== contributors ? <p className="text-sm text-muted-foreground">{placesNote(subscription, contributors, capped)}</p> : null}
+        {subscription && !youPay(billing, owner) ? (
+          <p className="text-sm text-pretty text-muted-foreground">
+            {t("Somebody else pays for this plan: only they see the card and the invoices and can cancel.")} {owner ? t("Once it ends, you can pay for it yourself.") : null}
+          </p>
+        ) : null}
+        {youPay(billing, owner) ? (
           <Button className="self-start" variant={late ? "default" : "outline"} disabled={busy} onClick={onManage}>
             {busy ? <Spinner size="sm" /> : <CreditCardIcon />}
             {t("Card, invoices and cancelling")}
           </Button>
         ) : null}
       </section>
-      {subscription || !billing.available ? null : (
+      {subscription || !billing.available || (billing.source === "grant" && billing.until === null) ? null : (
         <section className="flex flex-col gap-5 rounded-2xl border bg-card p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1 basis-56">

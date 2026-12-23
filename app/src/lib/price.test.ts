@@ -11,7 +11,7 @@ it("a year is charged at once and is cheaper a month", () => {
 
 it("adds up what is paid for and finds the first charge", () => {
   const free: OrgBilling = { available: true, contributors: 2, source: "free", until: null, rooms: null, subscription: null };
-  expect(owed([paid(4, "month", "2027-02-01T00:00:00Z"), free, null, paid(6, "year", "2027-01-20T00:00:00Z")])).toEqual({ month: 176, next: { at: "2027-01-20T00:00:00Z", charge: 1152 } });
+  expect(owed([paid(4, "month", "2027-02-01T00:00:00Z"), free, null, paid(6, "year", "2027-01-20T00:00:00Z")])).toEqual({ month: 176, next: { at: "2027-01-20T00:00:00Z", charge: 1152, interval: "year" } });
   // A cancelled one is not charged again.
   expect(owed([paid(4, "month", "2027-02-01T00:00:00Z", { cancel_at_period_end: true })])).toEqual({ month: 0, next: null });
 });

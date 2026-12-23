@@ -155,14 +155,28 @@ export function useOrganization(id: string | null): Polled<Organized> {
   return usePolled("organization", id, () => loadOrganization(id!), false, true);
 }
 
-/** The plan and what is paid for; the hub tells only an owner or admin. */
-export function useBilling(organization: string | null): Polled<OrgBilling> {
-  return usePolled("billing", organization, () => hub().billing(organization!));
+/** The plan of each organization and what is paid for. Null: the hub does not say, as it takes no payments or
+ * this person does not run the organization. `undefined`: it has not answered yet. */
+export const knownBillings = (organizations: readonly string[]) => organizations.map((id) => answers.get(`billing:${id}`) as OrgBilling | null | undefined);
+
+/** Asks for all of them, and fails when one had no answer: what was last said of that one stays, and the others are read. */
+export async function loadBillings(found: { billing(organization: string): Promise<OrgBilling> }, organizations: readonly string[]): Promise<void> {
+  const asked = await Promise.allSettled(
+    organizations.map(async (id) => {
+      const billing = await found.billing(id).catch((error: { status?: number }) => {
+        if (error.status === 403 || error.status === 404) return null;
+        throw error;
+      });
+      answers.set(`billing:${id}`, billing);
+    }),
+  );
+  const failed = asked.find((one) => one.status === "rejected");
+  if (failed !== undefined) throw failed.reason;
 }
 
-/** The same for each of `organizations`, in their order; null where the hub did not say. */
-export function useBillings(organizations: readonly string[]): Polled<(OrgBilling | null)[]> {
-  return usePolled("billings", organizations.join(",") || null, () => Promise.all(organizations.map((id) => hub().billing(id).catch(() => null))));
+export function useBillings(organizations: readonly string[]): { data: (OrgBilling | null | undefined)[]; error: Error | null; refresh: () => void } {
+  const { error, refresh } = usePolled("billings", organizations.join(",") || null, () => loadBillings(hub(), organizations));
+  return { data: knownBillings(organizations), error, refresh };
 }
 
 export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave" | "agent_writes" | "agent_proposes";

@@ -104,6 +104,20 @@ test("a plan that counts who shares runs out of places; one that does not never 
   expect(sharingFull(organization(null), members)).toBe(false);
 });
 
+test("a plan the hub did not answer for keeps what it last said and leaves the others as they are", async () => {
+  const { knownBillings, loadBillings } = await import("../src/state/hub.ts");
+  const refused = (status: number) => () => Promise.reject(Object.assign(new Error(String(status)), { status }));
+  const answers: Record<string, () => Promise<unknown>> = { or_paid: () => Promise.resolve("paid"), or_old_hub: refused(404), or_not_mine: refused(403), or_silent: refused(502) };
+  const found = { billing: (id: string) => answers[id]!() } as Parameters<typeof loadBillings>[0];
+  const all = Object.keys(answers);
+  await expect(loadBillings(found, all)).rejects.toThrow("502");
+  expect(knownBillings(all)).toEqual(["paid", null, null, undefined]);
+  answers.or_paid = refused(0);
+  answers.or_silent = () => Promise.resolve("free");
+  await expect(loadBillings(found, all)).rejects.toThrow("0");
+  expect(knownBillings(all)).toEqual(["paid", null, null, "free"]);
+});
+
 test("what was sent is hidden for a poll when the hub fails, and for good only where the hub has no list", async () => {
   const { sentList } = await import("../src/state/hub.ts");
   const failing = { sentInbox: () => Promise.reject(new Error("502")) };

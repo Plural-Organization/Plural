@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { PlanCard, type PlanCardProps } from "../src/components/setup/PlanCard.tsx";
 
 vi.mock("~/platform", () => ({ reason: String, shell: vi.fn() }));
-vi.mock("~/state/hub", () => ({ hub: vi.fn(), useBilling: vi.fn() }));
+vi.mock("~/state/hub", () => ({ hub: vi.fn() }));
 vi.mock("~/i18n", async () => ({ lang: () => "en", ...(await import("./i18nMock.ts")) }));
 
 const END = "2027-01-15T12:00:00Z";
@@ -13,7 +13,7 @@ const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscriptio
 
 function render(billing: Partial<OrgBilling> = {}, props: Partial<PlanCardProps> = {}) {
   const full: OrgBilling = { available: true, source: "free", until: null, contributors: 4, rooms: null, subscription: null, ...billing };
-  return renderToStaticMarkup(<PlanCard billing={full} plan="team_free" owner busy={false} onPay={() => undefined} onManage={() => undefined} {...props} />);
+  return renderToStaticMarkup(<PlanCard billing={full} plan="team_free" capped={false} owner busy={false} onPay={() => undefined} onManage={() => undefined} {...props} />);
 }
 
 test("the owner of a free organization sees what paying comes to", () => {
@@ -37,6 +37,15 @@ test("nothing is sold twice, nor by a hub that takes no payments", () => {
   expect(html).toContain("Card, invoices and cancelling");
   expect(html).not.toContain("Go to payment");
   expect(render({ available: false })).not.toContain("Go to payment");
+  // Given for good: there is nothing more to buy.
+  expect(render({ source: "grant" })).not.toContain("Go to payment");
+  expect(render({ source: "grant", until: END })).toContain("Go to payment");
+});
+
+test("the number paid for is said to follow the members only where it does", () => {
+  expect(render(paid({ units: 3 }))).toContain("follows within a few minutes");
+  expect(render(paid({ units: 3, cancel_at_period_end: true }))).toContain("stays the same");
+  expect(render(paid({ units: 3 }), { capped: true })).toContain("could not be raised");
 });
 
 test("a cancelled plan, a failed payment, a trial and a gift each say what comes next", () => {

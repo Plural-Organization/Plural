@@ -2,12 +2,14 @@
 // role; the hub holds the rules and refuses the rest.
 import { CrownIcon, EllipsisIcon, LinkIcon, ShieldIcon, UserPlusIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { InviteSummary, OrganizationView, OrgMember, OrgRole, Profile } from "@plural/client";
+import type { InviteSummary, OrganizationView, OrgBilling, OrgMember, OrgRole, Profile } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
+import { youPay } from "~/lib/price";
 import { cn } from "~/lib/utils";
-import { agentWriteAction, canShare, hub, memberActions, sharingFull, type MemberAction } from "~/state/hub";
+import { agentWriteAction, canShare, hub, memberActions, sharingFull, useBillings, type MemberAction } from "~/state/hub";
 import { PersonAvatar } from "./hub/people";
+import { memberCost } from "./setup/PlanCard";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -37,8 +39,22 @@ function actionName(action: MemberAction): string {
   return action === "leave" ? t("Leave organization") : t("Remove from organization");
 }
 
-/** What is asked before a change that cannot be taken back from here. */
-function warning(action: MemberAction, member: OrgMember, organization: string): string | null {
+/** What the paying has to do with it: no change of role or departure ends it, only whoever pays can. */
+function paying(action: MemberAction, name: string, billing: OrgBilling | null | undefined, owner: boolean): string | null {
+  if (!billing?.subscription || billing.subscription.cancel_at_period_end) return null;
+  if (!youPay(billing, owner)) return action === "remove" && owner ? t("If {name} pays for the plan, they go on paying until they cancel it.", { name }) : null;
+  if (action === "owner") return t("You go on paying for the plan until you cancel it: Settings, under Plans.");
+  return action === "leave" ? t("You pay for the plan and go on paying after you leave. Cancel it first: Settings, under Plans.") : null;
+}
+
+/** What is asked before a change that cannot be taken back from here or that costs money. `owner`: whether the person asked is the owner. */
+export function warning(action: MemberAction, member: Pick<OrgMember, "name">, organization: string, billing: OrgBilling | null | undefined, owner: boolean): string | null {
+  const asked = loss(action, member, organization);
+  if (asked === null) return action === "share" ? memberCost(member.name, billing?.subscription ?? null) : null;
+  return [asked, paying(action, member.name, billing, owner)].filter(Boolean).join(" ");
+}
+
+function loss(action: MemberAction, member: Pick<OrgMember, "name">, organization: string): string | null {
   if (action === "unshare") return t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.", { name: member.name, organization });
   if (action === "owner") return t("{name} becomes the owner of {organization} and you become an admin. Only they can give it back.", { name: member.name, organization });
   if (action === "remove") return t("{name} loses access to {organization}. The sessions they shared there are archived.", { name: member.name, organization });
@@ -58,6 +74,9 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
 }) {
   const { id, name } = view.organization;
   const manages = view.me.role !== "member";
+  const billings = useBillings(manages ? [id] : []);
+  const [billing] = billings.data;
+  const question = (action: MemberAction, member: OrgMember) => warning(action, member, name, billing, view.me.role === "owner");
   const limit = view.organization.entitlements.contributor_limit;
   const full = sharingFull(view.organization, members);
   const [invites, setInvites] = useState<InviteSummary[] | null>(null);
@@ -115,7 +134,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
             {asking ? actionName(asking.action) : t("People")}
             {asking ? null : <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{members.length}</span>}
           </DialogTitle>
-          <DialogDescription>{asking ? warning(asking.action, asking.member, name) : name}</DialogDescription>
+          <DialogDescription>{asking ? question(asking.action, asking.member) : name}</DialogDescription>
         </DialogHeader>
         {asking ? null : (
           <DialogPanel className="flex flex-col gap-5">
@@ -145,7 +164,8 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
                         </MenuTrigger>
                         <MenuPopup align="end" className="min-w-48">
                           {actions.map((action) => (
-                            <MenuItem key={action} disabled={action === "share" && full} variant={action === "remove" || action === "leave" ? "destructive" : "default"} onClick={() => (warning(action, member, name) === null ? apply(member, action) : setAsking({ member, action }))}>
+                            // Not offered while the hub has not said what one more member costs.
+                            <MenuItem key={action} disabled={action === "share" && (full || billing === undefined)} variant={action === "remove" || action === "leave" ? "destructive" : "default"} onClick={() => (question(action, member) === null ? apply(member, action) : setAsking({ member, action }))}>
                               {actionName(action)}
                             </MenuItem>
                           ))}
@@ -208,6 +228,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
                 ) : null}
               </section>
             ) : null}
+            {billing === undefined && billings.error !== null ? <p role="alert" className="text-xs text-destructive-foreground">{t(reason(billings.error))}</p> : null}
             {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
           </DialogPanel>
         )}
@@ -218,7 +239,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
               <Button variant="ghost" disabled={busy} onClick={() => setAsking(null)}>
                 {t("Cancel")}
               </Button>
-              <Button variant="destructive" disabled={busy} onClick={() => apply(asking.member, asking.action)}>
+              <Button variant={asking.action === "share" ? "default" : "destructive"} disabled={busy} onClick={() => apply(asking.member, asking.action)}>
                 {busy ? <Spinner size="sm" /> : null}
                 {actionName(asking.action)}
               </Button>
