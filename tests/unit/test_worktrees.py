@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -152,3 +153,119 @@ async def test_deleting_a_session_keeps_work_that_is_not_merged(tmp_path: Path, 
     assert gone(idle.path)
     assert (Path(busy.path) / "notes.md").exists()
     assert busy.branch in run(repo, "branch", "--list")
+
+
+def commit(folder: str | Path, name: str) -> str:
+    (Path(folder) / name).write_text(f"{name}\n")
+    run(Path(folder), "add", "-A")
+    run(Path(folder), "commit", "-q", "-m", name)
+    return run(Path(folder), "rev-parse", "HEAD")
+
+
+async def test_work_is_kept_when_its_base_is_gone(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    commit(made.path, "notes.md")
+    run(repo, "branch", "-m", "main", "trunk")
+
+    standing = await worktrees.standing(made)
+    assert (standing.ahead, standing.unknown, standing.unmerged) == (1, True, True)
+    assert not await worktrees.retire(state, made)
+    assert (Path(made.path) / "notes.md").exists()
+    # What another branch holds is not lost, whatever became of the base.
+    run(repo, "merge", "-q", made.branch)
+    assert await worktrees.retire(state, made)
+
+
+async def test_work_left_on_the_sessions_own_branch_is_kept(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    commit(made.path, "notes.md")
+    run(Path(made.path), "switch", "-q", "-c", "other", "main")
+
+    assert (await worktrees.standing(made)).ahead == 1
+    assert not await worktrees.retire(state, made)
+    assert made.branch in run(repo, "branch", "--list")
+
+
+async def test_a_commit_on_no_branch_is_kept(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    run(Path(made.path), "switch", "-q", "--detach")
+    commit(made.path, "notes.md")
+    assert not await worktrees.retire(state, made)
+    # Also when the folder was moved away: git still knows where it was.
+    shutil.move(made.path, tmp_path / "moved")
+    assert not await worktrees.retire(state, made)
+    run(tmp_path / "moved", "rev-parse", "HEAD")
+
+
+async def test_the_branch_of_a_folder_that_is_gone_is_judged_too(
+    tmp_path: Path, repo: Path
+) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    commit(made.path, "notes.md")
+    shutil.rmtree(made.path)
+
+    standing = await worktrees.standing(made)
+    assert (standing.gone, standing.ahead) == (True, 1)
+    assert not await worktrees.retire(state, made)
+    assert made.branch in run(repo, "branch", "--list")
+    run(repo, "merge", "-q", made.branch)
+    assert await worktrees.retire(state, made)
+    assert made.branch not in run(repo, "branch", "--list")
+
+
+async def test_files_the_config_hides_are_kept(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    run(repo, "config", "status.showUntrackedFiles", "no")
+    (Path(made.path) / "notes.md").write_text("new\n")
+    assert (await worktrees.standing(made)).dirty
+    assert not await worktrees.retire(state, made)
+    assert (Path(made.path) / "notes.md").exists()
+
+
+async def test_what_git_cannot_say_is_not_taken_for_nothing(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    shutil.move(repo, tmp_path / "moved")
+    standing = await worktrees.standing(made)
+    assert (standing.unknown, standing.dirty) == (True, True)
+    assert not await worktrees.retire(state, made)
+    assert not gone(made.path)
+
+
+async def test_a_tag_named_like_the_base_changes_nothing(tmp_path: Path, repo: Path) -> None:
+    run(repo, "tag", "main")
+    made = await worktrees.create(tmp_path / "state", repo)
+    assert made.base == "main"
+    commit(repo, "ours.md")
+    (Path(made.path) / "notes.md").write_text("new\n")
+    assert await worktrees.merge(made, "Notes") == 1
+    assert not (await worktrees.standing(made)).unmerged
+
+
+async def test_a_worktree_git_will_not_remove_is_kept(tmp_path: Path, repo: Path) -> None:
+    part = tmp_path / "part"
+    shutil.copytree(repo, part)
+    run(repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(part), "part")
+    run(repo, "commit", "-q", "-m", "part")
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    run(
+        Path(made.path),
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "--quiet",
+        "update",
+        "--init",
+    )
+    commit(Path(made.path) / "part", "only-here.md")
+    run(Path(made.path), "config", "submodule.part.ignore", "all")
+
+    assert not await worktrees.retire(state, made)
+    assert (Path(made.path) / "part" / "only-here.md").exists()
+    assert made.branch in run(repo, "branch", "--list")

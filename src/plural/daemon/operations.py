@@ -2,7 +2,6 @@
 (`daemon/app.py`) or a paired device (`daemon/remote/`). Who may ask for what is decided there."""
 
 import asyncio
-import contextlib
 import json
 import os
 from collections.abc import Callable
@@ -490,8 +489,7 @@ class Operations:
         self._remember_room_agent(room, None)
         if worktree is not None:
             # Work that is not merged stays where it is, on its branch: only the chat was deleted.
-            with contextlib.suppress(WorktreeError):
-                await worktrees.retire(self._state, worktree)
+            await worktrees.retire(self._state, worktree)
 
     async def _worktree(self, room: str) -> Worktree:
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
@@ -509,6 +507,8 @@ class Operations:
             "ahead": standing.ahead,
             "dirty": standing.dirty,
             "gone": standing.gone,
+            # Said only when so: an app from before it reads the rest as it always did.
+            **({"unknown": True} if standing.unknown else {}),
         }
 
     async def merge_worktree(self, room: str) -> dict[str, object]:

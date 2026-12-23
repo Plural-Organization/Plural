@@ -8,6 +8,7 @@ away when they discard it. Nothing here deletes work that is not merged unless a
 
 import asyncio
 import json
+import re
 import secrets
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -20,6 +21,8 @@ from plural.security.private import owner_only
 ROOT: Final = "worktrees"
 BRANCH_PREFIX: Final = "plural/"
 GIT_TIMEOUT_S: Final = 60.0
+_HEADS: Final = "refs/heads/"
+_COMMIT: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class WorktreeError(Exception):
@@ -44,18 +47,26 @@ class Worktree:
     def workspace(self) -> Path:
         return Path(self.path) / self.inside
 
+    @property
+    def base_ref(self) -> str:
+        """The base for git to look up: no tag or option can be meant by it."""
+        return self.base if _COMMIT.fullmatch(self.base) else f"{_HEADS}{self.base}"
+
 
 @dataclass(frozen=True, slots=True)
 class Standing:
     """How far a worktree is from its base."""
 
     ahead: int
+    """Commits the base does not have. With the base gone, those no other branch or tag has."""
     dirty: bool
     gone: bool = False
+    unknown: bool = False
+    """The base is gone, or git could not say: nothing here may be taken for merged."""
 
     @property
     def unmerged(self) -> bool:
-        return self.ahead > 0 or self.dirty
+        return self.ahead > 0 or self.dirty or self.unknown
 
 
 async def git(folder: Path | str, *args: str) -> tuple[int, str, str]:
@@ -93,6 +104,13 @@ async def _must(folder: Path | str, code: str, *args: str) -> str:
     return out
 
 
+async def _checked_out(folder: Path | str) -> str:
+    """The branch a folder is on, or nothing. Its full name is asked for: git shortens it to
+    something else when a tag has the same name."""
+    _, ref, _ = await git(folder, "symbolic-ref", "--quiet", "HEAD")
+    return ref.removeprefix(_HEADS)
+
+
 def _note(state: Path, path: Path) -> Path:
     return state / ROOT / f"{path.name}.json"
 
@@ -122,7 +140,7 @@ async def create(state: Path, folder: Path) -> Worktree:
     if status != 0:
         raise WorktreeError("no_commits", "the repository has no commit to branch from yet")
     await _refuse_programs(repo)
-    _, base, _ = await git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    base = await _checked_out(repo)
     tag = secrets.token_hex(4)
     path = state / ROOT / f"{repo.name}-{tag}"
     branch = f"{BRANCH_PREFIX}{tag}"
@@ -157,14 +175,48 @@ def _write_note(path: Path, worktree: Worktree) -> None:
         json.dump(asdict(worktree), file, indent=2)
 
 
-async def standing(worktree: Worktree) -> Standing:
+async def _resolves(folder: Path | str, ref: str) -> bool:
+    status, _, _ = await git(folder, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    return status == 0
+
+
+async def _commits(worktree: Worktree, *besides: str) -> int:
+    """How many commits the session made that `besides` does not hold: those its folder is at,
+    and those on its own branch, which the agent may have left for another one."""
+    own = f"{_HEADS}{worktree.branch}"
+    if await asyncio.to_thread(Path(worktree.path).is_dir):
+        folder, tips = worktree.path, ["HEAD"]
+    else:
+        folder, left = worktree.repo, f"worktrees/{Path(worktree.path).name}/HEAD"
+        tips = [left] if await _resolves(folder, left) else []
+    if await _resolves(folder, own):
+        tips.append(own)
+    return int(await _must(folder, "git_failed", "rev-list", "--count", *tips, "--not", *besides))
+
+
+def _elsewhere(worktree: Worktree) -> tuple[str, ...]:
+    """Every ref but the session's own branch: a commit none of them holds goes with it."""
+    return f"--exclude={worktree.branch}", "--branches", "--remotes", "--tags"
+
+
+async def _dirty(worktree: Worktree) -> bool:
+    """Whether the folder holds files git was not given, also where its config hides new ones."""
     if not await asyncio.to_thread(Path(worktree.path).is_dir):
-        return Standing(ahead=0, dirty=False, gone=True)
-    (_, count, _), (_, changed, _) = await asyncio.gather(
-        git(worktree.path, "rev-list", "--count", f"{worktree.base}..HEAD"),
-        git(worktree.path, "status", "--porcelain"),
-    )
-    return Standing(ahead=int(count) if count.isdigit() else 0, dirty=bool(changed))
+        return False
+    status = ("status", "--porcelain", "--untracked-files=all")
+    return bool(await _must(worktree.path, "git_failed", *status))
+
+
+async def standing(worktree: Worktree) -> Standing:
+    gone = not await asyncio.to_thread(Path(worktree.path).is_dir)
+    try:
+        based = await _resolves(worktree.repo, worktree.base_ref)
+        besides = (worktree.base_ref,) if based else _elsewhere(worktree)
+        ahead, dirty = await _commits(worktree, *besides), await _dirty(worktree)
+    except WorktreeError:
+        # An app that does not know `unknown` is told there is something to lose.
+        return Standing(ahead=0, dirty=True, gone=gone, unknown=True)
+    return Standing(ahead=ahead, dirty=dirty, gone=gone, unknown=not based)
 
 
 async def merge(worktree: Worktree, message: str) -> int:
@@ -178,7 +230,7 @@ async def merge(worktree: Worktree, message: str) -> int:
     ahead = (await standing(worktree)).ahead
     if ahead == 0:
         raise WorktreeError("nothing_to_merge", "the session changed nothing yet")
-    _, current, _ = await git(worktree.repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    current = await _checked_out(worktree.repo)
     if current != worktree.base:
         raise WorktreeError(
             "other_branch",
@@ -195,20 +247,28 @@ async def merge(worktree: Worktree, message: str) -> int:
     return ahead
 
 
-async def discard(state: Path, worktree: Worktree) -> None:
-    """Throw the session's work away: the worktree, its branch and the note."""
-    if await asyncio.to_thread(Path(worktree.path).is_dir):
-        await _must(worktree.repo, "discard_failed", "worktree", "remove", "--force", worktree.path)
-    else:
-        await git(worktree.repo, "worktree", "prune")
+async def _remove(state: Path, worktree: Worktree, *force: str) -> None:
+    """The folder, the branch and the note, in this order: when git refuses the first, all stay."""
+    status, _, err = await git(worktree.repo, "worktree", "remove", *force, worktree.path)
+    if status != 0 and await asyncio.to_thread(Path(worktree.path).is_dir):
+        raise WorktreeError("discard_failed", err or "git worktree remove failed")
     await git(worktree.repo, "branch", "-D", worktree.branch)
     await asyncio.to_thread(_note(state, Path(worktree.path)).unlink, missing_ok=True)
 
 
+async def discard(state: Path, worktree: Worktree) -> None:
+    """Throw the session's work away: the worktree, its branch and the note."""
+    await _remove(state, worktree, "--force")
+
+
 async def retire(state: Path, worktree: Worktree) -> bool:
     """Clear away the worktree of a session that is being deleted, when nothing would be lost:
-    its work is merged, or it made none. Otherwise it stays, with its branch. Says which."""
-    if (await standing(worktree)).unmerged:
+    every commit is held by another branch, a remote one or a tag, and no file waits for one.
+    Otherwise, and when git cannot say or refuses, it stays, with its branch. Says which."""
+    try:
+        if await _commits(worktree, *_elsewhere(worktree)) or await _dirty(worktree):
+            return False
+        await _remove(state, worktree)
+    except WorktreeError:
         return False
-    await discard(state, worktree)
     return True
