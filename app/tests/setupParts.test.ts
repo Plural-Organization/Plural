@@ -25,7 +25,8 @@ test("the first page found answers for the whole organization", async () => {
   };
   expect(await anyPage(["org", "c1", "c2"], pages({ c1: 2, c2: 1 }))).toBe(true);
   expect(asked).toEqual(["org", "c1"]);
-  expect(await anyPage(["org", "c1"], pages({ org: 0 }))).toBe(false);
+  expect(await anyPage(["org", "c1"], pages({ org: 0, c1: 0 }))).toBe(false);
+  expect(await anyPage(["org", "c1"], pages({ org: 0 }))).toBeNull();
 });
 
 test("a typed key is tried without being saved", async () => {

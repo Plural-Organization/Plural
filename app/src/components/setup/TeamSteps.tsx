@@ -11,29 +11,41 @@ import { OrgFace } from "../OrgRail";
 import { Spinner } from "../ui/spinner";
 import { Progress } from "./Learning";
 
-/** Whether any of these has a page. Asked one by one, since the first page found is the answer. */
-export async function anyPage<S>(scopes: readonly S[], pages: (scope: S) => Promise<readonly unknown[]>): Promise<boolean> {
+/** Whether any of these has a page. Asked one by one, since the first page found is the answer. Null: none seen, and not all answered. */
+export async function anyPage<S>(scopes: readonly S[], pages: (scope: S) => Promise<readonly unknown[]>): Promise<boolean | null> {
+  let missed = false;
   for (const scope of scopes) {
-    if ((await pages(scope).catch(() => [])).length > 0) return true;
+    const found = await pages(scope).catch(() => null);
+    if (found === null) missed = true;
+    else if (found.length > 0) return true;
   }
-  return false;
+  return missed ? null : false;
 }
+
+const AGAIN_MS = 60_000;
 
 /** What the steps need beyond the organization's channels, people and rooms.
  * `tick` changes with every poll of the organization. The pages are not asked for again on it: writing one leaves this screen. */
 function useExtras(organization: string, channels: readonly HubChannel[] | null, tick: unknown): { pages: boolean; plural: boolean } | null {
   const [pages, setPages] = useState<boolean | null>(null);
+  const [again, setAgain] = useState(0);
   const [plural, setPlural] = useState<boolean | null>(null);
   const ids = channels?.map((channel) => channel.id).join(",") ?? null;
   useEffect(() => {
     if (ids === null) return;
     let alive = true;
     const scopes = [{ organization }, ...ids.split(",").filter(Boolean).map((channel) => ({ channel }))];
-    void anyPage(scopes, (scope) => hub().context(scope)).then((found) => alive && setPages(found));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void anyPage(scopes, (scope) => hub().context(scope)).then((found) => {
+      if (!alive) return;
+      setPages(found === true);
+      if (found === null) timer = setTimeout(() => setAgain((count) => count + 1), AGAIN_MS);
+    });
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
-  }, [organization, ids]);
+  }, [organization, ids, again]);
   useEffect(() => {
     if (plural === true) return;
     let alive = true;

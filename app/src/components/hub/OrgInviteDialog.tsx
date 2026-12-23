@@ -76,7 +76,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
   name: string;
   onSignIn: () => void;
   onOpen: (organization: string) => void;
-  /** `over` false: the invite was not answered, so it is kept for the next time the app opens. */
+  /** `over` false: the invite was not answered, so it is kept and shown again when the page loads anew. */
   onClose: (over: boolean) => void;
 }) {
   const { preview, problem, over, busy, join } = useInvite(code, signedIn, name);
