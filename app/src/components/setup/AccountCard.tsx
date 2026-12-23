@@ -309,12 +309,13 @@ function LinkComputer({ known, onLinked }: { known: Machine[] | null; onLinked: 
   const [problem, setProblem] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const [before, setBefore] = useState<Machine[]>([]);
+  // Null when the list was not known yet: the first answer is then what new ones are told by.
+  const [before, setBefore] = useState<Machine[] | null>(null);
 
   const open = () => {
     setProblem(null);
     setLinked(false);
-    setBefore(known ?? []);
+    setBefore(known);
     shell()
       .createClaim()
       .then(setClaim, (error: unknown) => setProblem(reason(error)));
@@ -327,7 +328,8 @@ function LinkComputer({ known, onLinked }: { known: Machine[] | null; onLinked: 
       void shell()
         .machines()
         .then((list) => {
-          if (appeared(before, list)) {
+          if (before === null) setBefore(list);
+          else if (appeared(before, list)) {
             setLinked(true);
             void onLinked();
           }

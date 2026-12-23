@@ -29,7 +29,7 @@ export function useReport(): string | null {
 }
 
 const PATH = /(^|[\s(=:])(?:~|[a-z]:)?[\\/](?!v1\/)(?:[^\s'"`”(),;:]| (?=[^'"`”(),;:\n]{0,200}[\\/]))+/gi;
-// Of two parts at least, the last one a file's name or the first a known kind of folder: "and/or" is no path.
+// Ends in a file's name, with its extension: "and/or" is no path.
 const RELATIVE = /(^|[\s'"`“(=:])(?:\.{1,2}[\\/])?(?:[\p{L}\p{N}@._+-]{1,100}[\\/]){1,20}[\p{L}\p{N}@_+-][\p{L}\p{N}@._+-]{0,100}\.[a-z][a-z0-9]{0,9}(?![\p{L}\p{N}./\\])/giu;
 
 /** An error's words without what may be private in them: links, addresses, keys, session ids and paths. Of a stack the file's name and place stay. */
