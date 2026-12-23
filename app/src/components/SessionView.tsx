@@ -38,7 +38,7 @@ import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
-import { rememberFolderId, setReach, startRoom } from "~/state/rooms";
+import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened } from "~/state/rooms";
 import { showTerminals, useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
 import { useSession } from "~/session/useSession";
@@ -372,7 +372,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       const report = await runTask(parseLink(local.hostLink), name, question ? questionPrompt(text, asker) : taskPrompt(text, asker), (line) => {
         setRuns((current) => ({ ...current, [taskId]: { lines: [...(current[taskId]?.lines ?? []), line].slice(-20), error: null } }));
         send({ type: "delegation.progress", delegation_id: taskId, line: line.slice(0, 300) });
-      }, controller.signal, question);
+      }, controller.signal, question, () => {
+        // The report is all it was for, unless this person has opened it.
+        if (!wasOpened(local.room)) void stopRoom(local).catch(() => undefined);
+      });
       send({ type: "delegation.finish", delegation_id: taskId, report: report.slice(0, 60_000) });
       notify(title || "Plural", question ? "Your agent answered a question from the room." : "Your agent finished the task and reported back.");
     } catch (error) {

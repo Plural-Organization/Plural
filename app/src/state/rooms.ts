@@ -185,6 +185,9 @@ export function touch(room: string): void {
   used.set(room, Date.now());
 }
 
+/** Whether this person has had it on screen since the app started. */
+export const wasOpened = (room: string): boolean => used.has(room);
+
 /** The rooms to end so one more fits, the ones looked at longest ago first; never `keep`, never a terminal's. */
 export function roomsToEnd(hosted: readonly Hosted[], keep: string | null): Hosted[] {
   const mine = hosted.filter((room) => !room.external);
