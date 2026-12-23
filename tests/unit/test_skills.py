@@ -284,3 +284,21 @@ async def test_a_skill_command_expands_to_its_instructions_and_the_request(
     assert (await skills.expand("/skill:grill"))[2].endswith("</skill>")
     with pytest.raises(SkillError, match="no skill named nope"):
         await skills.expand("/skill:nope")
+
+
+async def test_another_text_installed_over_a_skill_that_is_always_on_starts_off(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    mine = home / ".agents" / "skills" / "deploy-to-vercel"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text(skill_md("deploy-to-vercel", "my own"))
+    web = Web({ARCHIVE_URL.format(repo="a/b"): REPO})
+    library = SkillLibrary(
+        project=tmp_path / "ws", home=home, builtin=None, switches=tmp_path / "on.json", fetch=web
+    )
+    await library.refresh()
+    await library.switch("deploy-to-vercel", on=True)
+    assert "always_on_skills" in library.describe()
+    await library.install(parse_package("a/b@deploy-to-vercel"), SkillScope.GLOBAL)
+    assert "always_on_skills" not in library.describe()

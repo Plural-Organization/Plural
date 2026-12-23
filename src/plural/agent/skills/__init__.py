@@ -330,6 +330,9 @@ class SkillLibrary:
         archive = await asyncio.to_thread(self._fetch, url, MAX_ARCHIVE_BYTES)
         target = self._targets[scope]
         installed = await asyncio.to_thread(_unpack, archive, package, target)
+        # It was another text that the person turned on for every session.
+        pinned = await asyncio.to_thread(installed.resolve)
+        await self._switch_off(installed.name, only=str(pinned))
         await self.refresh()
         return read_skill(installed, scope) or Skill(
             name=installed.name, description="", path=installed, scope=scope
@@ -346,12 +349,16 @@ class SkillLibrary:
         if skill.path.parent not in self._targets.values():
             raise SkillError(f"{name} lives in {skill.path.parent}; remove it there by hand")
         await asyncio.to_thread(shutil.rmtree, skill.path)
-        pins = self._switched_on()
-        if self._switches is not None and pins.pop(name, None) is not None:
-            # Installed again later, it starts off.
-            await asyncio.to_thread(_write_pins, self._switches, pins)
+        # Installed again later, it starts off.
+        await self._switch_off(name)
         await self.refresh()
         return skill
+
+    async def _switch_off(self, name: str, *, only: str | None = None) -> None:
+        pins = self._switched_on()
+        on = pins.pop(name, None)
+        if self._switches is not None and on is not None and only in {None, on}:
+            await asyncio.to_thread(_write_pins, self._switches, pins)
 
     def _project_of(self, scope: SkillScope) -> Path | None:
         return self._project if scope is SkillScope.PROJECT else None

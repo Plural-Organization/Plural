@@ -104,7 +104,10 @@ TEAM_CONTENT: frozenset[str] = frozenset(
 HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
 # What outlives the run: the host answers for each one, in every mode. A yes to what this run does
 # is not a yes to what every later session of the project reads.
-STANDING: Final[Mapping[str, str]] = {"remember": "every later session here will read it"}
+STANDING: Final[Mapping[str, str]] = {
+    "remember": "every later session here will read it",
+    "skill_install": "later sessions will follow it",
+}
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.
 HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
