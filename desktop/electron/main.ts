@@ -202,6 +202,12 @@ function createWindow(): BrowserWindow {
   window.on("enter-full-screen", fullScreen);
   window.on("leave-full-screen", fullScreen);
   window.webContents.on("did-finish-load", fullScreen);
+  // Off the Mac the app ends with its window: asked once it is closed, a no would leave the app without one.
+  window.on("close", (event) => {
+    if (process.platform === "darwin" || quitting || systemEnds()) return;
+    agreed = endsRunning();
+    if (!agreed) event.preventDefault();
+  });
   window.on("closed", () => {
     if (main === window) main = null;
     terminals.detachAll();
@@ -686,10 +692,12 @@ function endsRunning(): boolean {
 }
 
 let quitting = false;
+/** The person said yes as they closed the window, which then quits the app. */
+let agreed = false;
 app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
-  if (!systemEnds() && !endsRunning()) {
+  if (!systemEnds() && !agreed && !endsRunning()) {
     reopen = false;
     return;
   }
