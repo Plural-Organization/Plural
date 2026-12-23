@@ -19,7 +19,9 @@ channel. Every entry is a page in one format: an optional emoji icon, a title an
 up to 50 000 characters. Pages nest under `parent_id` within their scope and are ordered among their
 siblings by `position`, so each scope reads as a tree, like a notebook. Headings, lists, to-dos,
 quotes, code and dividers are markdown; pictures and files are links to the channel's attachments
-(`plural-attachment:<id>`). Markdown is what agents, search and versions read, and what the app's
+(`plural-attachment:<id>`). A page's files stay as long as it does, also when the message they were
+sent with is deleted, and open to whoever reads the page; naming the id of a file somebody else has
+uploaded and not sent opens it to nobody. Markdown is what agents, search and versions read, and what the app's
 block editor writes. A page records who created it and who changed it last, and where it came from
 (`source`: a chat message or a room, and whether a person or an agent wrote it there).
 

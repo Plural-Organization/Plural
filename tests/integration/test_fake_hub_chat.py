@@ -295,6 +295,70 @@ def test_a_picture_or_a_voice_message_is_uploaded_then_sent_once() -> None:
     assert code(hub.send("a_own", "POST", upload, bad)) == "bad_attachment"
 
 
+def put(hub: Hub, who: str, channel: str) -> Any:
+    body = {"kind": "image", "name": "a.png", "mime": "image/png", "data": PNG}
+    return hub.send(who, "POST", f"/v1/channels/{channel}/attachments", body)
+
+
+def test_an_unsent_upload_is_its_uploaders_and_not_kept_for_ever() -> None:
+    hub, _, channel = org_with_two()
+    file = f"/v1/attachments/{put(hub, 'a_own', channel).json()['id']}"
+    assert hub.send("a_own", "GET", file).status_code == 200
+    assert hub.send("a_bob", "GET", file).status_code == 404
+    for _ in range(19):
+        assert put(hub, "a_own", channel).status_code == 201
+    assert code(put(hub, "a_own", channel)) == "too_many_unsent"
+    hub.now += timedelta(hours=25)
+    assert put(hub, "a_own", channel).status_code == 201
+    assert hub.send("a_own", "GET", file).status_code == 404
+
+
+def test_a_pages_files_open_to_its_readers_and_stay_with_it() -> None:
+    hub, _, channel = org_with_two()
+    pages = f"/v1/channels/{channel}/context"
+
+    def page(who: str, *files: str) -> Any:
+        body = " ".join(f"![a](plural-attachment:{name})" for name in files)
+        return hub.send(who, "POST", pages, {"title": "Map", "body": body}).json()
+
+    def seen(who: str, name: str) -> int:
+        return hub.send(who, "GET", f"/v1/attachments/{name}").status_code
+
+    mine, theirs, said = (
+        put(hub, who, channel).json()["id"] for who in ("a_own", "a_bob", "a_own")
+    )
+    message = say(hub, "a_own", channel, "", attachments=[said]).json()["id"]
+    shown = page("a_own", mine, theirs, said)
+    # Naming somebody else's unsent file shows it to nobody.
+    assert (seen("a_bob", mine), seen("a_own", theirs)) == (200, 404)
+    hub.now += timedelta(hours=25)
+    put(hub, "a_own", channel)
+    hub.send("a_own", "DELETE", f"/v1/messages/{message}")
+    assert (seen("a_bob", mine), seen("a_bob", said)) == (200, 200)
+
+    hub.send("a_own", "PATCH", f"/v1/context/{shown['id']}", {"status": "archived"})
+    assert hub.send("a_own", "DELETE", f"/v1/context/{shown['id']}").status_code == 204
+    assert (seen("a_own", mine), seen("a_own", said)) == (404, 404)
+
+
+def test_who_is_removed_while_waiting_hears_no_more() -> None:
+    import threading
+    import time
+
+    hub, org, channel = org_with_two()
+    path = f"/v1/orgs/{org}/events?after={events(hub, 'a_bob', org)['cursor']}&wait=10"
+    got: list[int] = []
+    waiting = threading.Thread(
+        target=lambda: got.append(hub.send("a_bob", "GET", path).status_code)
+    )
+    waiting.start()
+    time.sleep(0.3)
+    assert hub.remove("a_own", org, "a_bob").status_code == 204
+    say(hub, "a_own", channel, "just us now")
+    waiting.join(timeout=5)
+    assert got == [404]
+
+
 def test_a_profile_takes_a_banner_picture_and_a_theme() -> None:
     hub = Hub()
     hub.org("a_own")

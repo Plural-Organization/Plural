@@ -38,6 +38,7 @@ from plural.protocol.hub import (
 if TYPE_CHECKING:
     from plural.fake_hub.app import FakeHub
 
+_FILE = re.compile(r"plural-attachment:(\w+)")
 _WORD = re.compile(r"\w{2,}", re.UNICODE)
 HITS = 20
 SNIPPET = 240
@@ -60,6 +61,8 @@ class Context:
         self.hub = hub
         self.entries: dict[str, ContextEntry] = {}
         self.revisions: dict[str, list[ContextRevision]] = {}
+        # The files each page shows: open to whoever reads it, and kept as long as it is.
+        self.files: dict[str, set[str]] = {}
 
     # -- helpers ---------------------------------------------------------------------------------
 
@@ -67,6 +70,22 @@ class Context:
         from plural.fake_hub.app import FakeHubError
 
         return FakeHubError(status, code, message)
+
+    def shows(self, attachment_id: str) -> bool:
+        return any(attachment_id in shown for shown in self.files.values())
+
+    def _show(self, entry: ContextEntry, before: str) -> None:
+        """Naming an id opens nobody's unsent upload: a file has to be open to the others already,
+        or be put there now by whoever uploaded it. A direct message's file never goes on a page."""
+        chat = self.hub.chat
+        added = set(_FILE.findall(entry.body)) - set(_FILE.findall(before))
+        for name in _FILE.findall(entry.body):
+            found = chat.files.get(name)
+            channel = self.hub.channels.get(found[0].channel_id) if found else None
+            if found is None or channel is None or channel.organization_id != entry.organization_id:
+                continue
+            if chat.opened(name) or (name in added and found[2] == entry.updated_by):
+                self.files.setdefault(entry.id, set()).add(name)
 
     def _scope(self, organization_id: str, channel_id: str | None) -> list[ContextEntry]:
         return [
@@ -104,6 +123,7 @@ class Context:
             and entry.updated_at - last.edited_at <= timedelta(seconds=CONTEXT_VERSION_GAP_S)
         ):
             kept.pop()
+        self._show(entry, self.entries[entry.id].body if entry.id in self.entries else "")
         entry = entry.model_copy(update={"version": len(kept) + 1})
         kept.append(
             ContextRevision(
@@ -295,6 +315,7 @@ class Context:
     def _drop(self, entry: ContextEntry) -> None:
         for child in self._children(entry):
             self._drop(child)
+        self.hub.chat.release(self.files.pop(entry.id, ()))
         self.entries.pop(entry.id, None)
         self.revisions.pop(entry.id, None)
         self.hub.chat._emit(
@@ -306,6 +327,7 @@ class Context:
         for entry in [e for e in self.entries.values() if e.organization_id == organization_id]:
             self.entries.pop(entry.id, None)
             self.revisions.pop(entry.id, None)
+            self.files.pop(entry.id, None)
 
     async def history(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
