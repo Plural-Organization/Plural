@@ -8,6 +8,7 @@ import { lang, t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
 import { suggestions, type CommandHint } from "~/lib/commands";
+import { onScreen } from "~/lib/onScreen";
 import { loadHistory, recall, saveHistory } from "~/lib/promptHistory";
 import { keysText } from "~/lib/shortcuts";
 import { cn, isMacPlatform } from "~/lib/utils";
@@ -301,18 +302,17 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   // Hidden sessions stay mounted, so only the composer on screen listens.
   const root = useRef<HTMLDivElement>(null);
   const shortcut = useShortcutKeys();
-  useShortcuts({ voice: () => disabled === null && root.current?.offsetParent != null && voice.toggle() });
+  useShortcuts({ voice: () => disabled === null && onScreen(root.current) && voice.toggle() });
   const holdToTalk = usePreferences().holdToTalk;
   useEffect(() => {
     let hold: ReturnType<typeof setTimeout> | null = null;
     let holding = false;
-    const onScreen = () => root.current?.offsetParent != null;
     const disarm = () => {
       if (hold !== null) clearTimeout(hold);
       hold = null;
     };
     const down = (event: globalThis.KeyboardEvent) => {
-      if (disabled !== null || !onScreen()) return;
+      if (disabled !== null || !onScreen(root.current)) return;
       if (event.key === "Escape" && (voice.phase === "recording" || voice.phase === "starting")) {
         event.preventDefault();
         voice.cancel();

@@ -1,5 +1,6 @@
 // Moving around from the keyboard: the sidebar's rows (`data-nav`), the rooms opened last, and the organizations.
 import { useEffect, useRef } from "react";
+import { DIALOGS } from "~/lib/onScreen";
 
 export type NavCommand =
   | { to: "row"; step: 1 | -1; unread?: true }
@@ -78,7 +79,7 @@ export function useNavKeys(options: {
         picked = null;
         return;
       }
-      if (event.defaultPrevented || event.isComposing || document.querySelector("[role=dialog], [role=alertdialog]") !== null) return;
+      if (event.defaultPrevented || event.isComposing || document.querySelector(DIALOGS) !== null) return;
       const now = latest.current;
       const command = navCommand(event, { writing: writing(event.target), desktop: now.desktop });
       if (command === null) return;

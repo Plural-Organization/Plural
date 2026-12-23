@@ -47,6 +47,7 @@ import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
 import { answersItself, questionPrompt } from "~/session/questions";
 import { useSetupContext } from "~/state/context";
 import { TaskBanner, type TaskRun } from "./chat/AgentAsks";
+import { onScreen } from "~/lib/onScreen";
 import { useKeepShown } from "~/session/shownRequest";
 import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
@@ -794,15 +795,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, []);
   // The header's toggles from the keyboard, in the session on screen only (hidden ones stay mounted).
   const root = useRef<HTMLDivElement>(null);
-  const onScreen = () => root.current?.offsetParent != null;
   const toggleTerminal = terminalRoom === null ? null : () => showTerminals(terminalRoom, !terminals.shown);
   const shortcut = useShortcutKeys();
   useShortcuts({
-    board: () => onScreen() && toggleCanvas("board"),
-    preview: () => onScreen() && (state.preview !== null || isHost) && toggleCanvas("preview"),
-    details: () => onScreen() && showDetails(details === null ? "people" : null),
-    // Under a channel the session is not what the person sees.
-    terminal: (event) => toggleTerminal !== null && !event.repeat && onScreen() && root.current?.closest("[inert]") === null && toggleTerminal(),
+    board: () => onScreen(root.current) && toggleCanvas("board"),
+    preview: () => onScreen(root.current) && (state.preview !== null || isHost) && toggleCanvas("preview"),
+    details: () => onScreen(root.current) && showDetails(details === null ? "people" : null),
+    terminal: (event) => toggleTerminal !== null && !event.repeat && onScreen(root.current) && toggleTerminal(),
   });
 
   const requests = useKeepShown(waitingRequests(state, isHost, approver, projection.meId));

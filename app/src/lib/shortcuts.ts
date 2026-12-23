@@ -55,6 +55,9 @@ function keyOf(event: Press): string | null {
   return /^(?:Key([A-Z])|Digit(\d))$/.exec(event.code)?.slice(1).find(Boolean) ?? PUNCTUATION[event.code] ?? null;
 }
 
+/** The letter a bare key stands for in any layout: a press of "y" types "н" on a Russian one. */
+export const letterOf = (event: Press): string => (event.shiftKey ? null : keyOf(event)?.toLowerCase()) ?? event.key;
+
 /** The keys pressed, or null while only modifiers are down or the key cannot be in a shortcut. */
 export function pressed(event: Press, mac: boolean): string | null {
   const key = keyOf(event);
