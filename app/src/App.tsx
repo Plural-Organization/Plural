@@ -44,6 +44,7 @@ import { StartingView } from "./components/StartingView";
 import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
+import { forgetEdits } from "./state/fileEdits";
 import { JoinDialog } from "./components/JoinDialog";
 import { OrgInviteDialog } from "./components/hub/OrgInviteDialog";
 import { CloneDialog, GithubMark } from "./components/CloneDialog";
@@ -761,6 +762,7 @@ export function App() {
       if (active === room) setActive(null);
       forgetBranch(room);
       forgetParked(room);
+      forgetEdits(room);
       setDeleting(null);
       void refresh();
       // The daemon took a shared room off the hub as it deleted it: its row goes now, not after the next poll.

@@ -1,9 +1,19 @@
 import { DaemonError, type SessionFile } from "@plural/client";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { indentOf, leading, shiftLines } from "~/lib/indent";
-import { beginEdit, changeEdit, editOf, endEdit, isConflict, isUnsaved, saveEdit } from "~/state/fileEdits";
+import { beginEdit, changeEdit, editOf, endEdit, forgetEdits, isConflict, isUnsaved, saveEdit, unsavedFiles } from "~/state/fileEdits";
 
 vi.mock("~/platform", () => ({ daemon: () => null }));
+
+const stored = new Map<string, string>();
+const storage = { get length() { return stored.size; }, key: (at: number) => [...stored.keys()][at] ?? null, getItem: (name: string) => stored.get(name) ?? null, setItem: (name: string, value: string) => void stored.set(name, value), removeItem: (name: string) => void stored.delete(name) };
+vi.stubGlobal("localStorage", storage);
+beforeEach(() => stored.clear());
+/** The module as the page finds it after a reload: nothing in memory, the storage as it was. */
+const reloaded = async () => {
+  vi.resetModules();
+  return import("~/state/fileEdits");
+};
 
 const file = (text: string, version: string | null = "v1"): SessionFile => ({ path: "a.go", text, truncated: false, version });
 const disk = (save: (file: { path: string; text: string; version: string }) => Promise<{ version: string }>, now = file("")) => ({
@@ -39,6 +49,49 @@ test("a file someone else changed is replaced only when asked, and the change is
   await saveEdit("r2", "a.go", true, files);
   expect(files.saveSessionFile).toHaveBeenCalledWith("r2", { path: "a.go", text: "mine, changed\n", version: "v5" });
   expect(isUnsaved(editOf("r2", "a.go")!)).toBe(false);
+});
+
+test("what was typed is there after a reload, and the file changed meanwhile is still not written over", async () => {
+  beginEdit("r5", file("one\r\ntwo\r\n"));
+  changeEdit("r5", "a.go", "one\nmine\n");
+  const page = await reloaded();
+  expect(page.unsavedFiles("r5")).toEqual([{ path: "a.go", text: "one\nmine\n" }]);
+  expect(page.unsavedFiles("r6")).toEqual([]);
+  expect(page.beginEdit("r5", file("theirs\r\n", "v2"))).toBe(true);
+  expect(page.isUnsaved(page.editOf("r5", "a.go")!)).toBe(true);
+  const files = disk(async () => ({ version: "v3" }));
+  await page.saveEdit("r5", "a.go", false, files);
+  expect(files.saveSessionFile).toHaveBeenCalledWith("r5", { path: "a.go", text: "one\r\nmine\r\n", version: "v1" });
+  expect(stored.size).toBe(0);
+});
+
+test("nothing is kept of a change that was thrown away or whose session is gone", async () => {
+  for (const room of ["r7", "r8", "r80"]) {
+    beginEdit(room, file("one\n"));
+    expect([...stored.keys()].join()).not.toContain(`${room}\n`);
+    changeEdit(room, "a.go", "mine\n");
+  }
+  endEdit("r7", "a.go");
+  forgetEdits("r8");
+  const page = await reloaded();
+  expect(["r7", "r8", "r80"].map((room) => page.unsavedFiles(room).length)).toEqual([0, 0, 1]);
+  forgetEdits("r80");
+});
+
+test("with the storage full or blocked the change lasts as long as the window, and big ones make way for the last", () => {
+  vi.stubGlobal("localStorage", { ...storage, setItem: () => { throw new Error("full"); } });
+  beginEdit("r9", file("one\n"));
+  changeEdit("r9", "a.go", "mine\n");
+  expect(editOf("r9", "a.go")!.text).toBe("mine\n");
+  endEdit("r9", "a.go");
+  vi.stubGlobal("localStorage", storage);
+  for (const room of ["big1", "big2", "big3"]) {
+    beginEdit(room, file("one\n"));
+    changeEdit(room, "a.go", "x".repeat(900_000));
+  }
+  expect([...stored.keys()].map((name) => /big\d/.exec(name)![0])).toEqual(["big2", "big3"]);
+  expect(editOf("big1", "a.go")!.text).toHaveLength(900_000);
+  for (const room of ["big1", "big2", "big3"]) endEdit(room, "a.go");
 });
 
 test("a saved file opened again shows what the agent wrote to it since", () => {

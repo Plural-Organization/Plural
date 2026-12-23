@@ -1,7 +1,7 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
 import { lang, t } from "~/i18n";
-import { beginEdit, editOf, endEdit } from "~/state/fileEdits";
+import { beginEdit, editOf, endEdit, unsavedFiles } from "~/state/fileEdits";
 import { notify, usePreferences } from "~/state/preferences";
 import {
   DaemonError,
@@ -72,7 +72,7 @@ import type { Restoring } from "./chat/Timeline";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
-import { canvasDocs, langOf, type CanvasDoc } from "~/lib/canvas";
+import { canvasDocs, fileDoc, type CanvasDoc } from "~/lib/canvas";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile, type FileOpener } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
@@ -211,17 +211,18 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const { projection, feed, connection, invite, send } = session;
   // The preview or the board, beside the chat.
   const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 560, 360, 1100);
-  const [canvas, setCanvas] = useState<CanvasTab | null>(null);
+  // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
+  // The ones with changes not saved yet are open again after a reload.
+  const [files, setFiles] = useState<CanvasDoc[]>(() => (hosted === null ? [] : unsavedFiles(room).map(({ path, text }) => fileDoc(path, text))));
+  const [canvas, setCanvas] = useState<CanvasTab | null>(files.length > 0 ? "doc" : null);
   // The documents of the session; every client reads the same feed, so everyone gets the same ones.
   const site = useMemo(() => siteFiles(feed.items), [feed.items]);
   const docs = useMemo(() => canvasDocs(feed.items, site), [feed.items, site]);
-  const [docId, setDocId] = useState<string | null>(null);
+  const [docId, setDocId] = useState<string | null>(files.at(-1)?.id ?? null);
   const openDoc = useCallback((id: string) => {
     setDocId(id);
     setCanvas("doc");
   }, []);
-  // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
-  const [files, setFiles] = useState<CanvasDoc[]>([]);
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   // Shows the room's folder in Finder, and says so when it cannot.
   const reveal = (room: string) =>
@@ -243,13 +244,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             void daemon()
               .sessionFile(room, path)
               .then((found) => {
-                const id = `file:${found.path}`;
-                const lang = langOf(found.path);
-                const text = found.truncated ? `${found.text}\n…` : found.text;
-                const doc: CanvasDoc = { id, title: found.path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path: found.path, ...(line === null ? {} : { line }) };
-                setFiles((current) => [...current.filter((item) => item.id !== id), doc]);
+                const doc = fileDoc(found.path, found.truncated ? `${found.text}\n…` : found.text, line);
+                setFiles((current) => [...current.filter((item) => item.id !== doc.id), doc]);
                 if (how === "done") endEdit(room, found.path);
-                openDoc(id);
+                openDoc(doc.id);
                 if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
               })
               .catch((error: unknown) => {
