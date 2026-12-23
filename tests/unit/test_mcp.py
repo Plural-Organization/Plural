@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.agent.mcp import (
     BROWSER_SERVER,
@@ -21,6 +22,8 @@ from plural.agent.mcp import (
     read_tool_cache,
     tool_name,
     write_approvals,
+    write_config,
+    write_disabled_builtins,
     write_tool_cache,
 )
 from plural.agent.tools.base import ToolError
@@ -66,6 +69,25 @@ def test_config_reads_the_claude_code_format(tmp_path: Path) -> None:
     assert set(servers) == {"plane", "linear"}
     assert servers["plane"].transport == "stdio"
     assert servers["linear"].transport == "http"
+
+
+@unix_only
+def test_the_persons_own_servers_are_closed_to_others_and_a_projects_file_is_left_as_it_is(
+    tmp_path: Path,
+) -> None:
+    spec = ServerSpec(url="https://mcp.example", headers={"Authorization": "Bearer one"})
+    own, project = tmp_path / "mcp.json", tmp_path / ".mcp.json"
+    for path in (own, project):
+        path.write_text('{"kept": 1}')
+        path.chmod(0o644)
+        write_config(path, {"docs": spec})
+        assert read_config(path) == {"docs": spec}
+        assert json.loads(path.read_text())["kept"] == 1
+    assert own.stat().st_mode & 0o777 == 0o600
+    assert project.stat().st_mode & 0o777 == 0o644
+    own.unlink()
+    write_disabled_builtins(own, ["playwright"])
+    assert own.stat().st_mode & 0o777 == 0o600
 
 
 def test_import_finds_claude_code_and_cursor_servers(tmp_path: Path) -> None:

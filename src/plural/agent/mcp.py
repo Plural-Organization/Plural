@@ -31,6 +31,7 @@ from plural.agent.tools.core.bash import sandbox_env, settle_login_path
 from plural.agent.tools.truncation import truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
 from plural.security.locks import lock as take_lock
+from plural.security.private import owner_only
 
 if TYPE_CHECKING:
     from mcp import Client
@@ -181,8 +182,17 @@ def write_config(path: Path, servers: Mapping[str, ServerSpec]) -> None:
     data["mcpServers"] = {
         name: spec.model_dump(exclude_defaults=True) for name, spec in servers.items()
     }
+    _write(path, data)
+
+
+def _write(path: Path, data: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    with path.open("w", encoding="utf-8") as file:
+        if path.name != PROJECT_FILE:
+            # The person's own servers, with the keys they are called with. A project's file is
+            # the team's and keeps the rights it has.
+            owner_only(file.fileno())
+        file.write(json.dumps(data, indent=2) + "\n")
 
 
 def _raw(path: Path) -> dict[str, object]:
@@ -202,8 +212,7 @@ def disabled_builtins(path: Path) -> frozenset[str]:
 def write_disabled_builtins(path: Path, names: Iterable[str]) -> None:
     data = _raw(path)
     data[BUILTINS_OFF] = sorted(names)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _write(path, data)
 
 
 def read_approvals(path: Path) -> set[str]:
