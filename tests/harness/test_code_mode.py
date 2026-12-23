@@ -2,6 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, turn
 
@@ -130,6 +131,24 @@ async def test_a_failing_command_returns_its_output_to_the_code(tmp_path: Path) 
         await code_mode.close()
     end = next(event for event in events if isinstance(event, ToolEnd))
     assert end.result.content == "true"
+
+
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [('{"a"}', "a"), ("b'abc'", "abc"), ('{("a", 1): 2}', "('a', 1): 2")],
+)
+async def test_code_may_end_with_a_value_json_has_not(
+    tmp_path: Path, code: str, shown: str
+) -> None:
+    provider = FakeProvider([use_tool("run_code", code=code), reply("done")])
+    loop, code_mode = await folded_loop(tmp_path, provider, StubGate())
+    try:
+        events = await collect(loop, turn("go"))
+    finally:
+        await code_mode.close()
+    end = next(event for event in events if isinstance(event, ToolEnd))
+    assert not end.result.is_error
+    assert shown in end.result.content
 
 
 def test_a_sandbox_that_is_only_half_there_stops_the_host_with_a_fix() -> None:

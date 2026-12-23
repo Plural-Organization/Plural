@@ -27,6 +27,13 @@ log = structlog.get_logger(__name__)
 ABORTED = "Not executed: run aborted"
 
 
+def _failed(tool: str, error: Exception) -> ToolResult:
+    """One call that fails, for whatever reason, is a result the model reads: the run goes on."""
+    if not isinstance(error, (ToolError, SandboxError, OSError, UnicodeError)):
+        log.error("tool.failed", tool=tool, exc_info=error)
+    return ToolResult(f"{type(error).__name__}: {error}", is_error=True)
+
+
 class ToolRunner:
     def __init__(
         self,
@@ -222,6 +229,8 @@ class ToolRunner:
                 result = ToolResult(f"Denied: {verdict.reason}", is_error=True)
         except Interrupted:
             result = ToolResult(ABORTED, is_error=True)
+        except Exception as error:
+            result = _failed(prepared.name, error)
         # A file name on Linux need not be UTF-8, and a result with one in it is stored and sent.
         result = replace(result, content=whole(result.content))
         done = time.monotonic()
@@ -329,10 +338,12 @@ class ToolRunner:
     ) -> ToolResult:
         try:
             return await interruptible(prepared.execute(ctx), cancel, self._timeout_s)
+        except Interrupted:
+            raise
         except TimedOut:
             return ToolResult("Tool timed out", is_error=True)
-        except (ToolError, SandboxError, OSError, UnicodeError) as error:
-            return ToolResult(f"{type(error).__name__}: {error}", is_error=True)
+        except Exception as error:
+            return _failed(prepared.name, error)
 
     def skip(self, call: ToolCallRequest, reason: str) -> tuple[ToolStart, ToolEnd]:
         view = ToolCallView(id=call.id, name=call.name, risk=ToolRisk.EXEC, args=call.args)

@@ -132,6 +132,14 @@ def signature(schema: ToolSchema, *, full: bool = False) -> str:
     return f'{head}\n    """{text}"""'
 
 
+def _text(value: object) -> str:
+    """What the code's last line gave, in JSON where it can be: a set or a date is Python's own."""
+    try:
+        return json.dumps(value, ensure_ascii=False, default=repr)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
 class CodeMode:
     """Gives the registry its `run_code` tool. `start` before the first model call."""
 
@@ -252,7 +260,7 @@ class CodeMode:
                 is_error=True,
             )
         value = returned.return_value if isinstance(returned, ToolReturn) else returned
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        text = value if isinstance(value, str) else _text(value)
         shown = truncate_tail(text, max_bytes=CODE_MAX_BYTES, full=ctx.outputs)
         unseen = "".join(aside for aside in self._asides if aside.strip() not in shown)
         return ToolResult(shown + unseen)

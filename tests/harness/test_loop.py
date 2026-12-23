@@ -211,6 +211,22 @@ async def test_half_of_an_emoji_waits_for_the_other_half(tmp_path: Path) -> None
         request.model_dump_json()
 
 
+async def test_a_call_that_breaks_is_a_result_and_the_run_goes_on(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("read", "c1", path="a\0b"),
+            use_tool("bash", "c2", command="echo \0"),
+            reply("I see."),
+        ]
+    )
+    events = await collect(make_loop(tmp_path, provider, StubGate()), turn("go"))
+    ends = [event.result for event in events if isinstance(event, ToolEnd)]
+    assert [end.is_error for end in ends] == [True, True]
+    assert all("embedded null" in end.content for end in ends)
+    assert isinstance(events[-1], RunEnd)
+    assert events[-1].reason is RunEndReason.STOP
+
+
 async def test_a_file_name_that_is_not_utf8_does_not_break_what_is_sent_next(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
