@@ -17,7 +17,9 @@ by whatever runs there. The owner decided (open decisions 1, 2 and 4):
 ## Decision
 
 - A `Connector` is an MCP server address with an optional key, kept on the hub and never given
-  back. It belongs to the organization (`owner_account_id` none) or to one person.
+  back. It belongs to the organization (`owner_account_id` none) or to one person. Some services
+  sign in by the address itself, so only whoever may change the connector gets the whole of it;
+  the others get its scheme, host and port.
 - A channel's creator or an admin turns the organization's connectors on for the channel.
 - The hub speaks MCP to each connector. The room's host asks
   `GET /v1/channels/{c}/rooms/{r}/connector-tools?people=…` for the tools of the channel's

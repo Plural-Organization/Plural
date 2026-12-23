@@ -10,6 +10,7 @@ connector itself, so a room's host gets tools and results and never an address's
 
 import asyncio
 import ipaddress
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -138,6 +139,14 @@ class McpUpstream:
 
 def _admin(member: OrgMember) -> bool:
     return member.role in (OrgRole.OWNER, OrgRole.ADMIN)
+
+
+def server_of(url: str) -> str:
+    """The server of an address without its path and query, which in some services are the key:
+    the whole of it is only for whoever may change the connector."""
+    scheme, _, rest = url.partition("://")
+    host = re.split(r"[/?#]", rest, maxsplit=1)[0].rpartition("@")[2]
+    return f"{scheme}://{host or 'unknown'}"
 
 
 def inside(url: str) -> bool:
@@ -301,9 +310,11 @@ class Connectors:
     async def list_connectors(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         organization_id = str(request.path_params["organization"])
-        self.hub._member(organization_id, account)
+        me = self.hub._member(organization_id, account)
         items = tuple(
             c
+            if _admin(me) or c.owner_account_id is not None
+            else c.model_copy(update={"url": server_of(c.url)})
             for c in self.connectors.values()
             if c.organization_id == organization_id and self._seen_by(c, account)
         )

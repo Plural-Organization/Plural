@@ -185,6 +185,19 @@ def test_a_connector_must_be_at_a_public_address() -> None:
     assert add(hub, "a_mem", org, "tracker", personal=True).status_code == 201
 
 
+def test_the_whole_address_is_for_whoever_may_change_the_connector() -> None:
+    hub, org, _, _ = team()
+    where = f"/v1/orgs/{org}/connectors"
+    whole = "https://me:word@hooks.example:8443/s/secret?key=secret"
+    body = {"name": "hooks", "title": "Hooks", "url": whole}
+    assert hub.send("a_own", "POST", where, body).status_code == 201
+
+    def seen(who: str) -> list[str]:
+        return [item["url"] for item in hub.send(who, "GET", where).json()["items"]]
+
+    assert (seen("a_own"), seen("a_mem")) == ([whole], ["https://hooks.example:8443"])
+
+
 class Searchable(FakeUpstream):
     """Services with a search of their own, each answering in its shape; one may hang."""
 
