@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DaemonError, daemonMessage } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
-import { daemon, reason, shell, type Account, type Catalog, type Engine } from "~/platform";
+import { daemon, reason, shell, type Account, type Catalog, type Engine, type Shell } from "~/platform";
 import { report, resolve } from "./problems";
 
 export interface Setup {
   loading: boolean;
   engine: Engine | null;
+  /** Null until it is known: nobody has said the person is signed out. */
   account: Account | null;
   catalog: Catalog | null;
   catalogError: string | null;
@@ -19,6 +20,8 @@ export interface Setup {
 
 // A page in a browser does not hear when Plural is installed or signed in on the computer, so it asks again until it is ready.
 const POLL_MS = 2500;
+// While the accounts service is away nothing waits for the person, and every page there is asks.
+const AWAY_POLL_MS = 10_000;
 // A computer that is there answers at once; no answer after this long means the browser is holding the request.
 const STUCK_MS = 3000;
 
@@ -37,6 +40,14 @@ export function needsEngine(browser: boolean, { engine, stuck }: Pick<Setup, "en
 export function hasOwnScreen(error: unknown, engine: Engine | null, browser: boolean): boolean {
   if (!(error instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin", "not_linked", "bad_ticket"].includes(error.code))) return false;
   return browser ? notReady(engine) : engine?.installed !== true;
+}
+
+/** How often what this computer has is asked again by itself. Only a browser has to wait for the person to finish a step in a
+ * terminal, or for the accounts service to come back; the desktop app installs and links itself. */
+export function pollEvery({ kind, can }: Pick<Shell, "kind" | "can">, { loading, engine, account }: Pick<Setup, "loading" | "engine" | "account">): number | null {
+  if (kind !== "browser") return null;
+  if (can.host && notReady(engine)) return POLL_MS;
+  return !loading && account === null ? AWAY_POLL_MS : null;
 }
 
 /** One question at a time: a held request is not asked again every few seconds. Asked meanwhile, as by somebody who
@@ -100,13 +111,12 @@ export function useSetup(): Setup {
   }, [refreshCatalog]);
   const refresh = useMemo(() => oneAtATime(ask), [ask]);
 
-  // Only a browser has to wait for the person to finish a step in a terminal; the desktop app installs and links itself.
-  const waiting = shell().kind === "browser" && shell().can.host && notReady(engine);
+  const every = pollEvery(shell(), { loading, engine, account });
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void refresh(), POLL_MS);
+    if (every === null) return;
+    const timer = setInterval(() => void refresh(), every);
     return () => clearInterval(timer);
-  }, [waiting, refresh]);
+  }, [every, refresh]);
 
   useEffect(() => {
     void refresh();

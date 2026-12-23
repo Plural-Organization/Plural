@@ -232,7 +232,7 @@ export function AccountSection({ account, onChanged, loading = false }: { accoun
     <Section title="Plural account">
       <Row
         media={<MyAvatar seed="you" className="size-9" />}
-        title="Not signed in"
+        title={account === null ? "Connecting…" : "Not signed in"}
         note="Sign in to share sessions through the relay and to join your team."
         footer={error !== null ? <Outcome tone="danger">{t("Sign-in did not finish: {reason}", { reason: error })}</Outcome> : null}
       >

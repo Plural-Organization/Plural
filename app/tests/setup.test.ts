@@ -1,7 +1,8 @@
 // When a page in a browser keeps asking the computer whether Plural is ready.
 import { DaemonError } from "@plural/client";
 import { expect, test, vi } from "vitest";
-import { hasOwnScreen, needsEngine, notReady, oneAtATime } from "../src/state/setup.ts";
+import type { Shell } from "../src/platform.ts";
+import { hasOwnScreen, needsEngine, notReady, oneAtATime, pollEvery } from "../src/state/setup.ts";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 
@@ -34,6 +35,18 @@ test("an engine that is there and does not answer is told; one that is missing h
     expect(hasOwnScreen(new DaemonError(401, code, "no"), { ...there, problem: "not signed in" }, true)).toBe(true);
     expect(hasOwnScreen(new DaemonError(401, code, "no"), there, true)).toBe(false);
   }
+});
+
+test("a page asks again while the accounts service is away, and stops once it is known who the person is", () => {
+  const engine = { installed: true, command: "plural", problem: null };
+  const account = { linked: false, email: null, expiresAt: null };
+  const page = (host: boolean) => ({ kind: "browser", can: { host } }) as unknown as Shell;
+  for (const at of [page(true), page(false)]) {
+    expect(pollEvery(at, { loading: false, engine, account: null })).toBe(10_000);
+    expect(pollEvery(at, { loading: false, engine, account })).toBe(null);
+  }
+  expect(pollEvery(page(true), { loading: false, engine: null, account })).toBe(2500);
+  expect(pollEvery({ ...page(true), kind: "desktop" }, { loading: false, engine: null, account: null })).toBe(null);
 });
 
 test("asked while an answer is on its way, this computer is asked once more after it", async () => {

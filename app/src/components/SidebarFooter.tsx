@@ -18,7 +18,7 @@ export function SidebarFooter({ account, name, onSettings }: { account: Account 
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm leading-tight font-semibold">{account?.linked ? (account.email ?? name) : name}</span>
-            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account?.linked ? t("Plural account") : t("Sign in")}</span>
+            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account === null ? t("Connecting…") : account.linked ? t("Plural account") : t("Sign in")}</span>
           </span>
         </button>
         <SettingsButton onOpen={(section) => onSettings(section === "about" ? "about" : undefined)} />

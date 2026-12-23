@@ -203,8 +203,8 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
           >
             <MyAvatar seed={setup.account?.email ?? "you"} className="size-7" />
             <span className="hidden min-w-0 flex-1 @3xl:block">
-              <span className="block truncate text-xs font-medium">{setup.account?.email ?? t("Not signed in")}</span>
-              <span className="block truncate text-3xs text-muted-foreground">{setup.account?.linked ? t("Plural account") : t("Sign in to share sessions")}</span>
+              <span className="block truncate text-xs font-medium">{setup.account === null ? t("Connecting…") : (setup.account.email ?? t("Not signed in"))}</span>
+              <span className="block truncate text-3xs text-muted-foreground">{setup.account === null || setup.account.linked ? t("Plural account") : t("Sign in to share sessions")}</span>
             </span>
           </button>
         </nav>

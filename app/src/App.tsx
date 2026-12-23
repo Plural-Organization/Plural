@@ -1446,6 +1446,7 @@ export function App() {
           ) : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
+              asking={setup.catalog === null}
               account={setup.account}
               recent={sessions
                 .filter((entry) => entry.workspace !== null && entry.prompts > 0)
@@ -1819,6 +1820,7 @@ interface Recent {
 
 function Welcome({
   agent,
+  asking,
   account,
   recent,
   foreign,
@@ -1834,6 +1836,8 @@ function Welcome({
   onSettings,
 }: {
   agent: { id: string; label: string; ready: boolean } | null;
+  /** Which AI this computer runs is not known yet. */
+  asking: boolean;
   account: { linked: boolean; email: string | null } | null;
   recent: Recent[];
   /** Other agents' sessions on this computer, to continue in Plural. */
@@ -1932,16 +1936,16 @@ function Welcome({
           <div className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
-              title={agent ? agent.label : "Pick an AI"}
+              title={agent ? agent.label : asking ? "Connecting…" : "Pick an AI"}
               note={agent ? (agent.ready ? "Runs new sessions" : "Needs setting up") : "Claude Code, Codex, API keys…"}
-              tone={agent?.ready ? "ok" : "warn"}
+              tone={agent?.ready ? "ok" : agent === null && asking ? "off" : "warn"}
               onClick={() => onSettings("ai")}
             />
             <StatusRow
               icon={<MyAvatar seed={account?.email ?? "you"} className="size-7" />}
-              title={account?.linked ? (account.email ?? "Signed in") : "Not signed in"}
-              note={account?.linked ? "Plural account" : "Sign in to share through the relay"}
-              tone={account?.linked ? "ok" : "warn"}
+              title={account === null ? "Connecting…" : account.linked ? (account.email ?? "Signed in") : "Not signed in"}
+              note={account === null || account.linked ? "Plural account" : "Sign in to share through the relay"}
+              tone={account === null ? "off" : account.linked ? "ok" : "warn"}
               onClick={() => onSettings("account")}
             />
           </div>
