@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from tests.loop_support import turn
+from tests.system_env import unix_only
 
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import MessageEnd, ToolEnd, ToolOutput, ToolStart
@@ -144,6 +145,18 @@ async def test_run_returns_output_and_reports_failures(tmp_path: Path) -> None:
     with pytest.raises(PluginError, match="did not finish"):
         await ctx.run("sleep", "5", timeout_s=0.1)
     await asyncio.sleep(0)
+
+
+@unix_only
+async def test_a_program_ends_with_the_call_that_ran_it(tmp_path: Path) -> None:
+    ctx = context(tmp_path, Inbox())
+    call = asyncio.create_task(ctx.run("sh", "-c", "touch began; (sleep 0.5; touch late) & wait"))
+    while not (tmp_path / "began").exists():
+        await asyncio.sleep(0.02)
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+    await asyncio.sleep(0.8)
+    assert not (tmp_path / "late").exists()
 
 
 TOOLS = """

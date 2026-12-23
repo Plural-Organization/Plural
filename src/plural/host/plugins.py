@@ -24,6 +24,7 @@ from plural.agent.prompts import tag
 from plural.agent.providers.base import LlmRequest, ToolCallRequest, ToolSchema
 from plural.agent.providers.catalog import PRESETS
 from plural.agent.providers.preset import Preset
+from plural.agent.sandbox.local import kill_tree
 from plural.agent.tools.base import PreparedCall, Tool, ToolCtx, ToolResult
 from plural.agent.tools.registry import Exposure
 from plural.host.inbox import (
@@ -362,13 +363,17 @@ async def _run_program(argv: tuple[str, ...], workspace: Path, timeout_s: float)
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
     )
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout_s)
-    except TimeoutError:
-        process.kill()
+    except BaseException as error:
+        # Also when the call is stopped: the program ends with everything it started.
+        kill_tree(process.pid, force=True)
         await process.wait()
-        raise PluginError(f"{argv[0]} did not finish in {timeout_s:g}s") from None
+        if isinstance(error, TimeoutError):
+            raise PluginError(f"{argv[0]} did not finish in {timeout_s:g}s") from None
+        raise
     output = stdout.decode(errors="replace")[:MAX_OUTPUT_CHARS]
     if process.returncode != 0:
         detail = stderr.decode(errors="replace").strip()[:2000] or output.strip()[:2000]
