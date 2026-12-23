@@ -74,7 +74,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "messages/{id}"),
     ("DELETE", "messages/{id}"),
     ("POST", "messages/{id}/reactions"),
-    # Tasks of a channel (ADR 0057). Taking one that needs a session is `/v1/tasks/{id}/take`.
+    # Tasks of a channel (ADR 0057). One that needs a session is taken at `/v1/tasks/{id}/take`.
     ("GET", "channels/{id}/tasks"),
     ("POST", "channels/{id}/tasks"),
     ("GET", "tasks/{id}"),
