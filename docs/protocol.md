@@ -227,7 +227,7 @@ Team chat: `chat.send` (host and participants) takes `text` (at most 2000 charac
 
 Presence: `presence.typing` (host and participants) announces that the sender is composing a prompt. The host broadcasts the transient `participant.typing`, never stores it, repeats nothing while the state is unchanged, ends it when the prompt is accepted, the sender leaves or six seconds pass without a refresh, and lists who is typing in `session.snapshot.typing`.
 
-Coming back: with `session.hello.since` the host replays the recorded events after that number instead of sending a snapshot, then sends the transient `session.live` with `streaming` (the replies being written so far, by message id) and `typing`, which replace what the client held: neither is recorded, so the replay alone leaves a gap. A client that does not know the event ignores it; a host before 0.4.15 does not send it.
+Coming back: with `session.hello.since` the host replays the recorded events after that number instead of sending a snapshot (it sends one after all when more than 500 were missed), then sends the transient `session.live` with `streaming` (the replies being written so far, by message id) and `typing`, which replace what the client held: neither is recorded, so the replay alone leaves a gap. A client that does not know the event ignores it; a host before 0.4.15 does not send it.
 
 Policy: `policy.add` / `policy.remove` (host only) append `policy.rule_added` / `policy.rule_removed` events; the live session rules are `SessionState.policy`, the built-in rules arrive in `session.welcome.base_policy`. `Always` and `Block` approval decisions are recorded as rules by the host.
 
