@@ -27,6 +27,12 @@ export function notReady(engine: Engine | null): boolean {
   return engine === null || !engine.installed || engine.problem !== null;
 }
 
+/** Whether the window about the engine opens. A page waits for a computer the browser may be holding back; the
+ * desktop app starts the engine itself, which takes longer than that after an update, and asks only for a missing one. */
+export function needsEngine(browser: boolean, { engine, stuck }: Pick<Setup, "engine" | "stuck">): boolean {
+  return engine === null ? browser && stuck : !engine.installed || (browser && engine.problem !== null);
+}
+
 export function useSetup(): Setup {
   const [loading, setLoading] = useState(true);
   const [engine, setEngine] = useState<Engine | null>(null);

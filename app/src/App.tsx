@@ -72,7 +72,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
-import { notReady, useSetup } from "./state/setup";
+import { needsEngine, notReady, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -1021,7 +1021,7 @@ export function App() {
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
   const engineMissing = browser && notReady(setup.engine);
-  const needsEngine = !tourPreview && hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  const engineAsked = !tourPreview && hosts && !guest && needsEngine(browser, setup);
   // A phone has no engine to set up: it signs in, or joins by a link.
   if (!hosts && !guest && shell().can.hub) {
     if (setup.loading) return <DeferredScreen />;
@@ -1045,7 +1045,7 @@ export function App() {
   }
   const opening = firstWindow({
     visit: hosts && !guest ? firstVisit : "seen",
-    needsEngine: needsEngine || (hosts && !guest && !tourPreview && setup.engine === null && setup.stuck),
+    needsEngine: engineAsked,
     waiting: setup.loading,
     busy: invited !== null || joining || settings !== null,
   });
