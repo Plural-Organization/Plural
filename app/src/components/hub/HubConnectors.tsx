@@ -6,10 +6,11 @@ import { ListSkeleton } from "../ui/skeleton";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ChannelConnectors, Connector, ConnectorCallRecord, ConnectorConsent, HubChannel, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
-import { CONNECTORS, serverName, type Connector as CatalogEntry } from "~/lib/connectors";
+import { CONNECTORS, hostOf, serverName, type Connector as CatalogEntry } from "~/lib/connectors";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
+import { ConfirmDelete } from "../ConfirmDelete";
 import { Switch } from "../details/CrewTab";
 import { Mark } from "../details/Mark";
 import { Button } from "../ui/button";
@@ -22,8 +23,10 @@ import { Spinner } from "../ui/spinner";
 // not reachable from the hub: its public address goes in as any MCP server.
 const READY = CONNECTORS.filter((entry) => entry.install.kind === "open" || entry.install.kind === "token");
 
+// By its host: who may not change a connector is not told the rest of its address.
 function catalogOf(connector: Connector): CatalogEntry | undefined {
-  return CONNECTORS.find((entry) => entry.install.url === connector.url);
+  const host = hostOf(connector.url);
+  return CONNECTORS.find((entry) => hostOf(entry.install.url) === host);
 }
 
 function Face({ connector, size = 32 }: { connector: Connector; size?: number }) {
@@ -141,7 +144,7 @@ function AddConnector({ organization, personal, taken, onAdded, onBack }: { orga
         </span>
       </label>
       {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
-      <Button className="self-end" disabled={busy || !title.trim() || !/^https?:\/\/\S+$/.test(url.trim()) || (needsToken && !token.trim())} onClick={() => void add()}>
+      <Button className="self-end" disabled={busy || !title.trim() || !/^https?:\/\/\S+$/.test(url.trim()) || hostOf(url.trim()) === null || (needsToken && !token.trim())} onClick={() => void add()}>
         {busy ? <Spinner size="sm" /> : <PlusIcon />} {t("Add")}
       </Button>
     </div>
@@ -155,7 +158,7 @@ function Row({ connector, extra, onRemove }: { connector: Connector; extra?: Rea
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{connector.title}</p>
         <p className="truncate text-2xs text-muted-foreground">
-          {new URL(connector.url).host}
+          {hostOf(connector.url) ?? connector.url}
           {connector.has_token ? ` · ${t("with a key")}` : ""}
         </p>
       </div>
@@ -223,21 +226,12 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
   const [tab, setTab] = useState<Tab>("organization");
   const [adding, setAdding] = useState(false);
   const [searching, setSearching] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Connector | null>(null);
   const list = useLoad(() => hub().connectors(organization));
   const log = useLoad<ConnectorCallRecord[]>(() => (admin ? hub().connectorCalls(organization).then((page) => [...page.items]) : Promise.resolve([])));
   const all = list.data?.items ?? [];
   const shown = all.filter((connector) => (tab === "mine" ? connector.owner_account_id === view.me.account_id : connector.owner_account_id == null));
   const name = (account: string) => members.find((member) => member.account_id === account)?.name ?? account;
-  const remove = async (connector: Connector) => {
-    setProblem(null);
-    try {
-      await hub().removeConnector(connector.id);
-      list.reload();
-    } catch (error) {
-      setProblem(reason(error));
-    }
-  };
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "organization", label: t("Organization"), icon: <PlugIcon /> },
     { id: "mine", label: t("Mine"), icon: <UserIcon /> },
@@ -326,7 +320,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                             </Button>
                           ) : undefined
                         }
-                        onRemove={may ? () => void remove(connector) : undefined}
+                        onRemove={may ? () => setRemoving(connector) : undefined}
                       />
                       {searchable && may && searching === connector.id ? (
                         <SearchSetting
@@ -353,8 +347,19 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
               )}
             </>
           )}
-          {(problem ?? list.problem) !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem ?? list.problem}</p> : null}
+          {list.problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{list.problem}</p> : null}
         </DialogPanel>
+        <ConfirmDelete
+          open={removing !== null}
+          title={t("Remove {name}?", { name: removing?.title ?? "" })}
+          description={`${removing?.owner_account_id == null ? t("The channels that use it lose its tools.") : t("Agents can no longer use it for you.")}${removing?.has_token ? ` ${t("Its key is deleted from the hub.")}` : ""}`}
+          action={t("Remove")}
+          onConfirm={async () => {
+            if (removing) await hub().removeConnector(removing.id);
+            list.reload();
+          }}
+          onClose={() => setRemoving(null)}
+        />
         <DialogFooter>
           <Button data-dialog-close variant="ghost" onClick={onClose}>
             {t("Done")}

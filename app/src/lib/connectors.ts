@@ -68,6 +68,16 @@ export const CONNECTORS: Connector[] = [
   { id: "zapier", name: "Zapier", about: "Thousands of apps through your Zaps", category: "Work", icon: siZapier, colour: "#FF4F00", install: { kind: "oauth", url: "https://mcp.zapier.com/api/mcp/mcp" } },
 ];
 
+/** The host of a web address; null for one no browser can read. */
+export function hostOf(address: string): string | null {
+  try {
+    const url = new URL(address);
+    return /^https?:$/.test(url.protocol) ? url.host : null;
+  } catch {
+    return null;
+  }
+}
+
 /** MCP names allow letters, digits, dash and underscore, up to 32 characters. */
 export function serverName(raw: string): string {
   return trimChar(raw.toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-").slice(0, 32) || "server";

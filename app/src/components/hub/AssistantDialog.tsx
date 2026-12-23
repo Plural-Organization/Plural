@@ -20,7 +20,6 @@ const PROVIDERS: { id: AssistantProvider; label: string; model: string; required
 
 export function AssistantDialog({ organization, may, onClose }: { organization: string; may: boolean; onClose: () => void }) {
   const [shown, setShown] = useState<OrgAssistant | null>(null);
-  const [enabled, setEnabled] = useState(true);
   const [provider, setProvider] = useState<AssistantProvider>("anthropic");
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");
@@ -31,7 +30,6 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
       .orgAssistant(organization)
       .then((found) => {
         setShown(found);
-        setEnabled(found.enabled ?? true);
         setProvider(found.provider ?? "anthropic");
         setModel(found.model ?? "");
       })
@@ -42,7 +40,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
     setProblem(null);
     try {
       setShown(await hub().updateOrgAssistant(organization, change));
-      setKey("");
+      if (change.api_key !== undefined) setKey("");
     } catch (error) {
       setProblem(reason(error));
     } finally {
@@ -68,9 +66,9 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
             <>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm">{t("Answers when mentioned")}</span>
-                <Switch on={enabled} disabled={!may || busy} label={t("Answers when mentioned")} onChange={(on) => { setEnabled(on); void save({ enabled: on }); }} />
+                <Switch on={shown.enabled !== false} disabled={!may || busy} label={t("Answers when mentioned")} onChange={(on) => void save({ enabled: on })} />
               </div>
-              {enabled && !shown.has_key ? <p className="-mt-2 text-xs text-warning-foreground">{t("It cannot answer until the organization's API key is saved below.")}</p> : null}
+              {shown.enabled !== false && !shown.has_key ? <p className="-mt-2 text-xs text-warning-foreground">{t("It cannot answer until the organization's API key is saved below.")}</p> : null}
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium">{t("Model")}</span>
                 <div className="flex gap-1">
