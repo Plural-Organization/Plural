@@ -46,9 +46,9 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="h-[min(46rem,calc(100dvh-4rem))] max-w-6xl overflow-hidden p-0" bottomStickOnMobile={false}>
-        <div className="flex h-full min-h-0">
-          <nav aria-label={t("Organization settings")} className="flex w-52 shrink-0 flex-col gap-0.5 border-e bg-sidebar p-3">
-            <div className="mb-3 flex items-center gap-2 px-2 pt-1">
+        <div className="flex h-full min-h-0 phone:flex-col">
+          <nav aria-label={t("Organization settings")} className="flex w-52 shrink-0 flex-col gap-0.5 border-e bg-sidebar p-3 phone:w-full phone:flex-row phone:gap-1 phone:overflow-x-auto phone:border-e-0 phone:border-b phone:[scrollbar-width:none]">
+            <div className="mb-3 flex items-center gap-2 px-2 pt-1 phone:hidden">
               <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white" style={{ background: organization.banner_color }}>
                 <OrgFace name={organization.name} logo={organization.logo} />
               </span>
@@ -63,7 +63,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
                 type="button"
                 aria-current={item.id === shown ? "page" : undefined}
                 onClick={() => (item.id === "pages" ? onPages() : item.id === "plan" ? onPlan() : onSection(item.id))}
-                className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-sm transition hover:bg-accent", item.id === shown ? "bg-accent font-medium" : "text-muted-foreground")}
+                className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-sm transition hover:bg-accent phone:min-h-10 phone:shrink-0", item.id === shown ? "bg-accent font-medium" : "text-muted-foreground")}
               >
                 <item.icon className="size-4" />
                 {t(item.label)}

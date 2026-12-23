@@ -11,6 +11,7 @@ import type { Changes, ChangesView } from "~/session/useChanges";
 import { DiffStats } from "../chat/DiffView";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
+import { pickWithArrows } from "../ui/segmented";
 import { Spinner } from "../ui/spinner";
 import { CommitList, StashList } from "./RepositoryHistory";
 import { BranchMenu, RepositoryMenu } from "./RepositoryMenus";
@@ -212,7 +213,7 @@ function RepositoryChanges({ changes, active, status, running, onOpen, onReview 
 
       {error ?? failure ? <Notice text={(error ?? failure)!} onDismiss={changes.dismiss} /> : null}
 
-      <div role="tablist" className="mb-2 flex rounded-lg bg-muted/60 p-0.5">
+      <div role="tablist" aria-label={t("What to show")} onKeyDown={pickWithArrows} className="mb-2 flex rounded-lg bg-muted/60 p-0.5">
         {VIEWS.map((item) => (
           <button
             key={item.id}

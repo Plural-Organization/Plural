@@ -19,6 +19,7 @@ import { BackButton } from "./PhoneBack";
 import { GithubMark } from "./CloneDialog";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
+import { pickWithArrows } from "./ui/segmented";
 import { Skeleton } from "./ui/skeleton";
 import { Spinner } from "./ui/spinner";
 import "./mission.css";
@@ -161,7 +162,7 @@ export function MissionControl({
               ))}
             </>
           ) : null}
-          <div role="radiogroup" aria-label={t("Group by")} className="ms-auto flex rounded-lg bg-muted p-0.5">
+          <div role="radiogroup" aria-label={t("Group by")} onKeyDown={pickWithArrows} className="ms-auto flex rounded-lg bg-muted p-0.5">
             {(["status", "person"] as const).map((choice) => (
               <button key={choice} type="button" role="radio" aria-checked={group === choice} onClick={() => pickGroup(choice)} className={cn("h-6 rounded-md px-2.5 text-xs text-muted-foreground", group === choice && "bg-background text-foreground shadow-xs")}>
                 {choice === "status" ? t("By status") : t("By person")}

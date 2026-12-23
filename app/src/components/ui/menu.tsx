@@ -382,6 +382,13 @@ function MenuSubPopup({
   );
 }
 
+/** Where the menu opens: at the pointer, or by the button when a key pressed it, which has no pointer. */
+export function menuPoint(event: Pick<MouseEvent, "type" | "detail" | "clientX" | "clientY"> & { currentTarget: Pick<Element, "getBoundingClientRect"> }): { x: number; y: number } {
+  if (event.type !== "click" || event.detail !== 0) return { x: event.clientX, y: event.clientY };
+  const box = event.currentTarget.getBoundingClientRect();
+  return { x: box.left, y: box.bottom };
+}
+
 /**
  * One menu opened two ways: from its trigger, and by a right click on the row it belongs to, where it opens at the
  * pointer. Spread `root` on <Menu>, pass `anchor` to <MenuPopup>, put `onContextMenu` on the row.
@@ -401,7 +408,7 @@ function useMenuAt() {
     anchor: point === null ? undefined : { getBoundingClientRect: () => DOMRect.fromRect({ x: point.x, y: point.y, width: 0, height: 0 }) },
     onContextMenu: (event: MouseEvent) => {
       event.preventDefault();
-      setPoint({ x: event.clientX, y: event.clientY });
+      setPoint(menuPoint(event));
       setOpen(true);
     },
   };
