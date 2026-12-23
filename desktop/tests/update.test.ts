@@ -95,7 +95,7 @@ test("a slow download goes on while it moves, and one that stalls is given up", 
 });
 
 // The swap runs after the app has quit; `open` is a stand-in that writes down what it was asked to open.
-function swap(withNew: boolean, reopen = true) {
+function swap(withNew: boolean, reopen = true, before: (app: string) => void = () => undefined) {
   const dir = mkdtempSync(join(tmpdir(), "pl-swap-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -110,6 +110,7 @@ function swap(withNew: boolean, reopen = true) {
     mkdirSync(join(staging, "Plural.app"));
     writeFileSync(join(staging, "Plural.app", "version"), "new");
   }
+  before(app);
   // Process 2^31-2 does not exist, so the wait for the app to quit ends at once.
   const done = spawnSync("/bin/sh", ["-c", SWAP], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}`, SWAP_PID: "2147483646", SWAP_APP: app, SWAP_NEW: join(staging, "Plural.app"), SWAP_STAGING: staging, SWAP_OPEN: reopen ? "open" : "" } });
   return { done, app, staging, opened: existsSync(join(dir, "opened")) ? readFileSync(join(dir, "opened"), "utf8").trim() : null };
@@ -122,6 +123,24 @@ test("the swap puts the new app in place, removes what is left and opens it", { 
   assert.equal(existsSync(`${app}.old`), false);
   assert.equal(existsSync(staging), false);
   assert.equal(opened, app);
+});
+
+test("an old app that cannot be removed does not stop the next update, nor a swap that fails", { skip: ON_WINDOWS }, () => {
+  let locked = "";
+  const left = (app: string) => {
+    locked = join(`${app}.old`, "Contents");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "file"), "");
+    chmodSync(locked, 0o500);
+  };
+  for (const [withNew, version] of [[true, "new"], [false, "old"]] as const) {
+    const { app, staging } = swap(withNew, true, left);
+    chmodSync(locked, 0o700);
+    assert.equal(readFileSync(join(app, "version"), "utf8"), version);
+    assert.deepEqual(readdirSync(app), ["version"]);
+    assert.deepEqual(readdirSync(join(app, "..")).sort(), ["Plural.app", "Plural.app.old", "bin", "opened"]);
+    assert.equal(existsSync(staging), false);
+  }
 });
 
 test("a swap at an ordinary quit does not open the app again", { skip: ON_WINDOWS }, () => {

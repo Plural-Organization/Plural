@@ -99,10 +99,14 @@ export function swapEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessE
 /** The shell that replaces the app once it has quit: what it works on comes in its environment (`swapEnvironment`), never in its text. A failed swap puts the old app back. */
 export const SWAP = `
 while kill -0 "$SWAP_PID" 2>/dev/null; do sleep 0.3; done
-if mv "$SWAP_APP" "$SWAP_APP.old" && mv "$SWAP_NEW" "$SWAP_APP"; then
-  rm -rf "$SWAP_APP.old" "$SWAP_STAGING"
+# An old app that an earlier swap could not remove is in the way: a move onto it would go inside it.
+SWAP_OLD="$SWAP_APP.old"
+rm -rf "$SWAP_OLD"
+[ -e "$SWAP_OLD" ] && SWAP_OLD="$SWAP_STAGING.old"
+if mv "$SWAP_APP" "$SWAP_OLD" && mv "$SWAP_NEW" "$SWAP_APP"; then
+  rm -rf "$SWAP_OLD" "$SWAP_STAGING"
 else
-  [ -e "$SWAP_APP.old" ] && [ ! -e "$SWAP_APP" ] && mv "$SWAP_APP.old" "$SWAP_APP"
+  [ -e "$SWAP_OLD" ] && [ ! -e "$SWAP_APP" ] && mv "$SWAP_OLD" "$SWAP_APP"
   rm -rf "$SWAP_STAGING"
 fi
 # What open starts gets this environment, so the script's own names stay behind.
