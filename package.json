@@ -6,6 +6,7 @@
   "overrides": {
     "app-builder-lib": { "semver": "7.8.6" },
     "minimatch@>=7": "11.0.22",
+    "node-gyp": "13.2.0",
     "plist": "5.0.1",
     "tar": "8.1.12"
   }
