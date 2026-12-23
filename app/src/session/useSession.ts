@@ -500,11 +500,6 @@ export function previewUrl(roomUrl: string, path: string): string {
   return url.toString();
 }
 
-/**
- * `live` false (the view is hidden): the connection, the feed and the alerts keep running in the
- * store, but this component stops rendering for each event. It shows what it last showed and
- * catches up with one render when it comes back.
- */
 /** The link a session hosted here is open by. The host's own link carries a pass that is renewed twice a day: a session that is
  * open goes on with the pass it has, and the newest link opens it once it ended, or when it has another address or host. */
 export function openedBy(opened: string, newest: string, ended: boolean): string {
@@ -512,6 +507,11 @@ export function openedBy(opened: string, newest: string, ended: boolean): string
   return !ended && before.url === now.url && before.key === now.key ? opened : newest;
 }
 
+/**
+ * `live` false (the view is hidden): the connection, the feed and the alerts keep running in the
+ * store, but this component stops rendering for each event. It shows what it last showed and
+ * catches up with one render when it comes back.
+ */
 export function useSession(link: JoinLink, name: string, onFatal: (reason: string) => void, live = true): Session {
   const [store] = useState(() => new SessionStore(link, name, onFatal));
   const shown = useRef<SessionView>(store.snapshot());
