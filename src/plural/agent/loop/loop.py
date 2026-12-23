@@ -513,6 +513,8 @@ class AgentLoop:
         self._verify_compaction = False
         recovering = False
         answered = False
+        # A run nobody asked for may end without a word.
+        unasked = prompt.unasked
         nudges = 0
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
@@ -630,7 +632,7 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=NUDGE))
                     continue
                 if not has_tool_calls and not queued:
-                    if answered:
+                    if answered or unasked:
                         yield RunEnd(RunEndReason.STOP, self._usage)
                     else:
                         yield RunEnd(RunEndReason.ERROR, self._usage, "the model answered nothing")
@@ -638,6 +640,7 @@ class AgentLoop:
                 if queued:
                     yield Delivered(tuple(message.id for message in queued))
                 for message in queued:
+                    unasked = unasked and message.unasked
                     provenance = merge(provenance, message.provenance)
                     self._append_prompt(message)
                     self._runner.prompt_id = message.id

@@ -51,6 +51,8 @@ class UserTurn(Model):
     images: tuple[LlmImage, ...] = ()
     # The room's chat the agent reads just before this prompt, from chat_lines; "" for none.
     chat: str = ""
+    # Nobody typed it: the host woke the agent, which may have nothing to say to it.
+    unasked: bool = False
 
 
 class AssistantTurn(Model):

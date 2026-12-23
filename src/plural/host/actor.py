@@ -2715,6 +2715,7 @@ class SessionActor:
                 provenance=provenance,
                 text=body,
                 images=images,
+                unasked=via == JOB,
             )
         )
         if self._state.run is None:

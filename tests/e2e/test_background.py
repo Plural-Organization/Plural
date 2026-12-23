@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from plural.agent.providers.base import Stop
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.core.bash import Ended, Shells, sandbox_env
 from plural.client.connection import CommandRejected
@@ -50,6 +51,24 @@ async def test_the_agent_is_woken_when_what_it_left_in_the_background_ends(tmp_p
         assert 'exit="3"' in woken.text
         assert "built" in woken.text
         assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
+
+
+async def test_a_wake_up_with_nothing_to_say_is_no_failure(tmp_path: Path) -> None:
+    left = use_tool("bash", "c1", command="sleep 0.3", run_in_background=True)
+    provider = FakeProvider([left, reply("Cleaning up, all is done."), [Stop()], [Stop()]])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="go"))
+        await owner.next(PromptAccepted)
+        await yes(owner)
+        await owner.next(RunEnded)
+        assert (await owner.next(PromptAccepted)).via == "job"
+        ended = await owner.next(RunEnded)
+        assert (ended.reason, ended.error) == (RunEndReason.STOP, None)
+
+        # A person who asked is still told that there was no answer.
+        await owner.client.send(PromptSubmit(text="and now?"))
+        assert (await owner.next(RunEnded)).reason is RunEndReason.ERROR
 
 
 async def test_commands_that_start_one_another_do_not_go_on_for_good(
