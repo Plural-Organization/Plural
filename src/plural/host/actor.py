@@ -3354,8 +3354,9 @@ class SessionActor:
         )
 
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
-        if is_denied_path(PurePath(command.name)):
-            raise Invalid(f"{command.name} looks like a secret file, so it was not attached")
+        name = joins.shown_name(command.name) or "file"
+        if is_denied_path(PurePath(name)):
+            raise Invalid(f"{name} looks like a secret file, so it was not attached")
         if command.part >= command.parts:
             raise Invalid("part is past the last one")
         try:
@@ -3380,7 +3381,7 @@ class SessionActor:
             case "text":
                 limit = self._max_attachment_bytes
             case None:
-                raise Invalid(f"{command.name} cannot be read by the agent: attach {SUPPORTED}")
+                raise Invalid(f"{name} cannot be read by the agent: attach {SUPPORTED}")
         if len(data) > limit:
             raise Invalid(f"attachment exceeds {limit} bytes ({size_text(limit)})")
         if hashlib.sha256(data).hexdigest() != command.sha256:
@@ -3389,7 +3390,7 @@ class SessionActor:
         await self._vault.save(attachment_id, data)
         meta = AttachmentMeta(
             id=attachment_id,
-            name=command.name,
+            name=name,
             size=len(data),
             sha256=command.sha256,
             owner_id=participant.id,
