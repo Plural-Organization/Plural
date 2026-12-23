@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseDiff } from "../../app/src/lib/diff.ts";
 import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, trusted, undoCommit, unstage, unstageHunk, type GitUse } from "../electron/git.ts";
-import { log } from "../electron/gitHistory.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
@@ -669,27 +668,56 @@ test("a file with one conflict marker left in it is not staged", async (t) => {
   await stage(folder, ["a.txt"]);
 });
 
-test("a file whose name reads as a pattern is the only one touched", async (t) => {
-  const folder = workspace(t);
-  repo(folder, "");
-  for (const name of ["[id]", "d", "*"]) writeFileSync(join(folder, name), "first of its own\n");
-  run(folder, "add", "-A");
-  run(folder, "commit", "-qm", "names");
-  for (const name of ["[id]", "d", "*"]) writeFileSync(join(folder, name), "two\n");
-  assert.equal((await diff(folder, "[id]", null)).text.match(/^diff --git /gm)?.length, 1);
-  await stage(folder, ["*"]);
-  assert.equal(run(folder, "diff", "--cached", "--name-only"), "*");
-  await stage(folder, ["d"]);
-  await unstage(folder, ["*"]);
-  assert.equal(run(folder, "diff", "--cached", "--name-only"), "d");
-  await discardFile(folder, "[id]");
-  assert.deepEqual(["[id]", "d", "*"].map((name) => readFileSync(join(folder, name), "utf8")), ["first of its own\n", "two\n", "two\n"]);
-  // Never in a commit, so discarding takes it out of the index first.
-  writeFileSync(join(folder, "[ab]"), "new\n");
-  writeFileSync(join(folder, "b"), "new\n");
-  await stage(folder, ["[ab]", "b"]);
-  await discardFile(folder, "[ab]");
-  assert.equal(existsSync(join(folder, "[ab]")), false);
-  assert.match(run(folder, "diff", "--cached", "--name-only"), /^b$/m);
-  assert.deepEqual((await log(folder, "[id]", 0)).commits.map((one) => one.subject), ["names"]);
+test("a file named like a pattern stands for itself, not for the files the pattern would match", async (t) => {
+  // At the top and in a folder of the repository, where git names paths from elsewhere.
+  for (const below of ["", "app/[lang]"]) {
+    const top = repo(workspace(t), "web");
+    const full = join(top, below);
+    mkdirSync(full, { recursive: true });
+    const names = ["[id].tsx", "d.tsx", "i.tsx"];
+    const write = (text: string) => names.forEach((name) => writeFileSync(join(full, name), text));
+    const states = async () => {
+      const now = await status(full);
+      return now.repo && Object.fromEntries(now.files.map((file) => [file.path, file.group === "untracked" ? "new" : `${file.staged ? "staged" : ""}${file.unstaged ? "unstaged" : ""}`]));
+    };
+    write("one\n");
+    // New ones: staging takes one, and discarding it leaves the others in the index.
+    await stage(full, ["[id].tsx"]);
+    assert.deepEqual(await states(), { "[id].tsx": "staged", "d.tsx": "new", "i.tsx": "new" });
+    await stage(full, ["d.tsx", "i.tsx"]);
+    await discardFile(full, "[id].tsx");
+    assert.deepEqual(await states(), { "d.tsx": "staged", "i.tsx": "staged" });
+    write("one\n");
+    await commit(full, "pages", true);
+    write("two\n");
+    await stage(full, names);
+    await unstage(full, ["[id].tsx"]);
+    assert.deepEqual(await states(), { "[id].tsx": "unstaged", "d.tsx": "staged", "i.tsx": "staged" });
+    const shown = await diff(full, "[id].tsx");
+    assert.equal(shown.text.match(/^diff --git /gm)?.length, 1);
+    assert.deepEqual(shown.staged, ["none"]);
+    await discardFile(full, "[id].tsx");
+    assert.deepEqual(names.map((name) => readFileSync(join(full, name), "utf8")), ["one\n", "two\n", "two\n"]);
+  }
+});
+
+test("a conflict in a file named like a pattern is settled in that file alone", async (t) => {
+  const full = repo(workspace(t), "web");
+  const names = ["[id].tsx", "d.tsx"];
+  const save = (text: string) => {
+    names.forEach((name) => writeFileSync(join(full, name), text));
+    run(full, "add", ".");
+    run(full, "commit", "-qm", text.trim());
+  };
+  save("base\n");
+  run(full, "switch", "-qc", "other");
+  save("theirs\n");
+  run(full, "switch", "-q", "main");
+  save("ours\n");
+  assert.throws(() => run(full, "merge", "other"));
+  await resolveFile(full, "[id].tsx", "theirs");
+  assert.equal(readFileSync(join(full, "[id].tsx"), "utf8"), "theirs\n");
+  assert.match(readFileSync(join(full, "d.tsx"), "utf8"), /^<{7}/);
+  const now = await status(full);
+  assert.deepEqual(now.repo && now.files.map((file) => [file.path, file.group]), [["d.tsx", "conflict"], ["[id].tsx", "modified"]]);
 });
