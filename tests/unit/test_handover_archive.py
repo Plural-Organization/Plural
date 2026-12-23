@@ -10,6 +10,7 @@ import pytest
 
 from plural.host.config import HostSettings
 from plural.host.takeover import Takeover
+from plural.protocol.models import Span, SpanKind
 from plural.storage.handover import (
     NOT_HANDED_OVER,
     HandoverError,
@@ -66,7 +67,12 @@ def make_session(data: Path, room: str = ROOM) -> None:
     )
     db.executemany(
         "INSERT INTO meta VALUES (?, ?)",
-        [("room_link", "secret-code"), ("workspace", "/home/bob/app"), ("host_name", "Bob")],
+        [
+            ("room_link", "secret-code"),
+            ("workspace", "/home/bob/app"),
+            ("host_name", "Bob"),
+            ("watching_link", "code 2026-11-27T00:00:00+00:00"),
+        ],
     )
     db.commit()
     attached = data / "attachments" / room
@@ -89,7 +95,8 @@ def test_a_session_travels_with_its_log_its_files_and_its_link(tmp_path: Path) -
         "three",
     ]
     meta = dict(db.execute("SELECT key, value FROM meta").fetchall())
-    # The room link goes along, so the invite everyone holds still works; the old folder does not.
+    # The room link goes along, so the invite everyone holds still works; the old folder and the
+    # link to watch do not.
     assert meta == {"room_link": "secret-code"}
     assert (new / "attachments" / ROOM / "a1.txt").read_text() == "a file someone attached"
 
@@ -129,6 +136,34 @@ def test_a_private_message_travels_only_to_someone_who_was_in_it(tmp_path: Path)
     ]
     # Not in the file's free space either.
     assert b"alia to cleo" not in path.read_bytes()
+
+
+def test_what_the_old_hosts_model_was_sent_stays_behind(tmp_path: Path) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    make_session(old)
+    db: sqlite3.Connection = make_session.open  # type: ignore[attr-defined]
+    db.execute("CREATE TABLE spans (id TEXT PRIMARY KEY, payload TEXT)")
+    kinds = (SpanKind.LLM, SpanKind.TOOL)
+    spans = [
+        Span(id=kind, kind=kind, name="x", started_ms=1, input=f"{kind} in", output=f"{kind} out")
+        for kind in kinds
+    ]
+    db.executemany(
+        "INSERT INTO spans VALUES (?, ?)", [(span.id, span.model_dump_json()) for span in spans]
+    )
+    db.commit()
+
+    arrive(new, pack(old, manifest()))
+
+    path = session_path(new, ROOM)
+    rows = sqlite3.connect(path).execute("SELECT payload FROM spans ORDER BY id").fetchall()
+    arrived = [Span.model_validate_json(payload) for (payload,) in rows]
+    assert [(span.input, span.output) for span in arrived] == [
+        ("", "llm out"),
+        ("tool in", "tool out"),
+    ]
+    # Not in the file's free space either.
+    assert b"llm in" not in path.read_bytes()
 
 
 def computer_with_an_older_copy(tmp_path: Path) -> tuple[Path, bytes]:

@@ -369,6 +369,7 @@ function handedOver(state: SessionState, event: Extract<EventRecord["event"], { 
     approvers: [],
     trusted: [],
     admission: "approve",
+    briefing_sharing: "ask",
     access_requests: without(state.access_requests, took),
     briefing_requests: Object.fromEntries(
       Object.entries(state.briefing_requests).filter(([, ask]) => ask.participant_id !== HOST_SEAT && ask.participant_id !== took),

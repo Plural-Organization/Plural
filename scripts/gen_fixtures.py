@@ -458,9 +458,10 @@ def _steps() -> list[tuple[str, Event]]:
             ),
         ),
         ("record", PreviewChanged(preview=None)),
-        # Neither of these moves with the seat.
+        # None of these moves with the seat.
         ("record", ApproverChanged(participant_id="p_bek2222", enabled=True)),
         ("record", AdmissionChanged(mode=AdmissionMode.OPEN)),
+        ("record", BriefingSharingChanged(mode=BriefingSharing.ORGANIZATION)),
         ("record", HostHandoverOffered(participant_id="p_bek2222", name="Bek")),
         ("record", HostHandoverAccepted(participant_id="p_bek2222")),
         (

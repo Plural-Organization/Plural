@@ -19,8 +19,8 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from plural.protocol.models import HOST_PARTICIPANT_ID
-from plural.storage.sessions import ROOM_ID, delete_session, session_path
+from plural.protocol.models import HOST_PARTICIPANT_ID, SpanKind
+from plural.storage.sessions import ROOM_ID, WATCHING, delete_session, session_path
 
 MANIFEST: Final = "manifest.json"
 DATABASE: Final = "session.db"
@@ -30,8 +30,9 @@ MAX_UNPACKED_BYTES: Final = 2 * 1024 * 1024 * 1024
 # What a computer already had under this session's id is renamed to end in this, never deleted.
 KEPT: Final = ".before-takeover-"
 _DATABASE_FILES: Final = ("", "-wal", "-shm")
-# Meta the new host starts its own: its link base, title and start are carried, its folder is not.
-_DROPPED_META: Final = ("workspace", "host_name")
+# Meta the new host starts its own: its link base, title and start are carried, its folder and the
+# link the old host let anyone watch with are not.
+_DROPPED_META: Final = ("workspace", "host_name", WATCHING)
 NOT_HANDED_OVER: Final = "(a private message, not handed over to the new host)"
 
 
@@ -81,6 +82,9 @@ def pack(data_dir: Path, manifest: HandoverManifest) -> bytes:
             # The backup API copies a database another connection is writing to, WAL and all.
             reader.backup(writer)
             _blank_others_private_chat(writer, manifest.successor_id)
+            _blank_model_input(writer)
+            # The old text would otherwise stay in the file's free space.
+            writer.execute("VACUUM")
         finally:
             writer.close()
             reader.close()
@@ -120,8 +124,20 @@ def _blank_others_private_chat(db: sqlite3.Connection, successor_id: str) -> Non
             blanked.append((json.dumps({**body, "text": NOT_HANDED_OVER}), seq))
     db.executemany("UPDATE events SET payload = ? WHERE seq = ?", blanked)
     db.commit()
-    # The old text would otherwise stay in the file's free space.
-    db.execute("VACUUM")
+
+
+def _blank_model_input(db: sqlite3.Connection) -> None:
+    """What a model was sent holds the old host's system prompt and notes, which nobody else in
+    the room sees in a trace."""
+    # A session written before traces were kept has no spans table yet.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'spans'").fetchone() is None:
+        return
+    db.execute(
+        "UPDATE spans SET payload = json_set(payload, '$.input', '') "
+        "WHERE json_extract(payload, '$.kind') = ?",
+        (SpanKind.LLM,),
+    )
+    db.commit()
 
 
 @dataclass(frozen=True, slots=True)

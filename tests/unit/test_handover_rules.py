@@ -16,6 +16,7 @@ from plural.protocol.models import (
     HOST_PARTICIPANT_ID,
     BoardStroke,
     BoardView,
+    BriefingSharing,
     ChatEntry,
     EntryKind,
     HandoverEnd,
@@ -152,6 +153,16 @@ def test_the_seat_moves_and_what_each_wrote_stays_theirs() -> None:
     assert [s.author_id for s in state.board.strokes] == ["p_bob_now", HOST_PARTICIPANT_ID]
     # Whom the old host trusted with approvals stays with it: the new host names its own.
     assert state.approvers == ()
+
+
+def test_a_new_host_is_asked_about_each_briefing_whatever_the_old_one_set() -> None:
+    state = apply(
+        history().model_copy(update={"briefing_sharing": BriefingSharing.ORGANIZATION}),
+        HostHandedOver(
+            former_host_id="p_bob_now", former_host_name="Bob", participant_id=ALIA.id, name="Alia"
+        ),
+    )
+    assert state.briefing_sharing is BriefingSharing.ASK
 
 
 def test_the_new_host_is_not_shown_as_connected_before_it_is() -> None:
