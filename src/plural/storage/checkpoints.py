@@ -9,6 +9,7 @@ import os
 import shutil
 from collections.abc import Collection
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Final, Self
 
@@ -34,6 +35,9 @@ class PutBack:
     path: Path
     expected: str | None
     target: str | None
+    # False when someone else changed it in between: what they did is in every version since, and
+    # would be lost. Unless they had put back `target` themselves.
+    alone: bool
 
 
 def digest(data: bytes | None) -> str | None:
@@ -86,20 +90,25 @@ class Checkpoints:
             if blob.name not in used:
                 blob.unlink(missing_ok=True)
 
-    def keep(self, prompt_id: str, path: Path, before: bytes | None, after: bytes | None) -> None:
+    def store(self, data: bytes) -> bool:
+        """Keeps what a file holds before it is written. False for contents too large to keep."""
+        if len(data) > MAX_FILE_BYTES:
+            return False
+        sha = hashlib.sha256(data).hexdigest()
         contents = self._folder / "contents"
         contents.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for data in (before, after):
-            sha = digest(data)
-            if data is None or sha is None or len(data) > MAX_FILE_BYTES:
-                continue
-            if not (contents / sha).exists():
-                fresh = contents / f"{sha}.new"
-                private = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(private, "wb") as file:
-                    file.write(data)
-                fresh.replace(contents / sha)
+        if not (contents / sha).exists():
+            fresh = contents / f"{sha}.new"
+            private = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(private, "wb") as file:
+                file.write(data)
+            fresh.replace(contents / sha)
+        return True
+
+    def note(self, prompt_id: str, path: Path, before: bytes | None, after: bytes | None) -> None:
+        """Notes a change that was made."""
         change = Change(prompt_id, str(path), digest(before), digest(after))
+        self._folder.mkdir(parents=True, exist_ok=True)
         with (self._folder / "changes.jsonl").open("a", encoding="utf-8") as file:
             file.write(_line(change))
         self._changes.append(change)
@@ -112,15 +121,28 @@ class Checkpoints:
 
     def back_before(self, prompts: Collection[str]) -> list[PutBack]:
         """What brings the files back to before the first change made after any of `prompts`."""
-        first: dict[str, Change] = {}
-        last: dict[str, Change] = {}
+        since: dict[str, list[Change]] = {}
         for change in self._changes:
-            last[change.path] = change
-            if change.prompt_id in prompts:
-                first.setdefault(change.path, change)
+            if change.path in since or change.prompt_id in prompts:
+                since.setdefault(change.path, []).append(change)
         return [
-            PutBack(Path(path), last[path].after, change.before) for path, change in first.items()
+            PutBack(
+                Path(path),
+                expected=changes[-1].after,
+                target=changes[0].before,
+                alone=_left_by_others(changes) == changes[0].before,
+            )
+            for path, changes in since.items()
         ]
+
+
+def _left_by_others(changes: list[Change]) -> str | None:
+    """What the file held when the agent last found it changed by someone else, or at first."""
+    found = changes[0].before
+    for previous, change in pairwise(changes):
+        if change.before != previous.after:
+            found = change.before
+    return found
 
 
 def _line(change: Change) -> str:

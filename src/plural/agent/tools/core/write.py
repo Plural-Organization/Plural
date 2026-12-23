@@ -35,9 +35,7 @@ class WriteTool(TypedTool[WriteArgs]):
             existing = await current_bytes(ctx, path)
             ctx.stamps.check(path, existing)
             before = existing.decode() if existing is not None else ""
-            await ctx.keep(path, existing, data)
-            await ctx.backend.write_file(path, data)
-            ctx.stamps.record(path, data)
+            await ctx.write_file(path, existing, data)
         relative = ctx.workspace.relative(path)
         diff = unified_diff(relative, before, args.content)
         problems = await ctx.problems(path, before, args.content)

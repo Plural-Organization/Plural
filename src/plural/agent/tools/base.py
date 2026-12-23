@@ -99,8 +99,10 @@ async def no_problems(_path: Path, _before: str, _after: str) -> str:
     return ""
 
 
-async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
-    return None
+async def _only_write(
+    _path: Path, _before: bytes | None, _after: bytes, write: Callable[[], Awaitable[None]]
+) -> None:
+    await write()
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,8 +117,11 @@ class ToolCtx:
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
     emit: Callable[[str], None] = _discard
-    # Told of each file before it is written: what it holds, and what it will.
-    keep: Callable[[Path, bytes | None, bytes], Awaitable[None]] = _forget
+    # Does each writing of a file it is given, told what the file holds and what it will: the host
+    # keeps the first around it.
+    keep: Callable[[Path, bytes | None, bytes, Callable[[], Awaitable[None]]], Awaitable[None]] = (
+        _only_write
+    )
     # Told of each file after it is written, from what to what: says which problems that brought.
     problems: Callable[[Path, str, str], Awaitable[str]] = no_problems
     provenance: Provenance | None = None
@@ -125,6 +130,20 @@ class ToolCtx:
     span: Span | None = None
     # Runs another tool as a call of its own, for a tool that works through other tools.
     call: "Callable[[str, Mapping[str, JsonValue]], Awaitable[ToolResult]] | None" = None
+
+    async def write_file(self, path: Path, before: bytes | None, after: bytes) -> None:
+        """Changes a file, under its lock, from what it was found to hold."""
+        work = asyncio.ensure_future(
+            self.keep(path, before, after, lambda: self.backend.write_file(path, after))
+        )
+        try:
+            await asyncio.shield(work)
+        except asyncio.CancelledError:
+            # The thread that writes is not stopped with its task: the change still has to be
+            # noted, and the lock held until it is made.
+            await asyncio.wait({work})
+            raise
+        self.stamps.record(path, after)
 
 
 @dataclass(frozen=True, slots=True)
