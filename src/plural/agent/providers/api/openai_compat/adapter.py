@@ -270,8 +270,16 @@ def _usage(usage: CompletionUsage) -> Usage:
     )
 
 
+# How the services that speak this API say that a conversation no longer fits: only some of them
+# send OpenAI's code with it.
+TOO_LONG: Final = ("context length", "context window", "available context")
+
+
 def _overflows(error: openai.APIError) -> bool:
-    return isinstance(error, openai.BadRequestError) and error.code == "context_length_exceeded"
+    if not isinstance(error, openai.APIStatusError) or error.status_code not in (400, 413):
+        return False
+    said = error.message.lower()
+    return error.code == "context_length_exceeded" or any(text in said for text in TOO_LONG)
 
 
 def _busy(error: openai.APIError) -> bool:

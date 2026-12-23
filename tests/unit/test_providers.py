@@ -394,6 +394,19 @@ async def test_openai_context_overflow_is_distinguished() -> None:
     assert not isinstance(plain.value, ContextOverflow)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": {"message": "This endpoint's maximum context length is 131072.", "code": 400}},
+        {"object": "error", "message": "This model's maximum context length is 32768 tokens."},
+        {"error": {"message": "the request exceeds the available context size", "code": 400}},
+    ],
+)
+async def test_other_services_say_in_words_that_the_context_is_full(body: object) -> None:
+    with pytest.raises(ContextOverflow):
+        await drain(openai_provider(Recorder(400, json.dumps(body))))
+
+
 def refusing(error: Exception) -> Handler:
     def refuse(_request: httpx2.Request) -> httpx2.Response:
         raise error
