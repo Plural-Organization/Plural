@@ -28,10 +28,24 @@ A task has a title, a text of up to 8,000 characters, a repository, who made it 
 
 `proposed` → `open` → `taken` → `review` → `done`; or `dropped`. A taken one also shows if its thread is working, waits for its person, or is offline, as a room's status does today.
 
-- **What an agent writes is `proposed`.** A member makes it `open`, one at a time or a list at once.
+- **What an agent writes by itself is `proposed`.** A member makes it `open`, one at a time or a list at once. What a person asked their own agent to add, and saw before it was sent, is `open` (below).
 - **Offering a task to a person puts a `task` in their inbox.** They take it, decline it or leave it. An open task may be taken by any member. Two who take it at once: the hub gives it to the first.
 - **A person closes a task,** by hand or by merging its pull request. Neither a coordinator nor the thread that did it does.
 - A task and its text are read by every member of the channel, and are kept on the hub in plain text, as the chat is.
+
+### A person asks their agent to add a task
+
+"Make a task of this and put it in #checkout" works in any session, whatever folder or channel it is in. This belongs to the first release.
+
+- **The agent gets `task_create(channel, title, text, repository, offer_to, after)` and `task_list(channel)`**, beside `ask_colleague`. Only `channel`, `title` and `text` are needed.
+- **The channel is found by its name** among those of the person's organizations. With none named it is the session's own. When none or more than one fits, the agent asks; it does not guess. The repository is the session's, by its remote, if the project has it. A channel with no tasks yet gets its first one this way.
+- **The agent writes the text to be read alone:** what to do, when it is done, and the files or decisions of this session that matter. It looks through the open tasks first and says so if one like it is there.
+- **The person sees it before it leaves the computer.** The rule is `ask`, as for `ask_colleague`: a card with the channel, the whole text, the repository and to whom it is offered. They create it, change it in place, or do not. Several tasks asked for at once are one card with a list.
+- **Creating it there is the person's act:** the task is `open`, theirs, and marked as written with an agent. The card in the chat and the offer in a colleague's inbox follow as for any task.
+- **They may let a session add to one channel without the card.** That holds only for a run of their own prompt that has read nothing from other people; a colleague's prompt, a page, a chat message or a connector's result brings the card back. Otherwise a text somebody else wrote could fill the team's list in the person's name.
+- **It only adds.** Nothing starts, and no tool opens, takes, edits or closes a task. The link to it comes back to the session, so "take it" is one click.
+- In the chat, `@Plural, make a task of this` gives a `proposed` one with "Open" on it, as nobody saw the text before.
+- The chat gateway (`mcp`) carries only a chat to a session today. The same tool there, for the Claude or ChatGPT app, comes later and needs its own sign-in: its address is a secret, not a person.
 
 ### Taking a task makes it one's own
 
@@ -99,7 +113,7 @@ A person who took a task may give it to their coordinator of ADR 0056, which spl
 |---|---|---|
 | 1 | tasks and goal: wire models, fake hub, client | a two-account contract test: two take one task, a changed text is refused, no access from outside |
 | 2 | "Take": worktree from the remote's base, the taker's provenance and mode, state sent back | tests that a page, a comment and a colleague's prompt are not adopted |
-| 3 | the app: goal, tasks, who is on what, what waits | a team of two finishes a real feature with no coordinator |
+| 3 | the app: goal, tasks, who is on what, what waits; `task_create` and `task_list` for the agent | a team of two finishes a real feature with no coordinator, and one of its tasks was added by asking an agent in another channel's session |
 | 4 | the hub in production | the contract test passes against it |
 | 5 | the coordinator on a member's session: seat, ceiling, who may speak to it | it moves to another computer with nothing lost |
 | 6 | `@Plural` as the coordinator | the same evaluation set as slice 5 |
