@@ -55,13 +55,15 @@ interface UsagePopoverProps {
   state: SessionState;
   meter: ContextMeter | null;
   isHost: boolean;
+  /** The context is being compacted right now. */
+  compacting: boolean;
   room: string;
   budget: number | null;
   onBudget: (value: number | null) => void;
   send: (command: Command) => void;
 }
 
-export function UsagePopover({ state, meter, isHost, room, budget, onBudget, send }: UsagePopoverProps) {
+export function UsagePopover({ state, meter, isHost, compacting, room, budget, onBudget, send }: UsagePopoverProps) {
   const totals = spend(state.usage);
   // A subscription sign-in (Claude Code, Codex) is not billed per token; the price is what an API key would pay.
   const plan = /^(Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
@@ -87,7 +89,7 @@ export function UsagePopover({ state, meter, isHost, room, budget, onBudget, sen
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={8} className="z-[130]">
           <Popover.Popup className="dropdown-glass w-[22rem] origin-(--transform-origin) rounded-xl p-1 text-xs shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
-            <Body plan={plan} state={state} isHost={isHost} room={room} budget={budget} onBudget={onBudget} send={send} totals={totals} />
+            <Body plan={plan} state={state} isHost={isHost} compacting={compacting} room={room} budget={budget} onBudget={onBudget} send={send} totals={totals} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -131,7 +133,7 @@ function Row({ label, detail, value, cost }: { label: string; detail?: string; v
   );
 }
 
-function Body({ plan, state, isHost, room, budget, onBudget, send, totals }: Omit<UsagePopoverProps, "state" | "meter"> & { plan: boolean; state: SessionState; totals: ReturnType<typeof spend> }) {
+function Body({ plan, state, isHost, compacting, room, budget, onBudget, send, totals }: Omit<UsagePopoverProps, "state" | "meter"> & { plan: boolean; state: SessionState; totals: ReturnType<typeof spend> }) {
   const [draft, setDraft] = useState(budget === null ? "" : String(budget));
   const context = state.context;
   const hit = cacheHit(totals.sum);
@@ -147,7 +149,7 @@ function Body({ plan, state, isHost, room, budget, onBudget, send, totals }: Omi
     <div className="flex flex-col divide-y divide-foreground/6">
       {context !== null ? (
         <div className="px-2.5 py-2">
-          <ContextMap context={context} isHost={isHost} send={send} />
+          <ContextMap context={context} isHost={isHost} compacting={compacting} send={send} />
         </div>
       ) : null}
       <Section title={t("Spent in this session")} aside={totals.anyPriced ? (plan ? t("about {cost} at API prices", { cost: dollars(totals.cost) }) : t("about {cost}, an estimate", { cost: dollars(totals.cost) })) : undefined}>

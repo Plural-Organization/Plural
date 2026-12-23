@@ -21,7 +21,7 @@ function percent(share: number): string {
   return share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 }
 
-export function ContextMap({ context, isHost, send }: { context: Context; isHost: boolean; send: (command: Command) => void }) {
+export function ContextMap({ context, isHost, compacting, send }: { context: Context; isHost: boolean; compacting: boolean; send: (command: Command) => void }) {
   const [pointed, setPointed] = useState<ContextGroupId | null>(null);
   const point = compactionPoint(context);
   const groups = contextGroups(context);
@@ -65,7 +65,7 @@ export function ContextMap({ context, isHost, send }: { context: Context; isHost
             : t("The model holds {window}", { window: shortTokens(context.window) })}
         </p>
         {isHost ? (
-          <Button size="xs" variant="outline" className="shrink-0" onClick={() => send({ type: "context.compact" })}>
+          <Button size="xs" variant="outline" className="shrink-0" disabled={compacting} onClick={() => send({ type: "context.compact" })}>
             {t("Compact now")}
           </Button>
         ) : null}

@@ -12,20 +12,23 @@ import { spend } from "./UsagePopover";
 interface SpendBannersProps {
   state: SessionState;
   isHost: boolean;
+  /** The context is being compacted right now. */
+  compacting: boolean;
   budget: number | null;
   send: (command: Command) => void;
   onRaise: () => void;
 }
 
-export function SpendBanners({ state, isHost, budget, send, onRaise }: SpendBannersProps) {
+export function SpendBanners({ state, isHost, compacting, budget, send, onRaise }: SpendBannersProps) {
   // A dismissed notice stays away until the next threshold.
   const [quiet, setQuiet] = useState<{ context: number; budget: number | null }>({ context: 0, budget: null });
   const context = state.context;
   const share = context !== null ? contextShare(context) : 0;
   const step = share >= 0.95 ? 2 : share >= 0.8 ? 1 : 0;
+  // Emptied since: when it fills up again, that is news.
+  if (step < quiet.context) setQuiet({ ...quiet, context: step });
   const totals = spend(state.usage);
   const overBudget = budget !== null && totals.anyPriced && totals.cost >= budget && quiet.budget !== budget;
-  const compacting = state.run !== null;
   return (
     <>
       {step > quiet.context ? (
@@ -37,7 +40,7 @@ export function SpendBanners({ state, isHost, budget, send, onRaise }: SpendBann
           actions={
             <>
               {isHost ? (
-                <Button size="xs" variant={step === 2 ? "default" : "outline"} onClick={() => send({ type: "context.compact" })} title={compacting ? t("The agent compacts before its next step") : undefined}>
+                <Button size="xs" variant={step === 2 ? "default" : "outline"} disabled={compacting} onClick={() => send({ type: "context.compact" })} title={state.run !== null ? t("The agent compacts before its next step") : undefined}>
                   {t("Compact")}
                 </Button>
               ) : null}

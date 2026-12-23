@@ -888,7 +888,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           quote={quote}
           reply={reply}
           restore={restore}
-          banner={<Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
+          banner={<Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -913,7 +913,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               ) : null}
               <ChatModeBadge state={state} isHost={isHost} send={send} />
               <div ref={usageAnchor} className="ms-auto flex shrink-0">
-                <UsagePopover state={state} meter={meter} isHost={isHost} room={room} budget={budget} onBudget={setBudget} send={send} />
+                <UsagePopover state={state} meter={meter} isHost={isHost} compacting={projection.compacting !== null} room={room} budget={budget} onBudget={setBudget} send={send} />
               </div>
             </>
           }

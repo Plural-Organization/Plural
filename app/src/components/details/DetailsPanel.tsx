@@ -636,7 +636,7 @@ function UsagePane({ projection, isHost, send }: DetailsProps) {
     <>
       {context ? (
         <div className="mb-4 rounded-xl border bg-card p-3 text-xs">
-          <ContextMap context={context} isHost={isHost} send={send} />
+          <ContextMap context={context} isHost={isHost} compacting={projection.compacting !== null} send={send} />
         </div>
       ) : null}
       <Heading title="Tokens by model" />
