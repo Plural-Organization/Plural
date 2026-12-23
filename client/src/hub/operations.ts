@@ -742,8 +742,12 @@ export function createHub(transport: HubTransport) {
     },
 
     /** The profiles of an organization's members, with how each looks to this person now. */
-    profiles(organization: string): Promise<Profile[]> {
-      return all(transport, `/v1/orgs/${part(organization)}/profiles`);
+    async profiles(organization: string): Promise<Profile[]> {
+      const page = await answer<{ items: Profile[] }>(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/profiles`,
+      });
+      return page.items;
     },
 
     /** How this person shows in one organization: the name they go by there, and more. */

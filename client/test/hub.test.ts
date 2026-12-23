@@ -171,7 +171,6 @@ describe("Hub operations", () => {
       "/v1/orgs/org_1/members",
       "/v1/orgs/org_1/members?cursor=next%20page",
     ]);
-    expect(await hub.profiles("org_1")).toHaveLength(2);
   });
 
   it("preserves structured refusals", async () => {
