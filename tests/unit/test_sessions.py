@@ -181,8 +181,15 @@ def test_deleting_removes_the_log_and_its_side_files(data: Path) -> None:
     build(data, "r_AAAA1", when=START, prompts=("a",))
     path = session_path(data, "r_AAAA1")
     path.with_name(path.name + "-wal").write_bytes(b"x")
+    path.with_name(path.name + ".before-takeover-1").write_bytes(b"x")
+    folders = [data / name for name in ("attachments", "team-skills", "logs/requests")]
+    for folder in folders:
+        for room in ("r_AAAA1", "r_BBBB2"):
+            (folder / room).mkdir(parents=True)
+            (folder / room / "file").write_text("x")
     assert delete_session(data, "r_AAAA1") is True
     assert list(path.parent.iterdir()) == []
+    assert [[kept.name for kept in folder.iterdir()] for folder in folders] == [["r_BBBB2"]] * 3
     assert delete_session(data, "r_AAAA1") is False
 
 

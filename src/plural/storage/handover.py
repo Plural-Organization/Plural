@@ -20,7 +20,14 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from plural.protocol.models import HOST_PARTICIPANT_ID, SpanKind
-from plural.storage.sessions import ROOM_ID, WATCHING, delete_session, session_path
+from plural.storage.sessions import (
+    KEPT,
+    ROOM_ID,
+    WATCHING,
+    delete_session,
+    remove_history,
+    session_path,
+)
 
 MANIFEST: Final = "manifest.json"
 DATABASE: Final = "session.db"
@@ -28,7 +35,6 @@ ATTACHMENTS: Final = "attachments"
 # A transfer larger than this is a mistake or an attack, not a conversation.
 MAX_UNPACKED_BYTES: Final = 2 * 1024 * 1024 * 1024
 # What a computer already had under this session's id is renamed to end in this, never deleted.
-KEPT: Final = ".before-takeover-"
 _DATABASE_FILES: Final = ("", "-wal", "-shm")
 # Meta the new host starts its own: its link base, title and start are carried, its folder and the
 # link the old host let anyone watch with are not.
@@ -201,10 +207,11 @@ def unpack(data_dir: Path, blob: bytes, *, room: str, own_key: str) -> Unpacked:
 def discard(data_dir: Path, unpacked: Unpacked) -> None:
     """Takes back an `unpack`: removes what arrived and restores what was there."""
     room = unpacked.manifest.room
-    delete_session(data_dir, room)
     if unpacked.kept is None:
-        shutil.rmtree(data_dir.expanduser() / ATTACHMENTS / room, ignore_errors=True)
+        delete_session(data_dir, room)
     else:
+        # The files stay: what was there before refers to them.
+        remove_history(data_dir, room)
         _rename_database(unpacked.kept, session_path(data_dir, room))
 
 

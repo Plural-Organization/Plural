@@ -191,7 +191,10 @@ def test_a_computer_that_had_the_session_takes_it_again_and_keeps_the_old_copy(
 
 def test_a_takeover_that_does_not_finish_leaves_the_computer_as_it_was(tmp_path: Path) -> None:
     new, blob = computer_with_an_older_copy(tmp_path)
+    attached = [path.name for path in (new / "attachments" / ROOM).iterdir()]
+    assert attached
     discard(new, arrive(new, blob))
+    assert [path.name for path in (new / "attachments" / ROOM).iterdir()] == attached
     assert events_in(session_path(new, ROOM)) == ["one"]
     assert [path.name for path in session_path(new, ROOM).parent.glob("*.db*")] == [f"{ROOM}.db"]
 

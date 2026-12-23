@@ -25,6 +25,8 @@ RELAY: Final = "relay"
 KEPT_HERE: Final = "kept_here"
 # The link anyone may watch with: "<code> <expiry>", or empty once withdrawn.
 WATCHING: Final = "watching_link"
+# What follows the name of an older copy of a session, set aside by a takeover of its room.
+KEPT: Final = ".before-takeover-"
 
 
 class SessionInfo(BaseModel):
@@ -175,7 +177,20 @@ def check_free(data_dir: Path, room: str) -> None:
 
 
 def delete_session(data_dir: Path, room: str) -> bool:
-    """Removes a saved session. Raises `SessionBusy` while a host serves it."""
+    """Removes a saved session and all that is kept by its id: older copies, the files people
+    attached, its team's skills, the requests written down for it. Raises `SessionBusy` while a
+    host serves it."""
+    removed = remove_history(data_dir, room)
+    for older in sessions_dir(data_dir).glob(f"{room}.db{KEPT}*"):
+        older.unlink(missing_ok=True)
+    for kept in ("attachments", "team-skills", "logs/requests"):
+        shutil.rmtree(data_dir.expanduser() / kept / room, ignore_errors=True)
+    return removed
+
+
+def remove_history(data_dir: Path, room: str) -> bool:
+    """Removes a session's log and its undo files only, for one that another log takes the place
+    of. Raises `SessionBusy` while a host serves it."""
     path = session_path(data_dir, room)
     lock = SessionLock.take(path)
     try:

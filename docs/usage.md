@@ -48,7 +48,7 @@ The installer starts the host once before it ends. The first start of a new inst
 
 Every session you host is kept in `~/.plural/sessions` with its folder, its title and the whole conversation.
 
-The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder. A session stays on the computer when its room stops or you leave, until you delete it.
+The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder. A session stays on the computer when its room stops or you leave, until you delete it: that removes its conversation and the files attached to it.
 
 ```bash
 plural sessions           # list them
