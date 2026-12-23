@@ -3,5 +3,10 @@
   "private": true,
   "workspaces": ["app", "client", "desktop", "engine"],
   "engines": { "node": ">=22" },
-  "overrides": { "app-builder-lib": { "semver": "7.8.6" }, "plist": "5.0.1" }
+  "overrides": {
+    "app-builder-lib": { "semver": "7.8.6" },
+    "minimatch@>=7": "11.0.22",
+    "plist": "5.0.1",
+    "tar": "8.1.12"
+  }
 }
