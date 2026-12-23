@@ -43,7 +43,7 @@ function approval(name: string, subject: string, args: ApprovalView["call"]["arg
 function shown(item: ApprovalView) {
   const state = { ...emptyState(), participants: { p_me: { id: "p_me", name: "Ada", role: "host", connected: true }, p_bob: { id: "p_bob", name: "Bob", role: "participant", connected: true } }, approvals: { [item.id]: item } } as unknown as SessionState;
   const projection = { ready: true, state, meId: "p_me", me: state.participants["p_me"], streaming: {}, compacting: null };
-  setTargets([{ room: "r_1", kind: "hosted", link: null, name: "Ada", title: "Fix login", place: "shop", updatedAt: 0 }]);
+  setTargets([{ room: "r_1", kind: "hosted", link: () => null, name: "Ada", title: "Fix login", place: "shop", updatedAt: 0 }]);
   attachLive("r_1", { subscribe: () => noop, snapshot: () => ({ projection, feed: { items: [] }, connection: "online" }), send: noop, request: async () => undefined } as unknown as LiveSource);
   vi.advanceTimersByTime(200);
   new PluralTray(noop, noop, noop).update({ items: waitingItems(missionCards()), strings: { allow: "Allow once", allowRead: "Allow reading", reject: "Reject", open: "Open the session", openPlural: "", mission: "", quick: "", nothing: "", waiting: "", quit: "" } });

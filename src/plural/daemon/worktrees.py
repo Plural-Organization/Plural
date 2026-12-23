@@ -357,7 +357,8 @@ async def discard(state: Path, worktree: Worktree) -> None:
 async def retire(state: Path, worktree: Worktree) -> bool:
     """Clear away the worktree of a session that was deleted, when no other session works in it
     and nothing would be lost: every commit is held by another branch, a remote one or a tag, and
-    no file waits for one. Otherwise, and when git cannot say or refuses, it stays, with its branch. Says which."""
+    no file waits for one. Otherwise, and when git cannot say or refuses, it stays, with its
+    branch. Says which."""
     if await asyncio.to_thread(sessions_in, state, worktree):
         return False
     try:
