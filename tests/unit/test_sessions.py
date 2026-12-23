@@ -105,6 +105,23 @@ def test_a_session_says_whether_its_host_shares_it(data: Path) -> None:
         assert list_sessions(data)[0].shared is shared
 
 
+async def test_a_session_is_kept_here_only_when_it_was_started_so(
+    data: Path, tmp_path: Path
+) -> None:
+    alone = HostSettings(workspace=tmp_path, data_dir=data).model_copy(update={"relay_url": None})
+    shared = alone.model_copy(update={"relay_url": "wss://relay.example"})
+    for room, first, then in (("r_AAAA1", shared, alone), ("r_BBBB2", alone, shared)):
+        await make(data, room, when=START, prompts=("a",))
+        store = await SqliteEventStore.open(session_path(data, room))
+        await remember_session(store, tmp_path, first, START)
+        await remember_session(store, tmp_path, then, START)
+        await store.close()
+    assert {info.room: info.local for info in list_sessions(data)} == {
+        "r_AAAA1": False,
+        "r_BBBB2": True,
+    }
+
+
 def test_a_session_says_whether_others_could_reach_it(data: Path) -> None:
     # From before this was kept: it was on the relay, and a second person came in.
     build(data, "r_AAAA1", when=START, prompts=("a",))

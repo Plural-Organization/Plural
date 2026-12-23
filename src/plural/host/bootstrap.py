@@ -369,8 +369,9 @@ async def remember_session(
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
-    await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
     if await store.meta("created_at") is None:
+        # Said once: a session continued for one task without the relay is not kept here for good.
+        await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
         await store.set_meta("title", settings.title)
