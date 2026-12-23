@@ -127,7 +127,7 @@ function ChatApp({ app, onChanged }: { app: BridgeProvider; onChanged: () => Pro
         <div className="px-4 py-3.5">
           <ol className="flex list-decimal flex-col gap-1 ps-5 text-xs leading-relaxed text-muted-foreground">
             {app.steps.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{t(step)}</li>
             ))}
           </ol>
         </div>
@@ -138,14 +138,14 @@ function ChatApp({ app, onChanged }: { app: BridgeProvider; onChanged: () => Pro
           const saved = app.set.includes(field.id);
           return (
             <TextField key={field.id} value={drafts[field.id] ?? ""} onChange={(value) => setDrafts((all) => ({ ...all, [field.id]: value }))} type={field.secret ? "password" : "text"} name={`${app.id}-${field.id}`}>
-              <Label>{field.label}</Label>
+              <Label>{t(field.label)}</Label>
               <Input
                 placeholder={field.secret && saved ? t("Saved · paste a new one to replace it") : (app.values[field.id] ?? field.placeholder)}
                 autoComplete="off"
                 spellCheck={false}
                 className={field.secret ? "font-mono" : undefined}
               />
-              {field.help ? <Description>{field.help}</Description> : null}
+              {field.help ? <Description>{t(field.help)}</Description> : null}
             </TextField>
           );
         })}

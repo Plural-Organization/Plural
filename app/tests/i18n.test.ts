@@ -1,4 +1,5 @@
 // Every text the app passes to `t` is there in each language: one left out shows in English.
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect, test } from "vitest";
@@ -39,9 +40,23 @@ function said(): { texts: Set<string>; words: string[] } {
     }
   });
 
+  // And what it gives a component, by the prop.
+  each((node) => {
+    if (!ts.isJsxAttributes(node)) return;
+    const props = checker.getContextualType(node);
+    for (const attribute of node.properties) {
+      if (!ts.isJsxAttribute(attribute) || !ts.isIdentifier(attribute.name) || attribute.initializer === undefined) continue;
+      const value = ts.isJsxExpression(attribute.initializer) ? attribute.initializer.expression : attribute.initializer;
+      if (value === undefined || !ts.isExpression(value)) continue;
+      for (const at of props?.getProperty(attribute.name.text)?.declarations ?? []) written.set(at, [...(written.get(at) ?? []), value]);
+    }
+  });
+
   const declared = (node: ts.Node): readonly ts.Declaration[] => {
     const symbol = checker.getSymbolAtLocation(node);
-    return (symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)?.declarations ?? [];
+    const found = (symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)?.declarations ?? [];
+    // `{ title }` of a component's props stands for the prop.
+    return found.flatMap((at) => (ts.isBindingElement(at) && ts.isObjectBindingPattern(at.parent) && ts.isIdentifier(at.name) ? [at, ...(checker.getTypeAtLocation(at.parent).getProperty((at.propertyName ?? at.name).getText())?.declarations ?? [])] : [at]));
   };
   const bare = (node: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node) ? bare(node.expression) : node);
   const textsOf = (given: ts.Expression, depth = 0): string[] => {
@@ -88,6 +103,18 @@ test.each(Object.entries(DICTIONARIES))("%s has every text", (_, dictionary) => 
   // Fewer would mean that the texts are no longer found.
   expect(texts.size).toBeGreaterThan(1500);
   expect([...texts].filter((text) => !(text in dictionary))).toEqual([]);
+});
+
+test.each(Object.entries(DICTIONARIES))("%s has what the engine says of its providers and chat apps", (_, dictionary) => {
+  const engine = new URL("../../src/plural/", import.meta.url);
+  const read = (path: string) => readFileSync(new URL(path, engine), "utf8").replace(/"\s*\n\s*"/g, "");
+  const presets = readdirSync(new URL("agent/providers/api/", engine)).filter((name) => !/[._]py|^__/.test(name)).map((name) => read(`agent/providers/api/${name}/presets.py`));
+  const hints = presets.flatMap((file) => [...file.matchAll(/hint="([^"]+)"/g)].map((found) => found[1]!));
+  const apps = read("bridge/providers.py").replace(/"""[^"]*"""/g, "") + read("bridge/registry.py").split("NAMES = ")[1]!.split("@dataclass")[0]!;
+  const sentences = [...apps.matchAll(/"((?:[^"\\\n]|\\.)*[a-z] [^"\n]*)"/g)].map((found) => found[1]!).filter((text) => !text.includes(", bot"));
+  expect(hints.length).toBeGreaterThan(20);
+  expect(sentences.length).toBeGreaterThan(8);
+  expect([...hints, ...sentences].filter((text) => !(text in dictionary))).toEqual([]);
 });
 
 test("a word that changes with a number is given the number, not its digits", () => {

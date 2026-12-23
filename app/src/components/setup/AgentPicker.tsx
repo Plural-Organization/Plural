@@ -106,7 +106,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
                 role="radio"
                 aria-checked={picked === item.id}
                 onClick={() => setPicked(item.id)}
-                title={item.hint}
+                title={t(item.hint)}
                 className={cn(
                   "provider-card group relative flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border p-2.5 pe-3 text-left outline-none transition-[translate,border-color,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0 active:scale-[0.99]",
                   current && "rim-light",
@@ -198,7 +198,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
               </Chip>
             ) : null}
           </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">{preset.hint}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">{t(preset.hint)}</p>
         </div>
       </div>
       {preset.readiness.detail && state !== "ready" ? <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning-foreground">{preset.readiness.detail}</p> : null}

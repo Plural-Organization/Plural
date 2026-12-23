@@ -298,7 +298,7 @@ function Skills({ projection, isHost, send, skillHits }: DetailsProps) {
             }}
           >
             <Field value={query} onChange={setQuery} placeholder="react, testing, docs…" />
-            <Button size="icon-sm" variant="outline" type="submit">
+            <Button size="icon-sm" variant="outline" type="submit" aria-label={t("Search")}>
               <SearchIcon />
             </Button>
           </form>
@@ -792,7 +792,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
       </div>
 
       {found ? (
-        <div className="grid grid-cols-4 gap-px overflow-hidden rounded-xl bg-foreground/8 ring-1 ring-foreground/8">
+        <div className="grid grid-cols-[repeat(4,auto)] gap-px overflow-hidden rounded-xl bg-foreground/8 ring-1 ring-foreground/8">
           {[
             [t("Time"), ms(totals.time)],
             [t("Model"), String(totals.model)],
