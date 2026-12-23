@@ -26,7 +26,6 @@ from plural.storage.sessions import (
     KEPT,
     ROOM_ID,
     WATCHING,
-    delete_session,
     remove_history,
     session_path,
 )
@@ -210,11 +209,12 @@ def unpack(data_dir: Path, blob: bytes, *, room: str, own_key: str) -> Unpacked:
 def discard(data_dir: Path, unpacked: Unpacked) -> None:
     """Takes back an `unpack`: removes what arrived and restores what was there."""
     room = unpacked.manifest.room
+    # Not the whole session: older copies set aside here are the person's, and what is put back
+    # refers to its files.
+    remove_history(data_dir, room)
     if unpacked.kept is None:
-        delete_session(data_dir, room)
+        shutil.rmtree(data_dir.expanduser() / ATTACHMENTS / room, ignore_errors=True)
     else:
-        # The files stay: what was there before refers to them.
-        remove_history(data_dir, room)
         _rename_database(unpacked.kept, session_path(data_dir, room))
 
 

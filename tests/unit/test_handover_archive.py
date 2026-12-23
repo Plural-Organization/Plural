@@ -211,7 +211,12 @@ def test_a_takeover_that_does_not_finish_leaves_the_computer_as_it_was(tmp_path:
     assert [path.name for path in session_path(new, ROOM).parent.glob("*.db*")] == [f"{ROOM}.db"]
 
     fresh = tmp_path / "fresh"
+    # All that is left of an earlier takeover, which stopped half way.
+    older = session_path(fresh, ROOM).with_name(f"{ROOM}.db.before-takeover-1")
+    older.parent.mkdir(parents=True)
+    older.write_bytes(b"older")
     discard(fresh, arrive(fresh, blob))
+    assert older.read_bytes() == b"older"
     assert not session_path(fresh, ROOM).exists()
     assert not (fresh / "attachments" / ROOM).exists()
 
