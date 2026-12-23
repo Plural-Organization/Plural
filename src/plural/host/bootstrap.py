@@ -685,8 +685,7 @@ async def _assemble(
         workspace=workspace.root,
         ids=ids,
         clock=clock,
-        # The relay is what hands the room to another host; a direct address cannot move.
-        allowed=lambda: relay.link is not None,
+        relay=lambda: relay.link and relay.link.url,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     shown = await open_hub_presence(

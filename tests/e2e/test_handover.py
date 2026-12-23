@@ -4,7 +4,8 @@ import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +49,10 @@ from plural.protocol.models import (
     PermissionMode,
     Role,
 )
+from plural.relay import rooms
 from plural.security.keys import load_or_create_host_key
 from plural.security.seal import SealKey
+from plural.security.service_time import heard
 from plural.security.tokens import TokenSigner
 from plural.storage.sessions import session_path
 from tests.doubles import FakeProvider, reply
@@ -372,6 +375,27 @@ async def test_the_seat_moves_to_another_computer_and_the_room_goes_on(room: Roo
         serving.cancel()
         with suppress(asyncio.CancelledError, HandedAway):
             await serving
+
+
+async def test_a_host_whose_clock_is_minutes_behind_hands_over(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The relay takes the old host's word for two minutes of its own time."""
+
+    class RelayTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime.now(tz) + timedelta(seconds=525)
+
+    _, alia, cleo = await offered(room)
+    monkeypatch.setattr(rooms, "datetime", RelayTime)
+    heard(room.relay.url, format_datetime(RelayTime.now(UTC), usegmt=True))
+    new_host, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        assert new_host.actor.state.participants[HOST_PARTICIPANT_ID].name == "Alia"
+    finally:
+        await stop(serving)
 
 
 async def test_approvers_and_open_admission_stay_with_the_old_host(room: Room) -> None:

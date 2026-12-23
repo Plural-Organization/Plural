@@ -26,6 +26,7 @@ from plural.protocol.relay import (
     plural_relay,
 )
 from plural.security.channel import ChannelError
+from plural.security.service_time import heard
 
 log = structlog.get_logger(__name__)
 
@@ -128,7 +129,7 @@ class RelayLink:
         # Why the relay does not take this host in, when it said.
         self.problem: str | None = None
         # Every way a host gets its relay (settings, a takeover, a request) ends here.
-        self._url = plural_relay(url).rstrip("/")
+        self.url = plural_relay(url).rstrip("/")
         self._seal = seal
         self._room = seal.room
         self._signer = seal.signer
@@ -161,10 +162,12 @@ class RelayLink:
             error: BaseException | None = None
             try:
                 async with connect(
-                    f"{self._url}/host/{self._room}",
+                    f"{self.url}/host/{self._room}",
                     user_agent_header=USER_AGENT,
                     max_size=MAX_RELAY_MESSAGE_BYTES,
                 ) as socket:
+                    if socket.response is not None:
+                        heard(self.url, socket.response.headers.get("date"))
                     await self._session(socket, inbox)
             except (OSError, WebSocketException) as caught:
                 error = caught
