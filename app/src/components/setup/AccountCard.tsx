@@ -4,7 +4,7 @@ import { CheckCircle2Icon, ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { reason, shell, type Account, type LoginEvent } from "~/platform";
 import type { Claim, Machine } from "~/shell/accounts";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { MyAvatar } from "../MyAvatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -264,7 +264,7 @@ export function ComputersSection() {
   if (machines === null && problem === null) return null;
   return (
     <Section title="Your computers" note="The computers linked to this account. Removing one signs it out of Plural.">
-      <LinkComputer known={machines?.length ?? 0} onLinked={load} />
+      <LinkComputer known={machines} onLinked={load} />
       {machines?.length === 0 ? <Row title="No computer is linked yet." note="Run `plural login` on a computer to link it." /> : null}
       {machines?.map((machine) => (
         <Row key={machine.id} title={<span className="font-mono text-xs break-all">{machine.id}</span>} note={seen(machine.last_seen_at)}>
@@ -295,22 +295,26 @@ export function ComputersSection() {
 }
 
 function seen(stamp: string | null): string {
-  return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+  return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(lang(), { month: "short", day: "numeric" }) });
 }
 
 const CLAIM_POLL_MS = 3000;
 
 /** Link another computer from its terminal with a code that works once; the page notices when the computer appears. */
-function LinkComputer({ known, onLinked }: { known: number; onLinked: () => Promise<void> }) {
+/** Whether a computer appeared that was not linked when the code was made; one may have been removed meanwhile. */
+export const appeared = (before: readonly Machine[], now: readonly Machine[]): boolean => now.some((machine) => !before.some((old) => old.id === machine.id));
+
+function LinkComputer({ known, onLinked }: { known: Machine[] | null; onLinked: () => Promise<void> }) {
   const [claim, setClaim] = useState<Claim | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const [before] = useState(known);
+  const [before, setBefore] = useState<Machine[]>([]);
 
   const open = () => {
     setProblem(null);
     setLinked(false);
+    setBefore(known ?? []);
     shell()
       .createClaim()
       .then(setClaim, (error: unknown) => setProblem(reason(error)));
@@ -323,7 +327,7 @@ function LinkComputer({ known, onLinked }: { known: number; onLinked: () => Prom
       void shell()
         .machines()
         .then((list) => {
-          if (list.length > before) {
+          if (appeared(before, list)) {
             setLinked(true);
             void onLinked();
           }

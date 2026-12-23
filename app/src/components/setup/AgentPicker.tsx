@@ -162,14 +162,16 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
   const byHand = tool === null ? null : !tool.installed ? (tool.canInstall ? null : tool.command) : signInCommand(tool) === null && state !== "ready" ? tool.login : null;
 
   const modelChanged = model !== (preset.saved?.model || preset.models[0] || "");
+  const typed = preset.needsKey ? key.trim() : "";
   const useIt = async () => {
-    if (preset.needsKey && key.trim() !== "") {
-      const saved = await act("key", () => agent.key(preset.id, key), false);
+    // A key is saved once it answered: a mistyped one does not take the place of one that works.
+    const tested = await act("use", () => agent.test(catalog, preset, model || null, typed), false);
+    if (!tested) return;
+    if (typed !== "") {
+      const saved = await act("key", () => agent.key(preset.id, typed), false);
       if (!saved) return;
       setKey("");
     }
-    const tested = await act("use", () => agent.test(catalog, preset, model || null), false);
-    if (!tested) return;
     const used = await act("use", () => agent.use(catalog, preset, model || null));
     if (used) setResult({ ok: true, message: current ? t("Saved. New sessions use {model}.", { model: model || preset.label }) : t("{name} answers. It is now the agent for new sessions.", { name: preset.label }) });
   };
@@ -254,7 +256,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
           </Button>
         ) : null}
         <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => agent.test(catalog, preset, model || null), false)}>
+          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => agent.test(catalog, preset, model || null, typed), false)}>
             {busy === "test" ? <Spinner size="xs" /> : <PlayIcon />} {t("Test")}
           </Button>
           <Button

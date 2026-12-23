@@ -3,7 +3,7 @@
 import { SearchField, Tabs, type Key } from "@heroui/react";
 import type { Command, McpServerView } from "@plural/client";
 import { CheckIcon, ExternalLinkIcon, KeyRoundIcon, PlusIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addCommand, CONNECTORS, fromRegistry, serverName, type Connector, type Install, type RegistryServer } from "~/lib/connectors";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -142,11 +142,14 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // The search the list is about: an answer to an earlier one comes too late to be shown.
+  const asked = useRef("");
   const load = async (search: string, after: string | null) => {
     setLoading(true);
     setProblem(null);
     try {
       const page = await shell().mcpRegistry(search, after);
+      if (asked.current !== search) return;
       const servers = (page.servers as Parameters<typeof fromRegistry>[0][]).map(fromRegistry);
       setList((current) => {
         const merged = after ? [...current, ...servers] : servers;
@@ -154,13 +157,14 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
       });
       setCursor(page.metadata?.nextCursor ?? null);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
+      if (asked.current === search) setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
     } finally {
-      setLoading(false);
+      if (asked.current === search) setLoading(false);
     }
   };
 
   useEffect(() => {
+    asked.current = query;
     const timer = setTimeout(() => void load(query, null), 300);
     return () => clearTimeout(timer);
   }, [query]);

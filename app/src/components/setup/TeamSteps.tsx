@@ -12,25 +12,40 @@ import { Spinner } from "../ui/spinner";
 import { Progress } from "./Learning";
 
 /** What the steps need beyond the organization's channels, people and rooms. */
-function useExtras(organization: string, channels: readonly HubChannel[] | null, tick: unknown): { pages: number; plural: boolean } | null {
-  const [found, setFound] = useState<{ pages: number; plural: boolean } | null>(null);
+/** Whether any of these has a page. Asked one by one, since the first page found is the answer. */
+export async function anyPage<S>(scopes: readonly S[], pages: (scope: S) => Promise<readonly unknown[]>): Promise<boolean> {
+  for (const scope of scopes) {
+    if ((await pages(scope).catch(() => [])).length > 0) return true;
+  }
+  return false;
+}
+
+/** `tick` changes with every poll of the organization. The pages are not asked for again on it: writing one leaves this screen. */
+function useExtras(organization: string, channels: readonly HubChannel[] | null, tick: unknown): { pages: boolean; plural: boolean } | null {
+  const [pages, setPages] = useState<boolean | null>(null);
+  const [plural, setPlural] = useState<boolean | null>(null);
   const ids = channels?.map((channel) => channel.id).join(",") ?? null;
   useEffect(() => {
     if (ids === null) return;
     let alive = true;
-    const found = hub();
     const scopes = [{ organization }, ...ids.split(",").filter(Boolean).map((channel) => ({ channel }))];
-    void Promise.all([
-      Promise.all(scopes.map((scope) => found.context(scope).catch(() => []))),
-      found.orgAssistant(organization).catch(() => null),
-    ]).then(([pages, assistant]) => {
-      if (alive) setFound({ pages: pages.reduce((sum, items) => sum + items.length, 0), plural: assistant !== null && assistant.enabled !== false && assistant.has_key });
-    });
+    void anyPage(scopes, (scope) => hub().context(scope)).then((found) => alive && setPages(found));
     return () => {
       alive = false;
     };
-  }, [organization, ids, tick]);
-  return found;
+  }, [organization, ids]);
+  useEffect(() => {
+    if (plural === true) return;
+    let alive = true;
+    void hub()
+      .orgAssistant(organization)
+      .catch(() => null)
+      .then((assistant) => alive && setPlural(assistant !== null && assistant.enabled !== false && assistant.has_key));
+    return () => {
+      alive = false;
+    };
+  }, [organization, tick]);
+  return pages === null || plural === null ? null : { pages, plural };
 }
 
 export function TeamSteps({ view, onAsk, onContext }: { view: OrganizationView; onAsk: (ask: HubAsk) => void; onContext: () => void }) {
@@ -45,7 +60,7 @@ export function TeamSteps({ view, onAsk, onContext }: { view: OrganizationView; 
           { title: "A channel to talk in", note: "Where the team writes, shares sessions and asks @Plural", done: organized.channels.length > 0, act: () => onAsk({ kind: "channel", organization }) },
           { title: "Bring in your team", note: "They bring their own agents and join your sessions", done: organized.members.length > 1, act: () => onAsk({ kind: "invite", organization }) },
           { title: "Share a session in a channel", note: "The team sees it live and can step in", done: Object.values(organized.rooms).some((rooms) => rooms.length > 0), act: first ? () => onAsk({ kind: "share", channel: first.id, organizationName: name }) : null },
-          { title: "Write down how things work", note: "Every session's agent reads the team's pages", done: extras.pages > 0, act: onContext },
+          { title: "Write down how things work", note: "Every session's agent reads the team's pages", done: extras.pages, act: onContext },
           { title: "Turn on @Plural in the chat", note: "It answers from the chat, the pages and the connectors", done: extras.plural, act: () => onAsk({ kind: "assistant", organization, may: true }) },
         ];
   if (steps === null && error !== null) return null;

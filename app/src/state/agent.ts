@@ -44,7 +44,8 @@ export const agent = {
       }
       return "";
     }),
-  test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null) => step(async () => `${provider.id} ${(await daemon().testAgent(choice(catalog, provider, model))).message}`),
+  /** With `key`, that key is tried without being saved. */
+  test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null, key = "") => step(async () => `${provider.id} ${(await daemon().testAgent(choice(catalog, provider, model), key.trim())).message}`),
   /** A command line agent the daemon lists (`claude`, `gemini`). */
   install: (tool: string) =>
     step(async () => {
