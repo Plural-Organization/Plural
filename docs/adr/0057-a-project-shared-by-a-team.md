@@ -30,7 +30,7 @@ A task has a title, a text of up to 8,000 characters, a repository, who made it 
 
 - **What an agent writes is `proposed`.** A member makes it `open`, one at a time or a list at once.
 - **Offering a task to a person puts a `task` in their inbox.** They take it, decline it or leave it. An open task may be taken by any member. Two who take it at once: the hub gives it to the first.
-- **A person closes a task.** Neither a coordinator nor the thread that did it does.
+- **A person closes a task,** by hand or by merging its pull request. Neither a coordinator nor the thread that did it does.
 - A task and its text are read by every member of the channel, and are kept on the hub in plain text, as the chat is.
 
 ### Taking a task makes it one's own
@@ -48,8 +48,8 @@ What is given up: today a harmful text in a task is stopped at each write and co
 
 ### Code travels by git
 
-- A thread works on a branch of its own, and the result reaches the others as a pushed branch or a pull request. The hub holds the link, not the code.
-- Pushing asks under the thread's mode like any command. Merging stays with the team's own review.
+- A thread works on a branch and in a worktree of its own, and the result reaches the others as a pushed branch or a pull request. The hub holds the link, not the code. ADR 0058 says how.
+- Sending work for review is the person's click. Merging stays with the team's own review.
 - **The thread is shown in the project unless its person says otherwise** when they take the task. Sharing shows the whole log, past included (ADR 0025), so the button says it. Of a private thread the project sees only the task's state.
 
 ### The coordinator, in two modes
@@ -104,11 +104,11 @@ A person who took a task may give it to their coordinator of ADR 0056, which spl
 | 5 | the coordinator on a member's session: seat, ceiling, who may speak to it | it moves to another computer with nothing lost |
 | 6 | `@Plural` as the coordinator | the same evaluation set as slice 5 |
 
-Slices 1 to 4 are useful alone and can be released first. "Take" needs only the worktree of ADR 0044; slice 5 needs ADR 0056.
+Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056.
 
 ## Open
 
 - **Whether a personal subscription may pay for a coordinator that serves a team.** Anthropic describes subscription limits as meant for ordinary, individual use and does not name this case. Ask before release; until there is an answer the app recommends an API key for this mode. Other vendors' terms have to be read too.
 - Whether taking a task needs a contributor's seat (ADR 0042).
 - Whether an archived project's tasks can still be read, and for how long.
-- What the app calls it: a project, or a channel with tasks.
+- What the app calls it: a project, or a channel with tasks. Tasks are a tab of the channel, a list by state; a message can be made a task, and a task is shown as a card in the chat.
