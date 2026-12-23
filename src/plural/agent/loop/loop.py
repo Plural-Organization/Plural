@@ -265,6 +265,12 @@ class AgentLoop:
     def take_spending(self) -> tuple[Spend, ...]:
         return self._models.take_spending()
 
+    def lend(self, provider: LLMProvider) -> None:
+        self._models.lend(provider)
+
+    def give_back(self, provider: LLMProvider) -> None:
+        self._models.give_back(provider)
+
     @property
     def provider(self) -> LLMProvider:
         return self._models.main.inner

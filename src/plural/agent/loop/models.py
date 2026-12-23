@@ -3,6 +3,7 @@ questions. Each is wrapped to retry when busy and to fail when silent; every req
 and what each model spends is counted by who it was for."""
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 
 import structlog
@@ -50,25 +51,53 @@ class Models:
         self.helper = wrap(helper) if helper is not None else None
         self._spending: dict[tuple[str, str], Spend] = {}
         self._closing: set[asyncio.Task[None]] = set()
+        # How many sub-agents were given each provider, by identity, and the providers that were
+        # replaced while one still had them.
+        self._lent: Counter[int] = Counter()
+        self._retired: list[LLMProvider] = []
 
     def swap(self, main: LLMProvider, helper: LLMProvider | None) -> None:
-        """Use other models from the next request on; the ones left go are closed meanwhile."""
-        retired = [wrapper.inner for wrapper in (self.main, self.helper) if wrapper]
+        """Use other models from the next request on; the ones left go are closed meanwhile, or
+        when the last sub-agent that has them lets go."""
+        replaced = [wrapper.inner for wrapper in (self.main, self.helper) if wrapper]
         self.main = self._wrap(main)
         self.helper = self._wrap(helper) if helper is not None else None
-        for previous in retired:
-            close = getattr(previous, "close", None)
-            if close is not None and previous not in (main, helper):
-                task = asyncio.create_task(close())
-                self._closing.add(task)
-                task.add_done_callback(self._closing.discard)
+        for previous in replaced:
+            if previous in (main, helper):
+                continue
+            if self._lent[id(previous)]:
+                self._retired.append(previous)
+            else:
+                self._close(previous)
+
+    def lend(self, provider: LLMProvider) -> None:
+        """A sub-agent keeps this provider until `give_back`, also when it is replaced here."""
+        self._lent[id(provider)] += 1
+
+    def give_back(self, provider: LLMProvider) -> None:
+        self._lent[id(provider)] -= 1
+        if self._lent[id(provider)]:
+            return
+        del self._lent[id(provider)]
+        if any(provider is retired for retired in self._retired):
+            self._retired = [left for left in self._retired if left is not provider]
+            self._close(provider)
+
+    def _close(self, provider: LLMProvider) -> None:
+        close = getattr(provider, "close", None)
+        if close is not None:
+            task = asyncio.create_task(close())
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
 
     async def close(self) -> None:
-        close = getattr(self.main, "close", None)
-        if close is not None:
-            await close()
-        if self._closing:
-            await asyncio.gather(*self._closing, return_exceptions=True)
+        for wrapper in (self.main, self.helper):
+            if wrapper is not None:
+                self._close(wrapper.inner)
+        for provider in self._retired:
+            self._close(provider)
+        self._retired = []
+        await asyncio.gather(*self._closing, return_exceptions=True)
 
     def role(self, provider: LLMProvider) -> str:
         return "fast" if provider is self.helper else "main"

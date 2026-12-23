@@ -81,7 +81,8 @@ class _Kept:
     spec: AgentSpec
     loop: AgentLoop
     model: str
-    busy: bool = False
+    # From the call that starts or resumes it to its report.
+    busy: bool
 
 
 class AgentJob:
@@ -277,6 +278,7 @@ class AgentTool:
             if kept.busy:
                 raise ToolError(f"{args.resume} is still working")
             self._kept.move_to_end(args.resume)
+            kept.busy = True
             return kept
         provider = parent.helper if spec.role == "fast" and parent.helper else parent.provider
         model = "fast" if provider is parent.helper else "main"
@@ -297,18 +299,22 @@ class AgentTool:
             # The call's span becomes the sub-agent's: its model and tool calls open under it.
             ctx.span.set(kind=SpanKind.AGENT, name=spec.name, detail=args.task[:200], model=model)
         self._made += 1
-        kept = _Kept(f"ag_{self._made}", spec, child, model)
+        kept = _Kept(f"ag_{self._made}", spec, child, model, busy=True)
+        parent.lend(provider)
         self._kept[kept.key] = kept
         while len(self._kept) > MAX_KEPT:
-            self._kept.popitem(last=False)
+            _, oldest = self._kept.popitem(last=False)
+            if not oldest.busy:
+                parent.give_back(oldest.loop.provider)
         return kept
 
     async def _work(self, kept: "_Kept", task: str, ctx: ToolCtx, parent: AgentLoop) -> ToolResult:
-        kept.busy = True
         try:
             return await self._ask(kept, task, ctx, parent)
         finally:
             kept.busy = False
+            if kept.key not in self._kept:
+                parent.give_back(kept.loop.provider)
 
     async def _ask(self, kept: "_Kept", task: str, ctx: ToolCtx, parent: AgentLoop) -> ToolResult:
         spec, child, model = kept.spec, kept.loop, kept.model

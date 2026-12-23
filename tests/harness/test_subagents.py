@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import pytest
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, turn
 
@@ -15,6 +16,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.subagents import EXPLORE, REVIEW, AgentLibrary, read_agent
 from plural.agent.tools.base import ToolCtx
 from plural.agent.tools.core.bash import Shells
+from plural.agent.tools.extra import agent
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.registry import builtin_tools
 from plural.host.system import UlidGenerator
@@ -203,6 +205,37 @@ async def test_one_in_the_background_reports_when_it_is_done(tmp_path: Path) -> 
     [ended] = shells.take_ended()
     assert (ended.agent, ended.exit_code) == (True, 0)
     assert ended.output.startswith("alpha is at a.txt:1")
+
+
+class Closable(FakeProvider):
+    closed = 0
+
+    async def close(self) -> None:
+        self.closed += 1
+
+
+async def test_a_replaced_model_is_closed_when_no_sub_agent_has_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent, "MAX_KEPT", 1)
+    fast = Closable([reply("first"), reply("second")])
+    main = Closable([ask(task="find alpha"), reply("ok")])
+    loop = build(tmp_path, main, fast, StubGate())
+    await collect(loop, turn("go"))
+
+    later = Closable([reply("third")])
+    asks = [ask(task="more", resume="ag_1"), ask(task="another"), reply("ok")]
+    loop.swap_provider(Closable(asks), helper=later)
+    await asyncio.sleep(0)
+    # Nobody else has the main one; the kept sub-agent still asks the fast one.
+    assert (main.closed, fast.closed) == (1, 0)
+    ended = [e.result for e in await collect(loop, turn("go on")) if isinstance(e, ToolEnd)]
+    assert ended[0].content.startswith("second")
+    # The new sub-agent took its place, and it asks the new model.
+    assert ended[1].content.startswith("third")
+    assert (fast.closed, later.closed) == (1, 0)
+    await loop.close()
+    assert (fast.closed, later.closed) == (1, 1)
 
 
 async def test_one_is_asked_more_with_what_it_knows(tmp_path: Path) -> None:
