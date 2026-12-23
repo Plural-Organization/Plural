@@ -242,12 +242,16 @@ class Rooms:
             self._idle = None
             log.info("daemon.warm_host_unavailable", error=str(error))
 
-    async def _spawn(self, arguments: list[str]) -> asyncio.subprocess.Process:
-        """A host process for these `host` arguments: the idle one if there is one."""
+    async def _spawn(
+        self, arguments: list[str], takeover: str | None
+    ) -> asyncio.subprocess.Process:
+        """A host process for these `host` arguments: the idle one if there is one. A link to take
+        a room over with holds a person's pass, so it is not among the arguments a process shows."""
         idle, self._idle = self._idle, None
         if idle is not None and idle.returncode is None and idle.stdin is not None:
             try:
-                idle.stdin.write(json.dumps(["host", *arguments]).encode() + b"\n")
+                told = [*arguments, "--takeover", takeover] if takeover else arguments
+                idle.stdin.write(json.dumps(["host", *told]).encode() + b"\n")
                 await idle.stdin.drain()
             except OSError:
                 await self._stop(idle)
@@ -263,6 +267,7 @@ class Rooms:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env={**os.environ, "PLURAL_TAKEOVER": takeover} if takeover else None,
         )
         self._replenish()
         return process
@@ -342,8 +347,6 @@ class Rooms:
             arguments += ["--local", "--port", str(free_port())]
         if resume:
             arguments += ["--room", resume]
-        if takeover:
-            arguments += ["--takeover", takeover]
         if title:
             arguments += ["--title", title]
         if name:
@@ -359,7 +362,7 @@ class Rooms:
         if notes_in:
             arguments += ["--notes-in", str(notes_in)]
         try:
-            process = await self._spawn(arguments)
+            process = await self._spawn(arguments, takeover)
         except OSError as error:
             raise RoomError("host_missing", f"could not run {self._command[0]}: {error}") from error
         try:

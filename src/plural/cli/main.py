@@ -259,6 +259,8 @@ def host(
 
         options["host_name"] = computer_user()
     settings = HostSettings(**options)
+    # A person's own link, from the daemon: not for the commands this host's agent runs.
+    os.environ.pop("PLURAL_TAKEOVER", None)
     if local:
         settings = settings.model_copy(update={"relay_url": None, "mcp_url": None})
     else:
@@ -669,6 +671,8 @@ def relay(
         host=bind,
         port=port,
         log_level="info",
+        # A preview's address holds the secret of one person's link. The journal says who came.
+        access_log=False,
         ws_max_size=4 * 1024 * 1024,
         proxy_headers=False,
     )

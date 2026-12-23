@@ -56,7 +56,7 @@ ready = {
     "local_link": "ws://127.0.0.1:1/r_x?token=t",
     "version": "0", "protocol": 1,
 }
-if "--takeover" in sys.argv:
+if "PLURAL_TAKEOVER" in os.environ:
     ready["notes"] = ["the session was on commit abc1234, this folder is at def5678"]
 print(json.dumps(ready), flush=True)
 here = os.path.dirname(os.path.abspath(__file__))
@@ -606,7 +606,8 @@ async def test_a_room_is_taken_over_with_the_persons_own_link_in_a_folder_they_p
         # What the host says about the new folder reaches the page, so it can be shown.
         assert room["notes"] == ["the session was on commit abc1234, this folder is at def5678"]
         arguments = daemon.host_arguments()[0]
-        assert arguments[arguments.index("--takeover") + 1] == OWN_LINK
+        # The link is the person's own pass: a process shows its arguments to every user here.
+        assert OWN_LINK not in arguments
         assert arguments[arguments.index("--workspace") + 1] == str(project)
         # The room is listed like any other, so it can be stopped like one.
         _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="c"))
