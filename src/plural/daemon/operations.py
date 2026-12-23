@@ -101,15 +101,22 @@ class Operations:
     async def _placed(self, workspace: str, project: Project) -> dict[str, object]:
         """Where a session works, for a list: its folder, and for one in a worktree the
         repository it was cut from, so it is listed with that repository's other sessions."""
-        placed: dict[str, object] = {"project": project(Path(workspace))}
+        return {
+            "project": project(Path(workspace)),
+            **await self._cut_from(workspace, project),
+        }
+
+    async def _cut_from(self, workspace: str, project: Project) -> dict[str, object]:
         worktree = await asyncio.to_thread(worktrees.of, self._state, workspace)
-        if worktree is not None:
-            placed["worktree"] = {
+        if worktree is None:
+            return {}
+        return {
+            "worktree": {
                 "branch": worktree.branch,
                 "base": worktree.base,
                 "repo": project(worktree.project),
             }
-        return placed
+        }
 
     async def workspace_of(self, room: str) -> str | None:
         """The folder a running or saved room works in."""
@@ -183,8 +190,10 @@ class Operations:
         if project is not None:
             # Naming a folder may change what the namer holds: done here, on the event loop.
             for row, workspace in found:
-                if workspace is not None and row["available"]:
-                    row.update(await self._placed(workspace, project))
+                if workspace is not None:
+                    # A worktree that is gone still says which project its session belongs to.
+                    place = self._placed if row["available"] else self._cut_from
+                    row.update(await place(workspace, project))
         return [row for row, _ in found]
 
     def _sessions_view(
@@ -512,7 +521,7 @@ class Operations:
 
     async def _worktree(self, room: str) -> Worktree:
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
-        if worktree is None:
+        if worktree is None or worktree.discarded:
             raise Problem(404, "no_worktree", "this session does not work in a worktree")
         return worktree
 

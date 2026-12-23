@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -142,9 +143,7 @@ async def test_merging_asks_for_the_base_branch_to_be_checked_out(
     assert "switch it to main" in str(refused.value)
 
 
-async def test_discarding_removes_the_folder_the_branch_and_the_note(
-    tmp_path: Path, repo: Path
-) -> None:
+async def test_discarding_removes_the_folder_and_the_branch(tmp_path: Path, repo: Path) -> None:
     state = tmp_path / "state"
     made = await worktrees.create(state, repo)
     (Path(made.path) / "notes.md").write_text("new\n")
@@ -153,7 +152,6 @@ async def test_discarding_removes_the_folder_the_branch_and_the_note(
 
     assert gone(made.path)
     assert made.branch not in run(repo, "branch", "--list")
-    assert worktrees.of(state, made.path) is None
     assert not (repo / "notes.md").exists()
 
 
@@ -550,3 +548,36 @@ async def test_a_session_in_a_worktree_is_told_whose_notes_to_keep(
     with pytest.raises(Problem):
         await ops.start(repo, None, name="me", choice=choice)
     assert told == [Path(real(repo)) / "api", Path(real(repo)) / "api", None]
+
+
+async def test_the_chat_of_a_discarded_worktree_stays_with_its_project(
+    tmp_path: Path, repo: Path
+) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    ops = await two_sessions(state, made)
+    await worktrees.discard(state, made)
+
+    rows = await ops.sessions(project=lambda folder: {"path": str(folder)})
+
+    assert [row["available"] for row in rows] == [False, False]
+    assert [row["worktree"] for row in rows] == [
+        {"branch": made.branch, "base": "main", "repo": {"path": made.repo}}
+    ] * 2
+    assert "project" not in rows[0]
+    # There is nothing to merge or discard in it any more.
+    with pytest.raises(Problem) as refused:
+        await ops.worktree(FIRST)
+    assert refused.value.code == "no_worktree"
+    await ops.delete_session(FIRST)
+    assert worktrees.of(state, made.path) is not None
+    await ops.delete_session(SECOND)
+    assert left_behind(state, repo) == ([], "", 0)
+
+
+async def test_a_note_is_readable_by_a_version_from_before(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    note = json.loads(
+        (tmp_path / "state" / "worktrees" / f"{Path(made.path).name}.json").read_text()
+    )
+    assert set(note) == {"path", "repo", "branch", "base", "inside"}

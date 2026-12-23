@@ -12,7 +12,7 @@ import re
 import secrets
 import shutil
 from contextlib import suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Final
 from weakref import WeakValueDictionary
@@ -52,6 +52,9 @@ class Worktree:
     """The branch the repository had checked out, or a commit when it had none."""
     inside: str = ""
     """The folder the session opened, under the repository's root; empty for the root itself."""
+    discarded: bool = False
+    """Thrown away by the person. The note stays for the chats that are left: they are still
+    listed with the project."""
 
     @property
     def workspace(self) -> Path:
@@ -220,7 +223,8 @@ async def undo(state: Path, worktree: Worktree) -> None:
     await asyncio.to_thread(shutil.rmtree, worktree.path, ignore_errors=True)
     with suppress(WorktreeError):
         # Twice: git locks a worktree while it is being made.
-        await _remove(state, worktree, "--force", "--force")
+        await _remove(worktree, "--force", "--force")
+    await _forget(state, worktree)
 
 
 def _inside(repo: Path, folder: Path) -> str:
@@ -238,7 +242,9 @@ def _private_dir(path: Path) -> None:
 def _write_note(path: Path, worktree: Worktree) -> None:
     with path.open("w", encoding="utf-8") as file:
         owner_only(file.fileno())
-        json.dump(asdict(worktree), file, indent=2)
+        # Said only when so: a version from before it takes no note with a field it does not know.
+        known = {key: value for key, value in asdict(worktree).items() if value is not False}
+        json.dump(known, file, indent=2)
 
 
 async def _resolves(folder: Path | str, ref: str) -> bool:
@@ -383,18 +389,24 @@ def _named(files: list[str]) -> str:
     return ", ".join(files[:NAMED]) + (f" and {more} more" if more > 0 else "")
 
 
-async def _remove(state: Path, worktree: Worktree, *force: str) -> None:
-    """The folder, the branch and the note, in this order: when git refuses the first, all stay."""
+async def _remove(worktree: Worktree, *force: str) -> None:
+    """The folder and then the branch: when git refuses the first, both stay."""
     status, _, err = await git(worktree.repo, "worktree", "remove", *force, worktree.path)
     if status != 0 and await asyncio.to_thread(Path(worktree.path).is_dir):
         raise WorktreeError("discard_failed", err or "git worktree remove failed")
     await git(worktree.repo, "branch", "-D", worktree.branch)
+
+
+async def _forget(state: Path, worktree: Worktree) -> None:
     await asyncio.to_thread(_note(state, Path(worktree.path)).unlink, missing_ok=True)
 
 
 async def discard(state: Path, worktree: Worktree) -> None:
-    """Throw the session's work away: the worktree, its branch and the note."""
-    await _remove(state, worktree, "--force")
+    """Throw the session's work away: the worktree and its branch. The note says so from then on,
+    until the last session that worked there is deleted."""
+    await _remove(worktree, "--force")
+    note = _note(state, Path(worktree.path))
+    await asyncio.to_thread(_write_note, note, replace(worktree, discarded=True))
 
 
 async def retire(state: Path, worktree: Worktree) -> bool:
@@ -405,9 +417,11 @@ async def retire(state: Path, worktree: Worktree) -> bool:
     if await asyncio.to_thread(sessions_in, state, worktree):
         return False
     try:
-        if await _commits(worktree, *_elsewhere(worktree)) or await _dirty(worktree):
-            return False
-        await _remove(state, worktree)
+        if not worktree.discarded:
+            if await _commits(worktree, *_elsewhere(worktree)) or await _dirty(worktree):
+                return False
+            await _remove(worktree)
     except WorktreeError:
         return False
+    await _forget(state, worktree)
     return True

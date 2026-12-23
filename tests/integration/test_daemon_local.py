@@ -536,6 +536,7 @@ async def test_a_session_in_a_worktree_is_listed_with_its_repository_merged_and_
         assert gone(workspace)
         assert _git(project, "branch", "--list", "plural/*") == ""
         assert (await daemon.local("GET", "/v1/rooms"))[1] == {"rooms": []}
+        assert (await daemon.local("GET", path))[0] == 404
 
 
 async def test_a_worktree_is_refused_for_a_folder_that_is_not_a_repository(tmp_path: Path) -> None:
