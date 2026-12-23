@@ -95,7 +95,8 @@ else
   [ -e "$SWAP_APP.old" ] && [ ! -e "$SWAP_APP" ] && mv "$SWAP_APP.old" "$SWAP_APP"
   rm -rf "$SWAP_STAGING"
 fi
-if [ "$SWAP_OPEN" = open ]; then open "$SWAP_APP"; fi
+# What open starts gets this environment, so the script's own names stay behind.
+if [ "$SWAP_OPEN" = open ]; then env -u SWAP_PID -u SWAP_APP -u SWAP_NEW -u SWAP_STAGING -u SWAP_OPEN open "$SWAP_APP"; fi
 `;
 
 export interface UpdateStatus {

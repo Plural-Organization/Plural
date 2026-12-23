@@ -57,7 +57,7 @@ function swap(withNew: boolean, reopen = true) {
   const dir = mkdtempSync(join(tmpdir(), "pl-swap-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "open"), `#!/bin/sh\necho "$1" >> "${dir}/opened"\n`);
+  writeFileSync(join(bin, "open"), `#!/bin/sh\necho "$1" >> "${dir}/opened"\nenv | grep ^SWAP_ >> "${dir}/opened"\nexit 0\n`);
   chmodSync(join(bin, "open"), 0o755);
   const app = join(dir, "Plural.app");
   const staging = join(dir, ".staging");
