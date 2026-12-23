@@ -16,7 +16,8 @@ def real_path(path: Path) -> Path:
     """The path as the disk has it. Links are followed; and macOS opens one folder under many
     names, `/users/me`, `/System/Volumes/Data/Users/me` and `/.vol/<disk>/<number>` all being
     `/Users/me`, so there the disk is asked for the name of the folder."""
-    found = path.resolve()
+    # Not `Path.resolve`: before Python 3.13 it raises where links go round in a ring.
+    found = Path(os.path.realpath(path))
     if sys.platform != "darwin":
         return found
     # A folder has one name. A file may have several, and could be told under another of them.

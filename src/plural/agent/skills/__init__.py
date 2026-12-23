@@ -15,6 +15,7 @@ from typing import Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from plural.agent.media import own_text
 from plural.agent.prompts import tag
 from plural.protocol.models import SkillHit, SkillScope, SkillView
 from plural.security.private import owner_only
@@ -127,10 +128,12 @@ def frontmatter(text: str) -> dict[str, str]:
     return fields
 
 
-def read_skill(directory: Path, scope: SkillScope, *, builtin: bool = False) -> Skill | None:
-    try:
-        text = (directory / SKILL_FILE).read_text(encoding="utf-8", errors="replace")
-    except OSError:
+def read_skill(
+    directory: Path, scope: SkillScope, *, builtin: bool = False, project: Path | None = None
+) -> Skill | None:
+    """`project` is the one the folder was found in, if it was in one."""
+    text = own_text(directory / SKILL_FILE, project)
+    if text is None:
         return None
     fields = frontmatter(text)
     name = fields.get("name") or directory.name
@@ -173,6 +176,7 @@ class SkillLibrary:
         # the host's own choice puts a skill's text in every prompt, never the skill itself.
         self._switches = switches
         self._always: tuple[tuple[str, str], ...] = ()
+        self._project = project
         # Earlier roots win a name clash, so a project or home skill can replace a built-in one.
         # The hub's (ADR 0031) come after the project's and before this computer's own.
         self._hub = hub
@@ -279,8 +283,10 @@ class SkillLibrary:
         if skill is None:
             raise SkillError(f"no skill named {name}; installed: {self._names()}")
         content = await asyncio.to_thread(
-            (skill.path / SKILL_FILE).read_text, encoding="utf-8", errors="replace"
+            own_text, skill.path / SKILL_FILE, self._project_of(skill.scope)
         )
+        if content is None:
+            raise SkillError(f"the {name} skill cannot be read any more")
         block = tag(
             "skill",
             f'Load its other files with skill(name="{skill.name}", file=...).\n\n{body(content)}',
@@ -297,7 +303,8 @@ class SkillLibrary:
         path = (root / relative).resolve()
         if not path.is_relative_to(root):
             raise SkillError(f"{relative} is outside the {name} skill")
-        if is_denied_path(path):
+        # The skill may itself stand in a folder the rules close, as an organization's does.
+        if is_denied_path(path.relative_to(root)):
             raise SkillError(f"{relative} looks like a secret file")
         return path
 
@@ -346,6 +353,9 @@ class SkillLibrary:
         await self.refresh()
         return skill
 
+    def _project_of(self, scope: SkillScope) -> Path | None:
+        return self._project if scope is SkillScope.PROJECT else None
+
     def _names(self) -> str:
         return ", ".join(skill.name for skill in self._skills) or "none"
 
@@ -361,7 +371,7 @@ class SkillLibrary:
             except OSError:
                 continue
             for child in children:
-                skill = read_skill(child, scope, builtin=builtin)
+                skill = read_skill(child, scope, builtin=builtin, project=self._project_of(scope))
                 if skill is not None and skill.name not in found:
                     found[skill.name] = skill
         on = self._switched_on()
@@ -372,9 +382,8 @@ class SkillLibrary:
             # Another folder of that name won the lookup (a project's own): it is not what was on.
             if skill is None or str(skill.path.resolve()) != pinned:
                 continue
-            try:
-                text = (skill.path / SKILL_FILE).read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            text = own_text(skill.path / SKILL_FILE, self._project_of(skill.scope))
+            if text is None:
                 continue
             found[name] = replace(skill, always=True)
             always.append((name, body(text)[:MAX_ALWAYS_CHARS]))

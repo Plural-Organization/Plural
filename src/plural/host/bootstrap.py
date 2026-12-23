@@ -16,6 +16,7 @@ from plural.agent.context.telemetry import RequestDump
 from plural.agent.diagnostics import Diagnostics
 from plural.agent.loop.loop import AgentLoop, LoopLimits
 from plural.agent.mcp import BROWSER_IDLE_S, BROWSER_SERVER, McpHub, browser_spec
+from plural.agent.media import own_text
 from plural.agent.providers.base import LLMProvider
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
@@ -897,9 +898,8 @@ async def _hub_admission(
 
 async def _project_notes(workspace: Workspace) -> str | None:
     """What the project tells every agent: AGENTS.md, or CLAUDE.md where there is only that."""
+    root = workspace.root
     for name in ("AGENTS.md", "CLAUDE.md"):
-        try:
-            return await asyncio.to_thread((workspace.root / name).read_text, encoding="utf-8")
-        except FileNotFoundError:
-            continue
+        if (notes := await asyncio.to_thread(own_text, root / name, root)) is not None:
+            return notes
     return None

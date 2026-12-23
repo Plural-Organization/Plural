@@ -3,6 +3,7 @@ from pathlib import Path
 
 from pydantic import Field
 
+from plural.agent.media import own_text
 from plural.agent.skills import SKILL_FILE, SkillError, SkillLibrary
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.truncation import truncate_head
@@ -40,11 +41,11 @@ class SkillTool(TypedTool[SkillArgs]):
     async def run(self, args: SkillArgs, ctx: ToolCtx) -> ToolResult:
         try:
             path = self._library.file(args.name, args.file)
-            text = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
         except SkillError as error:
             raise ToolError(str(error)) from None
-        except OSError as error:
-            raise ToolError(f"cannot read {args.file}: {error.strerror}") from None
+        text = await asyncio.to_thread(own_text, path)
+        if text is None:
+            raise ToolError(f"there is no text to read in {args.file}")
         if args.file != SKILL_FILE:
             return ToolResult(truncate_head(text))
         others = await asyncio.to_thread(_other_files, path.parent)
