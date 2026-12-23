@@ -8,6 +8,7 @@ import pytest
 from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmImage,
     LlmMessage,
     LlmRequest,
@@ -18,7 +19,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
 )
-from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS
+from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS, prompt_cli
 from plural.agent.providers.cli import grok as grok_module
 from plural.agent.providers.cli.answer import TextFieldStream, parse_answer, tool_call
 from plural.agent.providers.cli.copilot import CopilotCliProvider
@@ -187,6 +188,24 @@ async def test_stop_ends_the_program_a_cli_starts(tmp_path: Path, launcher: str)
         await asyncio.sleep(0.02)
     else:
         pytest.fail("the program goes on")
+
+
+async def test_a_prompt_too_long_for_one_argument_asks_for_a_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prompt_cli, "ARGUMENT_LIMIT", 100_000)
+    cli = fake_cli(tmp_path, [{"type": "message", "role": "assistant", "content": "hello"}])
+    for adapter in ("copilot_cli", "cursor_cli", "kimi_cli", "opencode_cli"):
+        provider = CLI_PROVIDERS[adapter](model="m", workspace=tmp_path, cli=str(cli))
+        with pytest.raises(ContextOverflow, match="one argument"):
+            await run(provider, LONG)
+        # What the model takes counts for no more than what can be sent to it.
+        provider.windows.learn(f"{adapter}:m", 10_000_000)
+        assert await provider.context_window() == prompt_cli.ARGUMENT_WINDOW
+        provider.windows.learn(f"{adapter}:m", 5_000)
+        assert await provider.context_window() == 5_000
+    # On stdin it may be as long as it is.
+    await run(GeminiCliProvider(workspace=tmp_path, cli=str(cli)), LONG)
 
 
 async def test_a_cli_that_ends_without_reading_the_prompt_says_why(tmp_path: Path) -> None:

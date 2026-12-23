@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import json
 import os
+import sys
 import tempfile
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Sequence
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import ClassVar, Final, cast
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmEvent,
     LlmImage,
     LlmMessage,
@@ -76,6 +78,29 @@ class Call:
 
 # The prompt line for CLIs that read the request itself from stdin.
 ASK: Final = "Answer the request above as instructed."
+
+
+def _argument_limit() -> int:
+    """How long one argument of a command may be. Linux caps each at 128 KiB, macOS all of them
+    with the environment at `ARG_MAX`, and Windows the whole line at 32,767 characters."""
+    try:
+        total = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        return 30_000
+    limit = total - 128 * 1024
+    return min(limit, 127 * 1024) if sys.platform.startswith("linux") else limit
+
+
+ARGUMENT_LIMIT: Final = _argument_limit()
+# The same in tokens, four bytes each as everywhere here.
+ARGUMENT_WINDOW: Final = ARGUMENT_LIMIT // 4
+
+
+def _argument_size(text: str) -> int:
+    if sys.platform == "win32":
+        # The line counts characters, and every quote and what escapes one is escaped in it.
+        return len(text) + text.count('"') + text.count("\\")
+    return len(text.encode())
 
 
 def conversation_key(request: LlmRequest) -> str:
@@ -173,6 +198,12 @@ class PromptCliProvider(CliProvider):
 
     # The prompt is text only: an image is a note that it was not shown.
     supports_images: ClassVar[bool] = False
+    # The whole prompt is one argument of the command, so the system says how long it may be.
+    prompt_in_argument: ClassVar[bool] = False
+
+    async def context_window(self) -> int | None:
+        told = await super().context_window()
+        return min(told, ARGUMENT_WINDOW) if told and self.prompt_in_argument else told
 
     @abstractmethod
     def command(self, prompt: str, run_dir: Path) -> Call:
@@ -194,7 +225,13 @@ class PromptCliProvider(CliProvider):
     ) -> AsyncIterator[LlmEvent]:
         with tempfile.TemporaryDirectory(prefix="plural-cli-") as folder:
             run_dir = Path(folder)
-            call = self.command(prompt_text(request), run_dir)
+            prompt = prompt_text(request)
+            if self.prompt_in_argument and (size := _argument_size(prompt)) > ARGUMENT_LIMIT:
+                raise ContextOverflow(
+                    f"{self.label} takes its prompt as one argument, which may be "
+                    f"{ARGUMENT_LIMIT:,} bytes on this system; this one is {size:,}"
+                )
+            call = self.command(prompt, run_dir)
             async for event in self._run(request, call, run_dir, cancel):
                 yield event
 

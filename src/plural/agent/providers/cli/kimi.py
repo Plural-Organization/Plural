@@ -1,10 +1,12 @@
 from pathlib import Path
 
-from plural.agent.providers.cli.prompt_cli import Call
+from plural.agent.providers.cli.prompt_cli import ARGUMENT_WINDOW, Call
 from plural.agent.providers.cli.stream_json import ClaudeStreamCli
 
 
 class KimiCliProvider(ClaudeStreamCli):
+    prompt_in_argument = True
+    least_window = min(ARGUMENT_WINDOW, 128_000)
     adapter = "kimi_cli"
     label = "Kimi CLI"
     binary = "kimi"

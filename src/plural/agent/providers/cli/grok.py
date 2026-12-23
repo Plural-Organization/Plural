@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import shutil
-import sys
 import tempfile
 from collections import OrderedDict
 from collections.abc import AsyncIterator
@@ -15,6 +14,7 @@ import structlog
 from plural.agent.providers.base import Effort, LlmEvent, LlmImage, LlmMessage, LlmRequest, Stop
 from plural.agent.providers.cli.answer import answer_schema
 from plural.agent.providers.cli.prompt_cli import (
+    ARGUMENT_LIMIT,
     INSTRUCTIONS,
     Call,
     Event,
@@ -80,19 +80,8 @@ MAX_SESSIONS = 4
 log = structlog.get_logger(__name__)
 
 
-def _argument_limit() -> int:
-    """How long `--prompt-json`, the one way Grok Build takes an image headless, may be: the
-    images are inline in that argument. Linux caps one argument at 128 KiB, macOS all of them
-    with the environment at `ARG_MAX`."""
-    try:
-        total = os.sysconf("SC_ARG_MAX")
-    except (AttributeError, ValueError, OSError):
-        return 30_000
-    limit = total - 128 * 1024
-    return min(limit, 127 * 1024) if sys.platform.startswith("linux") else limit
-
-
-PROMPT_JSON_LIMIT = _argument_limit()
+# `--prompt-json` is the one way Grok Build takes an image headless: it is inline in that argument.
+PROMPT_JSON_LIMIT = ARGUMENT_LIMIT
 
 
 def prompt_json(parts: list[Part]) -> str:

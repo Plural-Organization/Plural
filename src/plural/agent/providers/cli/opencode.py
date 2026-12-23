@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from plural.agent.providers.cli.prompt_cli import (
+    ARGUMENT_WINDOW,
     Call,
     Event,
     PromptCliProvider,
@@ -11,6 +12,8 @@ from plural.protocol.models import Usage
 
 
 class OpencodeCliProvider(PromptCliProvider):
+    prompt_in_argument = True
+    least_window = min(ARGUMENT_WINDOW, 128_000)
     adapter = "opencode_cli"
     label = "opencode"
     binary = "opencode"
