@@ -33,9 +33,11 @@ async def test_a_trace_that_cannot_be_stored_does_not_hold_the_run(
     async with running_session(tmp_path, relayed=False, provider=provider) as session:
         monkeypatch.setattr(session.host.store, "save_spans", full)
         owner = await session.owner()
-        for text in ("first", "second"):
-            await owner.client.send(PromptSubmit(text=text))
+        for answer in ("one", "two"):
+            await owner.client.send(PromptSubmit(text="go"))
             assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
+            # Nor does the room lose what the agent said.
+            assert owner.client.projection.state.transcript[-1].text == answer
 
 
 async def test_a_guest_sees_what_a_run_did_and_what_each_part_spent(tmp_path: Path) -> None:
