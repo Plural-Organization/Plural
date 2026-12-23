@@ -25,13 +25,14 @@ const ID = "([A-Za-z0-9_.~%-]+)";
 
 const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID).replace("{id3}", ID)}$`), timeoutMs });
 
+// Where a page of the hub begins: the hub's own text, which only it reads.
 const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
+const BEFORE = /^\?before=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
 const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR });
 // A chat, read back from the newest: `?before=` names where the older page ends.
+const history = (path: string): Route => ({ ...route("GET", path), query: BEFORE });
 const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
-
-const history = (path: string): Route => ({ ...route("GET", path), query: /^\?before=[0-9]{1,12}$/ });
 
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),

@@ -48,6 +48,10 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("GET", "/v1/hub/orgs/org_1/events?after=x")).toBeNull();
     expect(routeOf("GET", "/v1/hub/orgs/org_1/events?wait=25&after=1")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=50")).not.toBeNull();
+    // The hub's place in a chat is text of its own, not a number.
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=WyIyMDI2LTEyLTIz_-%3D%3D")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=a&limit=1")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?cursor=a")).toBeNull();
     expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
   });
