@@ -190,3 +190,18 @@ def test_a_second_handover_passes_the_seat_on_again() -> None:
     assert owners["t1"] == "p_bob_now"
     assert owners["t2"] == "p_alia_now"
     assert owners["t3"] == HOST_PARTICIPANT_ID
+
+
+@pytest.mark.parametrize(
+    ("version", "than", "older"),
+    [
+        ("0.4.14", "0.4.15", True),
+        ("0.4.9", "0.4.15", True),
+        ("0.4.15", "0.4.15", False),
+        ("0.5.0", "0.4.15", False),
+        ("0.4.15.dev1", "0.4.15", False),
+        ("a build of one's own", "0.4.15", False),
+    ],
+)
+def test_which_release_is_older(version: str, than: str, older: bool) -> None:
+    assert handover.is_older(version, than=than) is older

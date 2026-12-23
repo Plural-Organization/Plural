@@ -16,6 +16,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.core.bash import sandbox_env
 from plural.client.connection import CommandRejected, Wire
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.host import actor, takeover
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.handover import HandedAway
@@ -25,6 +26,8 @@ from plural.protocol.commands import (
     AdmissionSet,
     ApproverSet,
     ChatSend,
+    ClientInfo,
+    Command,
     HostHandoverAnswer,
     HostHandoverCancel,
     HostHandoverFetch,
@@ -351,6 +354,42 @@ async def test_a_takeover_that_fails_can_be_tried_again(room: Room) -> None:
     again = Takeover(link, settings)
     await again.receive()
     await again.abort()
+
+
+async def test_a_connection_that_drops_on_the_way_does_not_end_a_takeover(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, alia, _ = await offered(room)
+    monkeypatch.setattr(takeover, "POLL_S", 0.1)
+    send, lost = SessionClient.send, set[str]()
+
+    async def dropping(self: SessionClient, command: Command) -> None:
+        await send(self, command)
+        # The command arrived, the word that it did was lost with the connection.
+        if self is taking._client and command.type not in lost:  # pyright: ignore[reportPrivateUsage]
+            lost.add(command.type)
+            raise ConnectionError("connection closed")
+
+    taking = Takeover(link_for(room, alia), room.settings("Alia"))
+    monkeypatch.setattr(SessionClient, "send", dropping)
+    new_host = await build_host(await taking.receive(), provider=FakeProvider([]))
+    room.later.append(new_host)
+    await taking.finish(new_host)
+    assert lost == {"host.handover_answer", "host.handover_fetch", "host.handover_ready"}
+
+
+async def test_a_session_is_not_handed_to_an_older_plural(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, alia, _ = await offered(room)
+    monkeypatch.setattr(takeover, "CLIENT", ClientInfo(kind="takeover", version="0.4.14"))
+    monkeypatch.setattr(actor, "__version__", "0.4.15")
+    with pytest.raises(TakeoverError, match="update Plural on that computer"):
+        await Takeover(link_for(room, alia), room.settings("Alia")).receive()
+    # Nothing was packed: the host goes on.
+    offer = owner.client.projection.state.handover
+    assert offer is not None
+    assert not offer.accepted
 
 
 async def test_the_seat_can_be_handed_back(room: Room) -> None:

@@ -14,6 +14,7 @@ from pathlib import Path, PurePath
 import structlog
 from pydantic import ValidationError
 
+from plural import __version__
 from plural.agent.loop import events as agent
 from plural.agent.loop.loop import BriefingFailed
 from plural.agent.loop.messages import Message, NotesTurn, UserTurn, chat_lines
@@ -1605,6 +1606,14 @@ class SessionActor:
         """True when the hello is answered later, once the hub has been asked."""
         if self._expected(connection):
             raise Conflict("this connection has already said who it is")
+        if hello.client.kind == "takeover" and handovers.is_older(
+            hello.client.version, than=__version__
+        ):
+            # It would not know every event of this log, and find out with the session half moved.
+            raise Forbidden(
+                f"this session runs on Plural {__version__}: update Plural on that computer, "
+                "then take the host over again"
+            )
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
