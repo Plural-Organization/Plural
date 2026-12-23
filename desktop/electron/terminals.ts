@@ -4,6 +4,7 @@
 //
 // The page may come and go (a reload, a closed window) and the shells go on: each keeps the end of what it wrote,
 // and a page that attaches gets that first. A page that cannot keep up slows the program down, not the app.
+import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { RoomChange } from "./rooms";
@@ -95,6 +96,8 @@ function size(value: unknown): number | null {
 /** What the terminals need of the app around them. */
 export interface TerminalHost {
   spawn: Spawn;
+  /** The group of the programs in front in the terminal of this shell; null when it cannot be told. */
+  front: (pid: number) => Promise<number | null>;
   shell: () => Shell;
   /** The folder a session of this computer works in; throws when there is none. */
   folder: (room: string) => Promise<string>;
@@ -306,7 +309,7 @@ export class Terminals {
     // The program in front changes only around output: its echo, its prompt. So nothing runs while nothing happens.
     terminal.check ??= setTimeout(() => {
       terminal.check = null;
-      this.look(terminal);
+      void this.look(terminal);
     }, TITLE_MS);
   }
 
@@ -337,7 +340,9 @@ export class Terminals {
     }
   }
 
-  private look(terminal: Terminal): void {
+  private async look(terminal: Terminal): Promise<void> {
+    // Windows tells no program in front: a title says what the shell is, and nothing counts as running.
+    if (process.platform === "win32") return;
     if (terminal.exit !== null || !this.all.has(terminal.id)) return;
     let front: string;
     try {
@@ -345,7 +350,13 @@ export class Terminals {
     } catch {
       return;
     }
-    const busy = front !== "" && front !== terminal.shell;
+    let busy = front !== "" && front !== terminal.shell;
+    if (!busy) {
+      // A script runs under its shell's name, which can be this one's: the group in front tells them apart.
+      const group = await this.host.front(terminal.pty.pid);
+      if (terminal.exit !== null || !this.all.has(terminal.id)) return;
+      busy = group !== null && group !== terminal.pty.pid;
+    }
     const title = busy ? front : terminal.shell;
     if (title === terminal.title && busy === terminal.busy) return;
     terminal.title = title;
@@ -386,6 +397,16 @@ function end(pty: Pty, signal?: string): void {
   } catch {
     // Gone already.
   }
+}
+
+/** What `TerminalHost.front` is on macOS and Linux. */
+export function frontGroup(pid: number): Promise<number | null> {
+  return new Promise((done) => {
+    execFile("ps", ["-o", "tpgid=", "-p", String(pid)], { timeout: 2000 }, (error, out) => {
+      const group = Number(out);
+      done(error === null && group > 0 ? group : null);
+    });
+  });
 }
 
 /** "zsh" for "/bin/zsh", for a login shell's "-zsh" and for "zsh.exe". */

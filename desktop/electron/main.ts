@@ -18,7 +18,7 @@ import { keptHostCommand, Updater } from "./update";
 import * as git from "./git";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
-import { macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
+import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 import { NOT_SENT } from "../../app/src/lib/report-schema";
@@ -432,6 +432,7 @@ const terminals = new Terminals({
     // On Windows its own console program ends what runs in it; the system's needs a helper this app does not allow.
     return pty.spawn(command.file, command.args, { name: "xterm-256color", ...at, env: shellEnvironment(process.env, app.getVersion(), locale), useConptyDll: true });
   },
+  front: frontGroup,
   shell: () => {
     let login: string | null = null;
     try {

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { roomChange } from "../electron/rooms.ts";
-import { AWAY_MS, HIGH_WATER, IN_ALL, KEPT, PER_ROOM, personShell, shellEnvironment, shellName, Terminals, type Pty, type Shell, type TerminalEvent } from "../electron/terminals.ts";
+import { AWAY_MS, frontGroup, HIGH_WATER, IN_ALL, KEPT, PER_ROOM, personShell, shellEnvironment, shellName, Terminals, type Pty, type Shell, type TerminalEvent } from "../electron/terminals.ts";
 
 class FakePty implements Pty {
   readonly pid = 1;
@@ -44,12 +44,14 @@ function setup(t: TestContext, folder: (room: string) => Promise<string> = async
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   const ptys: FakePty[] = [];
   const sent: TerminalEvent[] = [];
+  const front = { group: 1 as number | null };
   const terminals = new Terminals({
     spawn: () => {
       const pty = new FakePty();
       ptys.push(pty);
       return pty;
     },
+    front: async () => front.group,
     shell: (): Shell => ({ file: "/bin/zsh", args: ["-l"] }),
     folder,
     send: (event) => sent.push(event),
@@ -61,7 +63,7 @@ function setup(t: TestContext, folder: (room: string) => Promise<string> = async
     return { id: opened.terminal.id, pty: ptys.at(-1)! };
   };
   const text = () => sent.map((event) => (event.type === "data" ? event.text : "")).join("");
-  return { terminals, ptys, sent, open, text, tick: (ms: number) => t.mock.timers.tick(ms) };
+  return { terminals, ptys, sent, front, open, text, tick: (ms: number) => t.mock.timers.tick(ms) };
 }
 
 test("a key's echo goes at once, and a burst goes together", async (t) => {
@@ -156,6 +158,7 @@ test("a shell that does not start says why", async () => {
     spawn: () => {
       throw new Error("posix_spawnp failed.");
     },
+    front: async () => null,
     shell: () => ({ file: "/nope", args: [] }),
     folder: async () => tmpdir(),
     send: () => undefined,
@@ -205,8 +208,8 @@ test("closing hangs up the shell, then ends one that stays, also when it was hel
   assert.equal(terminals.attach(id), null);
 });
 
-test("a tab is named after the program in front, and what runs is known before quitting", async (t) => {
-  const { terminals, open, sent, tick } = setup(t);
+test("a tab is named after the program in front, and what runs is known before quitting", { skip: process.platform === "win32" }, async (t) => {
+  const { terminals, open, sent, front, tick } = setup(t);
   const { id, pty } = await open();
   pty.process = "/usr/local/bin/node";
   pty.data("$ npm run dev\r\n");
@@ -216,7 +219,20 @@ test("a tab is named after the program in front, and what runs is known before q
   pty.process = "-zsh";
   pty.data("$ ");
   tick(250);
+  await Promise.resolve();
   assert.deepEqual(sent.at(-1), { type: "title", id, title: "zsh", busy: false });
+  assert.deepEqual(terminals.busy(), []);
+  // A script of the same shell has its name, and a group of its own.
+  front.group = 7;
+  pty.data("$ ./deploy.sh\r\n");
+  tick(250);
+  await Promise.resolve();
+  assert.deepEqual(sent.at(-1), { type: "title", id, title: "zsh", busy: true });
+  assert.deepEqual(terminals.busy(), ["zsh"]);
+  front.group = null;
+  pty.data("$ ");
+  tick(250);
+  await Promise.resolve();
   assert.deepEqual(terminals.busy(), []);
 });
 
@@ -287,6 +303,7 @@ test("a real shell runs in the folder, and nothing it started is left", { skip: 
   let out = "";
   const terminals = new Terminals({
     spawn: (shell, at) => pty.spawn(shell.file, shell.args, { ...at, env: { PATH: process.env["PATH"], LANG: "en_US.UTF-8", TERM: "xterm-256color" } }),
+    front: frontGroup,
     // Named, not /bin/sh: that is dash on Ubuntu, and dash leaves its background jobs running on a hang-up.
     shell: () => ({ file: "/bin/bash", args: [] }),
     folder: async () => folder,
@@ -309,6 +326,12 @@ test("a real shell runs in the folder, and nothing it started is left", { skip: 
   await until(() => /done\.\r/.test(out));
   assert.ok(out.includes(folder) && out.includes("33 91"), out.slice(0, 300));
   assert.equal(out.match(/я世/g)!.length >= 3000 && !out.includes("\ufffd"), true);
+  // A script under the shell's own name counts as running, and the shell that waits does not.
+  await until(() => terminals.busy().length === 0);
+  terminals.write(id, "/bin/bash -c 'echo be''gun; read x; echo o''ver'\r");
+  await until(() => /begun/.test(out) && terminals.busy()[0] === "bash");
+  terminals.write(id, "x\r");
+  await until(() => /over/.test(out) && terminals.busy().length === 0);
   const child = Number(/pid=(\d+)=/.exec(out)![1]);
   // The folder goes while the shell is in it: the shell stays, and a new one says so.
   rmSync(folder, { recursive: true });
