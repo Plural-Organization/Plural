@@ -762,12 +762,20 @@ class SessionActor:
         """Records what was said in the other agent's session as this session's own turns."""
         if message.since != follower.since or not self._may_follow():
             return
-        for exchange in newest(message.news.exchanges):
-            events = exchange_events(
-                exchange, self._ids.new("pm_"), run_id := self._ids.new("run_"), f"{run_id}_msg"
-            )
+        events: list[Event] = []
+        try:
+            for exchange in newest(message.news.exchanges):
+                prompt_id, run_id = self._ids.new("pm_"), self._ids.new("run_")
+                events += exchange_events(exchange, prompt_id, run_id, f"{run_id}_msg")
             for event in events:
-                await self._emit(event, actor_id=self._host.id)
+                event.model_dump_json()
+        except ValueError:
+            # All of it or nothing: half a turn would leave a run that never ends. It is not tried
+            # again, as it would fail the same way.
+            log.exception("follow.unusable")
+            events = []
+        for event in events:
+            await self._emit(event, actor_id=self._host.id)
         follower.took(message)
         await self._store.set_meta(IMPORTED_AS_OF, follower.since.isoformat())
         await self._recall(await self._store.read())

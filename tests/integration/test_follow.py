@@ -14,7 +14,8 @@ from tests.integration.test_host_flow import MemoryConnection, eventually
 from plural.host import follow
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
-from plural.host.inbox import Incoming
+from plural.host.follow import Follower
+from plural.host.inbox import ForeignNews, Incoming
 from plural.protocol.commands import ClientInfo, PromptSubmit, SessionHello
 from plural.protocol.events import PromptAccepted, RunEnded, RunStarted, SessionWelcome
 from plural.security.secrets import Redactor
@@ -127,6 +128,45 @@ async def test_a_room_others_see_is_not_followed(folder: Path) -> None:
         write(source, user(3, "a private matter", folder), claude(4, "Sure."))
         await asyncio.sleep(0.2)
         assert await host.store.last_seq() == before
+    finally:
+        actor.cancel()
+        await asyncio.gather(actor, return_exceptions=True)
+        await host.store.close()
+
+
+@pytest.mark.parametrize("told", ["prompt", "reply"])
+async def test_news_that_cannot_be_kept_is_left_out_whole_and_once(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, told: str
+) -> None:
+    home = folder.parent
+    source = home / ".claude/projects/-app/abc.jsonl"
+    write(source, user(1, "fix the login", folder), claude(2, "Fixed."))
+    host = await continued(home, folder, FakeProvider([reply("Here.")]))
+    before = await host.store.last_seq()
+    looked: list[int] = []
+    look = Follower.look
+
+    def counted(self: Follower) -> ForeignNews | None:
+        found = look(self)
+        if found is not None:
+            looked.append(1)
+            # Whatever a later format may hold that this version cannot write down.
+            last = found.news.exchanges[-1]
+            steps = (imports.Turn("assistant", "\ud83d"),) if told == "reply" else last.steps
+            prompt = "\ud83d" if told == "prompt" else last.prompt
+            found.news.exchanges[-1] = imports.Exchange(prompt, steps)
+        return found
+
+    monkeypatch.setattr(Follower, "look", counted)
+    actor = asyncio.create_task(host.actor.run())
+    try:
+        write(source, user(3, "a good one", folder), claude(4, "Yes."))
+        write(source, user(5, "a bad one", folder), claude(6, "No."))
+        await eventually(lambda: looked)
+        await asyncio.sleep(0.3)
+        assert len(looked) == 1
+        assert await host.store.last_seq() == before
+        assert host.actor.state.run is None
     finally:
         actor.cancel()
         await asyncio.gather(actor, return_exceptions=True)

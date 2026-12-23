@@ -109,7 +109,11 @@ def pi_root(home: Path) -> Path:
 
 
 def _newest(paths: Iterator[Path]) -> list[Path]:
-    found = [(path.stat().st_mtime, path) for path in paths if path.is_file()]
+    found: list[tuple[float, Path]] = []
+    for path in paths:
+        with suppress(OSError):
+            if path.is_file():
+                found.append((path.stat().st_mtime, path))
     return [path for _, path in sorted(found, reverse=True)]
 
 
@@ -128,11 +132,27 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+_HALF: Final = re.compile(r"\\u[dD][89a-fA-F]")
+
+
+def _parsed(text: str) -> object:
+    """What a JSON text holds. Raises `ValueError` when it is not one that can be used."""
+    try:
+        found: object = json.loads(text)
+        if _HALF.search(text):
+            # Half an emoji, as JavaScript leaves when it cuts a text inside one: it cannot be
+            # stored or sent.
+            found = json.loads(json.dumps(found, ensure_ascii=False).encode("utf-8", "replace"))
+    except RecursionError as error:
+        raise ValueError("nested too deep") from error
+    return found
+
+
 def _lines(path: Path) -> Iterator[Json]:
     with path.open(encoding="utf-8", errors="replace") as file:
         for line in file:
             try:
-                found = _obj(json.loads(line))
+                found = _obj(_parsed(line))
             except ValueError:
                 continue
             if found is not None:
@@ -314,16 +334,25 @@ def _heads(home: Path, folder: Path | None) -> Iterator[Foreign]:
 
     readers = ((claude_files, _claude_head), (codex_files, _codex_head), (pi_files, _pi_head))
     for files, head in readers:
-        found = (item for path in files if (item := head(path)) is not None and offered(item))
+        found = (
+            item for path in files if (item := _head(head, path)) is not None and offered(item)
+        )
         yield from islice(found, LISTED if folder is None else FOLDER_LISTED)
 
 
-def _codex_in(path: Path, folder: Path) -> bool:
-    with path.open(encoding="utf-8", errors="replace") as file:
-        first = file.readline()
+def _head(read: Callable[[Path], Foreign | None], path: Path) -> Foreign | None:
+    """What a file starts with, or None for one this user may not read: the others still count."""
     try:
-        payload = _obj((_obj(json.loads(first)) or {}).get("payload")) or {}
-    except ValueError:
+        return read(path)
+    except OSError:
+        return None
+
+
+def _codex_in(path: Path, folder: Path) -> bool:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as file:
+            payload = _obj((_obj(_parsed(file.readline())) or {}).get("payload")) or {}
+    except (OSError, ValueError):
         return False
     cwd = _text(payload.get("cwd"))
     return cwd is not None and _same(cwd, folder)
@@ -353,7 +382,7 @@ _ID_KEY: Final = re.compile(r"[A-Za-z0-9_.-]+")
 def _first_id(path: Path) -> str | None:
     """The session id a Codex or pi file names on its first line."""
     with suppress(OSError, ValueError), path.open(encoding="utf-8", errors="replace") as file:
-        first = _obj(json.loads(file.readline())) or {}
+        first = _obj(_parsed(file.readline())) or {}
         return _text((_obj(first.get("payload")) or first).get("id"))
     return None
 
@@ -376,7 +405,9 @@ def find_one(home: Path, foreign: str) -> Foreign | None:
         paths = list(root.glob(f"{folders}*{key}.jsonl")) or [
             path for path in root.glob(f"{folders}*.jsonl") if _first_id(path) == key
         ]
-    found = [item for path in paths if (item := head(path)) is not None and item.id == foreign]
+    found = [
+        item for path in paths if (item := _head(head, path)) is not None and item.id == foreign
+    ]
     newest = max(found, key=lambda item: item.updated_at, default=None)
     if newest is None:
         return None
@@ -463,7 +494,7 @@ def _safe(value: str, fallback: str) -> str:
 def _args(value: object) -> dict[str, object]:
     if isinstance(value, str):
         try:
-            value = json.loads(value)
+            value = _parsed(value)
         except ValueError:
             return {"input": value}
     found = _obj(value)
@@ -727,7 +758,7 @@ _CODEX_FAILED: Final = re.compile(
 def _codex_ok(value: object) -> bool:
     if isinstance(value, str):
         with suppress(ValueError):
-            found = _obj(json.loads(value))
+            found = _obj(_parsed(value))
             meta = _obj(found.get("metadata")) if found is not None else None
             if meta is not None and isinstance(meta.get("exit_code"), int):
                 return meta["exit_code"] == 0
@@ -737,7 +768,7 @@ def _codex_ok(value: object) -> bool:
 def _output(value: object) -> str:
     if isinstance(value, str):
         with suppress(ValueError):
-            found = _obj(json.loads(value))
+            found = _obj(_parsed(value))
             if found is not None and isinstance(found.get("output"), str):
                 return cast("str", found["output"])
         return value
@@ -962,7 +993,11 @@ def news(item: Foreign, redactor: Redactor, since: datetime | None = None) -> Ne
                 as_of = at
             if (ended := settled_by(line)) is not None:
                 settled = ended
-            yield number, cast("Json", redactor.clean(line))
+            try:
+                masked = redactor.clean(line)
+            except RecursionError:
+                continue  # nested deeper than anything said or run
+            yield number, cast("Json", masked)
 
     dropped: set[str] = set()
     exchanges: list[tuple[str, list[Step]]] = []

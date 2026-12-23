@@ -969,3 +969,67 @@ async def test_a_session_an_older_version_continued_is_masked_when_it_opens(
     after = db.execute("SELECT seq, id, ts, type FROM events ORDER BY seq").fetchall()
     db.close()
     assert after[: len(before)] == before
+
+
+HALF = "\ud83d"  # json.dumps writes it as an escape, as JavaScript does
+
+
+async def test_half_an_emoji_does_not_keep_a_session_from_being_continued(tmp_path: Path) -> None:
+    lines(
+        tmp_path / ".codex/sessions/2026/12/08/rollout-x.jsonl",
+        {"type": "session_meta", "payload": {"id": "c1", "cwd": str(tmp_path / "app")}},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": f"say hi {HALF}"}],
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call",
+                "name": "shell",
+                "call_id": "call_1",
+                "arguments": json.dumps({"command": ["echo", HALF]}),
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call_output",
+                "call_id": "call_1",
+                "output": json.dumps({"output": f"hi {HALF}", "metadata": {"exit_code": 0}}),
+            },
+        },
+    )
+    [item] = find(tmp_path)
+    assert item.title == "say hi ?"
+    [exchange] = conversation(item, Redactor())
+    call, result = exchange.steps
+    assert isinstance(call, Call)
+    assert isinstance(result, Result)
+    assert (call.subject, result.output) == ("echo ?", "hi ?")
+    await write_session(tmp_path, item, "r_half", host_name="Dev", now=NOW, redactor=Redactor())
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads any file")
+def test_one_bad_file_does_not_hide_the_other_sessions(tmp_path: Path) -> None:
+    claude(tmp_path, tmp_path / "app")
+    codex(tmp_path, tmp_path / "app")
+    for bad in (
+        tmp_path / ".claude/projects/-work-app/locked.jsonl",
+        tmp_path / ".codex/sessions/2026/12/08/rollout-locked.jsonl",
+    ):
+        bad.write_text("{}")
+        bad.chmod(0)
+    deep = "[" * 200_000 + "]" * 200_000
+    with (tmp_path / ".claude/projects/-work-app/abc.jsonl").open("a") as file:
+        file.write(f'{{"type": "user", "message": {{"content": {deep}}}}}\n')
+        file.write(f'{{"type": "user", "message": {{"content": {"[" * 2_000 + "]" * 2_000}}}}}\n')
+    for folder in (None, tmp_path / "app"):
+        assert {item.id for item in find(tmp_path, folder)} >= {"codex:c1"}
+    item = imports.find_one(tmp_path, "claude-code:abc")
+    assert item is not None
+    assert conversation(item, Redactor())
