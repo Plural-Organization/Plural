@@ -103,7 +103,8 @@ def of(state: Path, workspace: str | Path | None) -> Worktree | None:
         return None
     root = state / ROOT
     try:
-        top = Path(workspace).relative_to(root).parts[0]
+        # A session keeps the real name of its folder; the state's may go through a link.
+        top = real_path(Path(workspace)).relative_to(real_path(root)).parts[0]
         raw = json.loads((root / f"{top}.json").read_text(encoding="utf-8"))
         return Worktree(**raw)
     except (ValueError, IndexError, OSError, TypeError):

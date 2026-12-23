@@ -52,6 +52,18 @@ async def test_a_session_gets_a_folder_and_a_branch_of_its_own(tmp_path: Path, r
     assert (standing.ahead, standing.dirty, standing.unmerged) == (0, False, False)
 
 
+async def test_a_worktree_is_found_when_the_home_is_behind_a_link(
+    tmp_path: Path, repo: Path
+) -> None:
+    (tmp_path / "disk").mkdir()
+    home = tmp_path / "home"
+    home.symlink_to(tmp_path / "disk", target_is_directory=True)
+    made = await worktrees.create(home / "state", repo)
+    # A session remembers the real name of the folder it runs in.
+    assert worktrees.of(home / "state", made.workspace.resolve()) == made
+    assert worktrees.of(home / "state", made.workspace) == made
+
+
 async def test_a_folder_without_a_repository_or_a_commit_is_refused(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
