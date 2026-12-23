@@ -539,6 +539,7 @@ async def test_a_changed_config_does_not_use_the_saved_tools(tmp_path: Path) -> 
         await hub.close()
 
 
+DYING = str(Path(__file__).parents[1] / "fixtures" / "dying_mcp.py")
 SLOW = str(Path(__file__).parents[1] / "fixtures" / "slow_mcp.py")
 
 
@@ -594,6 +595,18 @@ async def test_a_server_in_the_middle_of_a_call_is_not_stopped(tmp_path: Path) -
         # And the idle time counts from when the call ended.
         await asyncio.sleep(0.1)
         assert not server.parked
+    finally:
+        await hub.close()
+
+
+async def test_a_server_that_ended_is_started_by_the_next_call(tmp_path: Path) -> None:
+    hub = napping_hub(tmp_path, ServerSpec(command=sys.executable, args=[DYING]), idle=60)
+    hub.start()
+    try:
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        with pytest.raises(ToolError, match="Connection closed"):
+            await hub.call(BROWSER_SERVER, "ping", {"die": True})
+        assert (await hub.call(BROWSER_SERVER, "ping", {})).content == "pong"
     finally:
         await hub.close()
 

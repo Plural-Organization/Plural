@@ -711,6 +711,7 @@ class McpHub:
                     f"{server_name}/{tool} did not answer in {CALL_TIMEOUT_S:g}s"
                 ) from None
             except Exception as error:
+                await self._park_if_closed(server, error)
                 raise ToolError(f"{server_name}/{tool} failed: {error}") from None
             return _result(result)
         finally:
@@ -742,6 +743,20 @@ class McpHub:
                 await self._halt(server)
             log.info("mcp.server_parked", server=server.name, idle_s=after)
             return
+
+    async def _park_if_closed(self, server: _Server, error: Exception) -> None:
+        """A server that ended by itself is started again by the next call. The last of the calls
+        under way does it: over HTTP one lost answer says nothing of the others."""
+        from mcp import MCPError
+        from mcp.types import CONNECTION_CLOSED
+
+        if not isinstance(error, MCPError) or error.code != CONNECTION_CLOSED:
+            return
+        async with server.wake:
+            if server.calls == 1 and server.task is not None and not server.stop.is_set():
+                server.parked = True
+                await self._halt(server)
+                log.warning("mcp.server_ended", server=server.name)
 
     async def _wake(self, server: _Server) -> None:
         """Start a server whose tools were offered from the saved list, for its first call."""
