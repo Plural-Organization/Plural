@@ -4,6 +4,7 @@ import os
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -399,13 +400,16 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
             f"session {room} is already running on this computer: join it, or stop that host first"
         ) from error
     store: SqliteEventStore | None = None
+    started = AsyncExitStack()
     try:
         try:
             store = await SqliteEventStore.open(database)
         except sqlite3.Error as error:
             raise ConfigError(f"the session's file {database} cannot be opened: {error}") from error
-        host = await _assemble(settings, provider, room, workspace, store, imported)
+        host = await _assemble(settings, provider, room, workspace, store, started, imported)
     except BaseException:
+        # What was already running would outlive a host that is cut off while it is put together.
+        await started.aclose()
         # The store's thread would keep a host that failed to start from exiting.
         if store is not None:
             await store.close()
@@ -441,6 +445,7 @@ async def _assemble(
     room: str,
     workspace: Workspace,
     store: SqliteEventStore,
+    started: AsyncExitStack,
     imported: BriefingImport | None = None,
 ) -> Host:
     api_key = resolve_api_key(settings, os.environ)
@@ -492,6 +497,7 @@ async def _assemble(
     )
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
     tools.register(McpAddTool(mcp), exposure=Exposure.DEFERRED)
+    started.push_async_callback(mcp.close)
     mcp.start()
     redactor = Redactor.from_environment(
         os.environ,
@@ -614,6 +620,7 @@ async def _assemble(
         tools.register(AskSessionTool(org_sessions))
     tools.register(ToolSearchTool(tools))
     code_mode = await _code_mode(tools)
+    started.push_async_callback(code_mode.close)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     locks = FileLocks()
     undo = FileUndo(checkpoints_dir(state_dir, room), workspace=workspace, locks=locks)

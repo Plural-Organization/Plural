@@ -38,6 +38,8 @@ from plural.agent.tools.base import ToolCtx, ToolError
 from plural.agent.tools.core.bash import use_login_path
 from plural.agent.tools.core.read import ReadArgs, ReadTool
 from plural.agent.tools.truncation import MAX_BYTES
+from plural.host.bootstrap import build_host
+from plural.host.config import HostSettings
 from plural.protocol.models import McpStatus, SkillScope, ToolRisk
 
 GLOBAL = SkillScope.GLOBAL
@@ -848,3 +850,63 @@ async def test_an_approval_keeps_what_another_host_wrote_meanwhile(tmp_path: Pat
         assert [p.name for p in approvals.parent.iterdir() if p.suffix == ".tmp"] == []
     finally:
         await hub.close()
+
+
+# Says nothing, and neither the end of its input nor a polite signal ends it.
+DEAF = """
+import os, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open(sys.argv[1], "w") as file:
+    file.write(str(os.getpid()))
+time.sleep(300)
+"""
+
+
+def pid_in(path: Path) -> int:
+    return int(path.read_text() or 0) if path.is_file() else 0
+
+
+async def written(path: Path) -> int:
+    async with asyncio.timeout(20):
+        while not (pid := pid_in(path)):
+            await asyncio.sleep(0.02)
+    return pid
+
+
+@unix_only
+async def test_a_server_still_being_connected_ends_with_the_hub(tmp_path: Path) -> None:
+    hub = hub_at(tmp_path)
+    (tmp_path / "ws").mkdir()
+    hub.attach("deaf", ServerSpec(command=sys.executable, args=["-c", DEAF, str(tmp_path / "pid")]))
+    pid = await written(tmp_path / "pid")
+    await hub.close()
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    left = [task.get_name() for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+    assert left == []
+
+
+@unix_only
+async def test_a_host_cut_off_while_it_is_put_together_leaves_no_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".plural").mkdir()
+    spec = {"command": sys.executable, "args": ["-c", DEAF, str(tmp_path / "pid")]}
+    (tmp_path / ".plural" / "mcp.json").write_text(json.dumps({"mcpServers": {"deaf": spec}}))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    async def forever(_: Path) -> None:
+        await asyncio.sleep(300)
+
+    monkeypatch.setattr("plural.host.bootstrap.git_branch", forever)
+    (tmp_path / "ws").mkdir()
+    settings = HostSettings(
+        workspace=tmp_path / "ws", data_dir=tmp_path / "data", provider="fake", browser="off"
+    )
+    building = asyncio.create_task(build_host(settings))
+    pid = await written(tmp_path / "pid")
+    building.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await building
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)

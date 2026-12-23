@@ -10,9 +10,9 @@ the workspace may not be the host.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, TextIO, cast
 
+import anyio
 import httpx2
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -46,6 +47,8 @@ log = structlog.get_logger(__name__)
 PROJECT_FILE: Final = ".mcp.json"
 GLOBAL_FILE: Final = (".plural", "mcp.json")
 CONNECT_TIMEOUT_S: Final = 45.0
+# The client's own steps to end a launched server that ignores each of them take 6.5 seconds.
+END_TIMEOUT_S: Final = 7.0
 CALL_TIMEOUT_S: Final = 120.0
 MAX_TOOL_NAME: Final = 64
 SERVER_NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
@@ -401,6 +404,9 @@ class _Server:
     client: Client | None = None
     task: asyncio.Task[None] | None = None
     stop: asyncio.Event = field(default_factory=asyncio.Event)
+    # Ends a connection that is still being made. Never `task.cancel()`: it breaks off the client's
+    # own cleanup, and leaves the process it launched with a task that waits for it for ever.
+    starting: anyio.CancelScope | None = None
     up: asyncio.Event = field(default_factory=asyncio.Event)
     wake: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Calls under way, and when the last one ended, on the event loop's clock.
@@ -600,10 +606,10 @@ class McpHub:
             nap.cancel()
         await asyncio.gather(*naps, return_exceptions=True)
         for server in self._servers.values():
-            server.stop.set()
+            self._end(server)
         tasks = [server.task for server in self._servers.values() if server.task is not None]
         if tasks:
-            await asyncio.wait(tasks, timeout=5)
+            await asyncio.wait(tasks, timeout=END_TIMEOUT_S)
 
     async def add(self, name: str, spec: ServerSpec, scope: SkillScope) -> None:
         if not SERVER_NAME.match(name):
@@ -830,17 +836,23 @@ class McpHub:
 
     def _launch(self, server: _Server, *, keep_tools: bool = False) -> None:
         server.stop = asyncio.Event()
+        server.starting = starting = anyio.CancelScope()
         server.up = asyncio.Event()
         server.parked = False
         server.error = None
         if not keep_tools:
             server.status, server.tools = McpStatus.CONNECTING, {}
-        server.task = asyncio.create_task(self._run(server), name=f"mcp:{server.name}")
+        server.task = asyncio.create_task(self._run(server, starting), name=f"mcp:{server.name}")
+
+    def _end(self, server: _Server) -> None:
+        server.stop.set()
+        if server.starting is not None and not server.up.is_set():
+            server.starting.cancel()
 
     async def _halt(self, server: _Server) -> None:
-        server.stop.set()
+        self._end(server)
         if server.task is not None:
-            await asyncio.wait([server.task], timeout=5)
+            await asyncio.wait([server.task], timeout=END_TIMEOUT_S)
             server.task = None
 
     def _errlog(self, server: _Server) -> TextIO | None:
@@ -868,52 +880,57 @@ class McpHub:
         )
         return stdio_client(params, errlog=errlog)
 
-    async def _run(self, server: _Server) -> None:
-        client: Client | None = None
+    async def _run(self, server: _Server, starting: anyio.CancelScope) -> None:
         errlog: TextIO | None = None
         wrote_from = 0
         try:
-            client_class = await asyncio.to_thread(_client_class)
-            await settle_login_path()
-            errlog = await asyncio.to_thread(self._errlog, server)
-            wrote_from = errlog.tell() if errlog is not None else 0
-            client = client_class(self._transport(server, errlog))
-            await asyncio.wait_for(client.__aenter__(), timeout=CONNECT_TIMEOUT_S)
-            tools = await asyncio.wait_for(list_tools(client), timeout=CONNECT_TIMEOUT_S)
-            changed = server.tools != tools
-            server.client, server.tools, server.status = client, tools, McpStatus.READY
-            await self._remember(server.spec, tools)
-            server.up.set()
-            if (after := self._naps(server)) is not None:
-                server.used = asyncio.get_running_loop().time()
-                if server.nap is not None:
-                    server.nap.cancel()
-                server.nap = asyncio.create_task(
-                    self._nap(server, after), name=f"nap:{server.name}"
-                )
-            if changed or not server.parked:
-                self._on_change()
-            await server.stop.wait()
+            with starting:
+                client_class = await asyncio.to_thread(_client_class)
+                await settle_login_path()
+                errlog = await asyncio.to_thread(self._errlog, server)
+                wrote_from = errlog.tell() if errlog is not None else 0
+                starting.deadline = anyio.current_time() + CONNECT_TIMEOUT_S
+                async with client_class(self._transport(server, errlog)) as client:
+                    starting.deadline = anyio.current_time() + CONNECT_TIMEOUT_S
+                    tools = await list_tools(client)
+                    starting.deadline = math.inf
+                    await self._ready(server, client, tools)
+                    await server.stop.wait()
+                    server.client = None
+            if starting.cancelled_caught and not server.stop.is_set():
+                raise TimeoutError
         except asyncio.CancelledError:
             raise
         except BaseException as error:
-            server.status = McpStatus.FAILED
-            said = await asyncio.to_thread(_last_words, errlog, wrote_from)
-            server.error = _describe(error, url=server.spec.url, said=said)
-            log.warning("mcp.server_failed", server=server.name, error=server.error)
-            self._on_change()
+            # What goes wrong once it was told to end is nobody's to mend.
+            if not server.stop.is_set():
+                server.status = McpStatus.FAILED
+                said = await asyncio.to_thread(_last_words, errlog, wrote_from)
+                server.error = _describe(error, url=server.spec.url, said=said)
+                log.warning("mcp.server_failed", server=server.name, error=server.error)
+                self._on_change()
         finally:
             server.up.set()
             server.client = None
-            if client is not None:
-                with contextlib.suppress(BaseException):
-                    await asyncio.wait_for(client.__aexit__(None, None, None), timeout=5)
             if errlog is not None:
                 errlog.close()
             # A parked server keeps offering its tools; the next call starts it again.
             if server.status is McpStatus.READY and not server.parked:
                 server.status = McpStatus.OFF
                 server.tools = {}
+
+    async def _ready(self, server: _Server, client: Client, tools: dict[str, ToolInfo]) -> None:
+        changed = server.tools != tools
+        server.client, server.tools, server.status = client, tools, McpStatus.READY
+        await self._remember(server.spec, tools)
+        server.up.set()
+        if (after := self._naps(server)) is not None:
+            server.used = asyncio.get_running_loop().time()
+            if server.nap is not None:
+                server.nap.cancel()
+            server.nap = asyncio.create_task(self._nap(server, after), name=f"nap:{server.name}")
+        if changed or not server.parked:
+            self._on_change()
 
     async def _remember(self, spec: ServerSpec, tools: dict[str, ToolInfo]) -> None:
         """Refresh the saved list after a real start; entries of configurations in use stay."""
