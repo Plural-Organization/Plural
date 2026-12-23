@@ -53,3 +53,26 @@ def test_a_host_that_cannot_start_says_why_where_its_parent_reads_it(tmp_path: P
     )
     assert (done.returncode, done.stdout) == (1, "")
     assert f"the workspace {gone} does not exist" in done.stderr
+
+
+def test_a_failure_nobody_foresaw_is_one_line_for_the_app_and_whole_in_the_log(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    # The folder of the sessions cannot be made.
+    (data / "sessions").write_text("")
+    command = [str(Path(sys.executable).parent / "plural"), "host", "--json", "--local"]
+    done = subprocess.run(
+        [*command, "--workspace", str(tmp_path)],
+        env={"PLURAL_DATA_DIR": str(data), "FORCE_COLOR": "1", **BARE_ENV},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert (done.returncode, done.stdout) == (1, "")
+    assert len(done.stderr.splitlines()) == 1
+    assert "sessions" in done.stderr
+    assert "Traceback" in (data / "logs" / "host.log").read_text(encoding="utf-8")

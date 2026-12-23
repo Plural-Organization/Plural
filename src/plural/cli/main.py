@@ -125,9 +125,12 @@ console: Any = _LazyConsole()
 
 def _say_error(text: str) -> None:
     """On stderr, where the daemon and the terminal client read why a host stopped at start."""
+    if not sys.stderr.isatty():
+        print(text, file=sys.stderr, flush=True)
+        return
     from rich.console import Console
 
-    Console(stderr=True).print(f"[red]{escape(text)}[/red]", highlight=False, soft_wrap=True)
+    Console(stderr=True).print(f"[red]{escape(text)}[/red]", highlight=False)
 
 
 def escape(text: str) -> str:
@@ -273,6 +276,15 @@ def host(
             console.print("This room has another host now. You are a participant in it.")
     except (AccountRequired, ConfigError, TakeoverError) as error:
         _say_error(str(error))
+        raise typer.Exit(1) from error
+    except Exception as error:
+        if not machine:
+            raise
+        # One line for the person who sees it in the app; the whole of it is in the host's log.
+        import structlog
+
+        structlog.get_logger(__name__).exception("host.failed")
+        _say_error(f"{type(error).__name__}: {error}")
         raise typer.Exit(1) from error
 
 

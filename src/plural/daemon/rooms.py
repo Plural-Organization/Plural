@@ -26,6 +26,7 @@ READY_TIMEOUT_S = 60.0
 TAKEOVER_TIMEOUT_S = 15 * 60.0
 STOP_TIMEOUT_S = 8.0
 CONTROL_TIMEOUT_S = 90.0
+COMPLAINT_BYTES = 4096
 # Under this much memory the idle host's ~65 MB weighs more than the second it saves a new room:
 # an 8 GB Mac is already swapping. A margin over 8 GiB, since the OS reports a little less.
 WARM_HOST_MIN_MEMORY = 12 * 2**30
@@ -83,11 +84,20 @@ class HostControl:
 
     def __init__(self, process: asyncio.subprocess.Process) -> None:
         assert process.stdout is not None
+        assert process.stderr is not None
         self._process = process
         self._pending: dict[str, asyncio.Future[dict[str, object]]] = {}
         # Told the host's new links when it moves or renews its token, unasked.
         self.on_links: Callable[[Mapping[str, object]], None] | None = None
         self.reading = asyncio.create_task(self._read(process.stdout))
+        # The end of what the host wrote to stderr, for the log when it stops by itself.
+        self.complaint = b""
+        self.listening = asyncio.create_task(self._listen(process.stderr))
+
+    async def _listen(self, stream: asyncio.StreamReader) -> None:
+        """Reads stderr for as long as the host runs: a full pipe would stop it mid-work."""
+        while chunk := await stream.read(COMPLAINT_BYTES):
+            self.complaint = (self.complaint + chunk)[-COMPLAINT_BYTES:]
 
     async def _read(self, stream: asyncio.StreamReader) -> None:
         try:
@@ -399,10 +409,14 @@ class Rooms:
                             return message
 
     async def _forget_when_done(self, room: Room) -> None:
-        await room.process.wait()
+        code = await room.process.wait()
         room.control.reading.cancel()
         self._rooms.pop(room.room, None)
-        log.info("daemon.room_ended", room=room.room)
+        # A program the host left behind may still hold the pipe: what came by now will do.
+        await asyncio.wait({room.control.listening}, timeout=1)
+        room.control.listening.cancel()
+        complaint = room.control.complaint.decode(errors="replace").strip()
+        log.info("daemon.room_ended", room=room.room, code=code, error=complaint[-300:] or None)
 
     async def set_agent(self, room_id: str, agent: AgentConfig) -> str | None:
         """Switch a room's agent. None if there is no such room."""
