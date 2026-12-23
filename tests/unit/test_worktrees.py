@@ -13,6 +13,8 @@ from plural.agent_setup import AgentSetup, Choice
 from plural.cli.main import app
 from plural.daemon import worktrees
 from plural.daemon.operations import Operations, Problem
+from plural.daemon.remote.commands import RemoteCommands
+from plural.daemon.remote.store import Project, RemoteState, RemoteStore
 from plural.daemon.rooms import Room, Rooms
 from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.protocol.events import ParticipantJoined
@@ -498,3 +500,25 @@ async def test_a_start_that_is_broken_off_leaves_nothing(tmp_path: Path, repo: P
     with pytest.raises(asyncio.CancelledError):
         await asked
     assert left_behind(tmp_path / "state", repo) == ([], "", 0)
+
+
+@pytest.mark.parametrize("shared", [True, False])
+async def test_a_paired_device_uses_a_session_whose_repository_is_shared(
+    tmp_path: Path, repo: Path, shared: bool
+) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    ops = await two_sessions(state, made)
+    folder = made.repo if shared else str(tmp_path / "other")
+
+    class Store:
+        def load(self) -> RemoteState:
+            return RemoteState(projects=(Project(id="p_1", path=folder),))
+
+    commands = RemoteCommands(ops, cast("RemoteStore", Store()))
+    listed = cast("dict[str, list[object]]", await commands.run("sessions.list", {}, name="me"))
+    assert len(listed["sessions"]) == (2 if shared else 0)
+    # Neither runs; of the one that is not shared the device does not even learn that.
+    with pytest.raises(Problem) as refused:
+        await commands.run("rooms.stop", {"room": FIRST}, name="me")
+    assert refused.value.code == ("no_room" if shared else "no_session")

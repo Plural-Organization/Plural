@@ -58,6 +58,11 @@ class Worktree:
         return Path(self.path) / self.inside
 
     @property
+    def project(self) -> Path:
+        """The folder the person opened, which the session opened a copy of."""
+        return Path(self.repo) / self.inside
+
+    @property
     def base_ref(self) -> str:
         """The base for git to look up: no tag or option can be meant by it."""
         return self.base if _COMMIT.fullmatch(self.base) else f"{_HEADS}{self.base}"
@@ -144,6 +149,12 @@ def of(state: Path, workspace: str | Path | None) -> Worktree | None:
         return Worktree(**raw)
     except (ValueError, IndexError, OSError, TypeError):
         return None
+
+
+def project_of(state: Path, workspace: str | Path) -> Path:
+    """The project a session belongs to: its folder, or the one its worktree was cut from."""
+    worktree = of(state, workspace)
+    return Path(workspace) if worktree is None else worktree.project
 
 
 def sessions_in(state: Path, worktree: Worktree) -> dict[str, str]:

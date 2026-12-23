@@ -190,7 +190,7 @@ class RemoteCommands:
         return running is not None and running.local
 
     async def _shared(self, state: RemoteState, room: str) -> bool:
-        folder = await self._operations.workspace_of(room)
+        folder = await self._operations.project_of(room)
         return folder is not None and await asyncio.to_thread(state.allows, folder)
 
     async def _require_shared(self, state: RemoteState, room: str) -> None:

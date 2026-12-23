@@ -107,7 +107,7 @@ class Operations:
             placed["worktree"] = {
                 "branch": worktree.branch,
                 "base": worktree.base,
-                "repo": project(Path(worktree.repo) / worktree.inside),
+                "repo": project(worktree.project),
             }
         return placed
 
@@ -117,6 +117,13 @@ class Operations:
         if running is not None:
             return str(running.folder)
         return await asyncio.to_thread(self._saved_workspace, room)
+
+    async def project_of(self, room: str) -> Path | None:
+        """The project a running or saved room belongs to, also when it works in a worktree."""
+        workspace = await self.workspace_of(room)
+        if workspace is None:
+            return None
+        return await asyncio.to_thread(worktrees.project_of, self._state, workspace)
 
     def _saved_workspace(self, room: str) -> str | None:
         for entry in running_rooms(self._state):
@@ -163,11 +170,11 @@ class Operations:
     async def sessions(
         self,
         *,
-        only: Callable[[str], bool] | None = None,
+        only: Callable[[Path], bool] | None = None,
         project: Project | None = None,
         detail: bool = False,
     ) -> list[dict[str, object]]:
-        """The saved sessions, newest first; with `only`, those whose folder passes. With
+        """The saved sessions, newest first; with `only`, those whose project passes. With
         `project`, each whose folder is still there says which one, as `project` names it. With
         `detail`, each also says where it worked, when it began and what it was forked from: for
         the person at this computer, not for a page or a paired device."""
@@ -181,12 +188,16 @@ class Operations:
         return [row for row, _ in found]
 
     def _sessions_view(
-        self, running: set[object], only: Callable[[str], bool] | None, detail: bool
+        self, running: set[object], only: Callable[[Path], bool] | None, detail: bool
     ) -> list[tuple[dict[str, object], str | None]]:
         found = [
             info
             for info in list_sessions(self._state)
-            if only is None or (info.workspace is not None and only(info.workspace))
+            if only is None
+            or (
+                info.workspace is not None
+                and only(worktrees.project_of(self._state, info.workspace))
+            )
         ]
         return [
             (
