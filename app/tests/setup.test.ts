@@ -29,6 +29,11 @@ test("an engine that is there and does not answer is told; one that is missing h
   expect(hasOwnScreen(away, null, true)).toBe(true);
   expect(hasOwnScreen(away, there, true)).toBe(false);
   expect(hasOwnScreen(new DaemonError(500, "internal", "broke"), null, true)).toBe(false);
+  // The window that has it signed in says so; an engine that is, but by another service, has none.
+  for (const code of ["not_linked", "bad_ticket"]) {
+    expect(hasOwnScreen(new DaemonError(401, code, "no"), { ...there, problem: "not signed in" }, true)).toBe(true);
+    expect(hasOwnScreen(new DaemonError(401, code, "no"), there, true)).toBe(false);
+  }
 });
 
 test("asked while an answer is on its way, this computer is asked once more after it", async () => {

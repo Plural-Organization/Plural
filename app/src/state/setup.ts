@@ -35,7 +35,7 @@ export function needsEngine(browser: boolean, { engine, stuck }: Pick<Setup, "en
 
 /** Whether a call that failed is explained by a screen of its own: an engine that is missing, or in a browser not signed in to. */
 export function hasOwnScreen(error: unknown, engine: Engine | null, browser: boolean): boolean {
-  if (!(error instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin"].includes(error.code))) return false;
+  if (!(error instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin", "not_linked", "bad_ticket"].includes(error.code))) return false;
   return browser ? notReady(engine) : engine?.installed !== true;
 }
 
