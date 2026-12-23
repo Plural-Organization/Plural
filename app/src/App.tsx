@@ -596,6 +596,8 @@ export function App() {
       notify(title, wordsOf(message.body).slice(0, 200) || "…", () => {
         setSettings(null);
         setMission(false);
+        // Another organization may be on screen by the time the alert is clicked.
+        chooseOrganization(chat.organization);
         setChatAt({ channel: message.channel_id, topic: message.topic_id ?? null });
       }, true);
     };
@@ -624,6 +626,16 @@ export function App() {
       : chatDirect !== undefined
         ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
         : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
+  // A channel that is not in this organization (archived, or left) would load for ever. One just made may not be in
+  // the last answer yet, so the hub is asked once more before the chat closes.
+  const missing = useRef<typeof chatAt>(null);
+  const chatMissing = chat !== null && chat.peopleLoaded && organization.data !== null && chatAt !== null && chatChannel === undefined;
+  useEffect(() => {
+    if (!chatMissing) return;
+    if (missing.current === chatAt) return setChatAt(null);
+    missing.current = chatAt;
+    organization.refresh();
+  }, [chatMissing, chatAt, organization.data]);
   const chooseOrganization = (id: string | null) => {
     setChatAt(null);
     setOrgId(id);
@@ -1001,6 +1013,7 @@ export function App() {
   // Back never starts an agent: a session that stopped since is stepped over.
   const reachable = (place: Place) =>
     (place.org === null || organizations.data?.some((item) => item.organization.id === place.org) === true) &&
+    (place.kind !== "chat" || place.org !== view?.organization.id || organization.data === null || chat?.peopleLoaded !== true || chatConversations.some((item) => item.id === place.channel) || organization.data.channels.some((item) => item.id === place.channel)) &&
     (place.kind !== "session" || hosted.some((entry) => entry.room === place.room) || isJoined(place.room));
   const trail = useViewHistory(starting === null ? placeOf({ org: orgId, settings, mission, chat: chatAt, session: active }) : null, reachable, (place) => {
     if (place.org !== orgId) chooseOrganization(place.org);

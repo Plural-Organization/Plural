@@ -98,6 +98,11 @@ export class OrgChat {
     this.state = { ...EMPTY, ...seen, me: seen?.me ?? lastMe };
   }
 
+  /** Whether the people and direct messages are known, not only what was kept from before. */
+  get peopleLoaded(): boolean {
+    return this.cursor !== null && !this.peopleDue;
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
