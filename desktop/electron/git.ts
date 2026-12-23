@@ -207,7 +207,7 @@ async function countLines(folder: string, rel: string): Promise<{ added: number;
   }
 }
 
-const nowhere = (run: Run) => run.code !== 0 && /not a git repository/.test(run.err);
+const nowhere = (run: Run) => run.code !== 0 && /^fatal: not a git repository/m.test(run.err);
 
 /** Whether git found a repository to work in; one it refuses to read says why. */
 function found(run: Run): boolean {
@@ -360,12 +360,13 @@ async function programs(folder: string, use: GitUse, seen = new Set<string>()): 
 async function gitFolders(at: string): Promise<string[]> {
   if (!existsSync(at)) return [];
   const entries = await readdir(at, { recursive: true, withFileTypes: true });
-  const holding = (name: string) => new Set(entries.filter((entry) => entry.name === name).map((entry) => entry.parentPath));
+  // Most disks of a Mac or Windows take no notice of case, so git finds these however they are written.
+  const holding = (name: string) => new Set(entries.filter((entry) => entry.name.toLowerCase() === name).map((entry) => entry.parentPath));
   for (const entry of entries) {
     if (entry.isSymbolicLink() && statSync(join(entry.parentPath, entry.name), { throwIfNoEntry: false })?.isDirectory()) throw new Error("this repository keeps a submodule behind a link; use it in a terminal");
   }
   const [objects, common] = [holding("objects"), holding("commondir")];
-  return [...holding("HEAD")].filter((folder) => objects.has(folder) || common.has(folder));
+  return [...holding("head")].filter((folder) => objects.has(folder) || common.has(folder));
 }
 
 /**

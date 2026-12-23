@@ -2,7 +2,7 @@
 // Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -230,6 +230,23 @@ test("fetch, pull and push look at how a submodule reaches its remote, checked o
   run(parent, "config", "--file", ".git/modules/lib/deep/er/config", "core.sshCommand", "program");
   await assert.rejects(fetchRemote(parent), /lib\/deep\/er: core\.sshcommand/);
   assert.equal(existsSync(mark), false);
+});
+
+test("a submodule is looked at whatever its files or its settings are called", async (t) => {
+  // A setting that reads like git's own word for "no repository" does not make it none.
+  const holder = repo(workspace(t), "holder");
+  const inner = repo(holder, "inner");
+  run(holder, "add", "inner");
+  run(inner, "config", "core.worktree", "not a git repository");
+  await assert.rejects(repositoryFolder(holder, ""), /cannot chdir/);
+  // Where the disk takes no notice of case, git finds a folder's files under any.
+  const { folder, parent } = withSubmodule(t);
+  if (!existsSync(join(folder, "PARENT"))) return;
+  run(parent, "rm", "-q", "-f", "lib");
+  const kept = join(parent, ".git/modules/lib");
+  run(parent, "config", "--file", join(kept, "config"), "core.sshCommand", "program");
+  renameSync(join(kept, "HEAD"), join(kept, "head"));
+  await assert.rejects(fetchRemote(parent), /lib: core\.sshcommand/);
 });
 
 test("switching to a branch looks at the submodules it may bring back", async (t) => {
