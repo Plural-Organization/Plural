@@ -189,6 +189,13 @@ async def test_stopping_a_command_whose_child_got_away_holds_nobody(tmp_path: Pa
         os.kill(int(job.output()[0]), signal.SIGKILL)
 
 
+async def until_gone(pid: int) -> None:
+    """Raises ProcessLookupError once there is no such process, and nothing after five seconds."""
+    for _ in range(250):
+        os.kill(pid, 0)
+        await asyncio.sleep(0.02)
+
+
 @unix_only
 async def test_a_server_left_with_an_ampersand_ends_with_the_session(tmp_path: Path) -> None:
     for closes in (True, False):
@@ -204,8 +211,9 @@ async def test_a_server_left_with_an_ampersand_ends_with_the_session(tmp_path: P
         else:
             job.kill_now()  # what is done when Plural exits
         assert await job.wait(5)
+        # Its shell is gone, so the system clears it away, and on Linux that takes a moment.
         with pytest.raises(ProcessLookupError):
-            os.kill(int(job.output()[0]), 0)
+            await until_gone(int(job.output()[0]))
 
 
 async def test_what_is_left_running_ends_when_the_session_closes(tmp_path: Path) -> None:
