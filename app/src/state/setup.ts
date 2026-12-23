@@ -17,9 +17,6 @@ export interface Setup {
   refreshCatalog: () => Promise<void>;
 }
 
-const ONBOARDED = "plural.desktop.onboarded";
-// The first run a person has seen: one made anew is shown once to everyone, those set up before too.
-const VERSION = "2";
 // A page in a browser does not hear when Plural is installed or signed in on the computer, so it asks again until it is ready.
 const POLL_MS = 2500;
 // A computer that is there answers at once; no answer after this long means the browser is holding the request.
@@ -28,23 +25,6 @@ const STUCK_MS = 3000;
 /** Whether this computer still needs something from the person before it can run rooms. */
 export function notReady(engine: Engine | null): boolean {
   return engine === null || !engine.installed || engine.problem !== null;
-}
-
-export function onboarded(): boolean {
-  try {
-    return localStorage.getItem(ONBOARDED) === VERSION;
-  } catch {
-    return false;
-  }
-}
-
-export function markOnboarded(done: boolean): void {
-  try {
-    if (done) localStorage.setItem(ONBOARDED, VERSION);
-    else localStorage.removeItem(ONBOARDED);
-  } catch {
-    // Only decides whether the tour shows again.
-  }
 }
 
 export function useSetup(): Setup {

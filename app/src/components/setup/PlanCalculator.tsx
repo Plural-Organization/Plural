@@ -1,14 +1,14 @@
-// The chapter about the price, and the calculator it shares with Settings.
+// What a team costs, worked out by adding and removing members: on the page of plans and among the lessons.
 import type { BillingInterval } from "@plural/client";
-import { CheckIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { MinusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { t } from "~/i18n";
 import { money } from "~/lib/money";
 import { FREE, PRICE, teamPrice } from "~/lib/price";
 import { cn } from "~/lib/utils";
-import { IntervalPick } from "../PlanCard";
-import { CREW, Glass, Split } from "./parts";
+import { IntervalPick } from "./PlanCard";
 
+const CREW = [..."ALMTKRDVOE"];
 const SEATS = CREW.length;
 
 /** Add and remove members and see the price; the same numbers the payment page charges. */
@@ -78,28 +78,5 @@ export function PlanCalculator({ start = 5 }: { start?: number }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-export function PlanStep({ actions }: { actions: React.ReactNode }) {
-  const facts = [
-    [t("Up to {count} members"), t("free, for as long as you like.")],
-    [t("14 days of Team"), t("start by themselves in your first organization. No card, nothing is charged after.")],
-    [t("To add a fourth"), t("you need Team. Then every member is paid for, not only the fourth.")],
-  ] as const;
-  return (
-    <Split
-      title={t("What it costs")}
-      text={t("One person pays for the whole organization: its owner. Only members are paid for, guests are free.")}
-      actions={actions}
-      note={t("Later all your plans are in Settings, under Plans.")}
-      aside={<Glass className="p-6"><PlanCalculator /></Glass>}
-    >
-      <ul className="flex flex-col gap-3.5 text-[15px] leading-relaxed text-white/88">
-        {facts.map(([lead, rest]) => (
-          <li key={lead} className="flex gap-3"><CheckIcon className="mt-0.5 size-5 shrink-0 text-[#7ff0b2]" /> <span><b className="text-white">{lead.replace("{count}", String(FREE.members))}</b> {rest}</span></li>
-        ))}
-      </ul>
-    </Split>
   );
 }

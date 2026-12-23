@@ -196,6 +196,7 @@ function People(props: DetailsProps) {
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
     <>
+      <div data-tour="people">
       <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
@@ -260,6 +261,7 @@ function People(props: DetailsProps) {
           />
         );
       })}
+      </div>
       {isHost ? <RoomSettings {...props} /> : people.length === 0 ? null : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );

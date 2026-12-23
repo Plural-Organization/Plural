@@ -63,11 +63,8 @@ let current = load();
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 
-// Screens drawn on a dark scene of their own hold the whole window dark while they are up, menus included.
-let holds = 0;
-
 export function isDark(appearance: Appearance = current): boolean {
-  return holds > 0 || appearance.mode === "dark" || (appearance.mode === "system" && media.matches);
+  return appearance.mode === "dark" || (appearance.mode === "system" && media.matches);
 }
 
 export function applyAppearance(appearance: Appearance = current): void {
@@ -83,17 +80,6 @@ media.addEventListener("change", () => {
   applyAppearance();
   listeners.forEach((listener) => listener());
 });
-
-/** Keeps the window dark until the returned function is called; the chosen theme is not changed. */
-export function holdDark(): () => void {
-  const change = (by: 1 | -1) => {
-    holds += by;
-    applyAppearance();
-    listeners.forEach((listener) => listener());
-  };
-  change(1);
-  return () => change(-1);
-}
 
 export function setAppearance(change: Partial<Appearance>): void {
   // The custom picture's key says a picture was chosen; the picture itself never leaves.

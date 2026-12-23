@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { kk } from "../src/i18n/kk.ts";
 import { ru } from "../src/i18n/ru.ts";
 import { zh } from "../src/i18n/zh.ts";
+import { LESSONS } from "../src/lib/lessons.ts";
 
 const src = new URL("../src/", import.meta.url);
 const texts = new Set<string>();
@@ -14,4 +15,9 @@ for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
 
 test.each(Object.entries({ ru, kk, zh }))("%s has every text", (_, dictionary) => {
   expect([...texts].filter((text) => !(text in dictionary))).toEqual([]);
+});
+
+test.each(Object.entries({ ru, kk, zh }))("%s has every lesson", (_, dictionary) => {
+  const said = LESSONS.flatMap((lesson) => [lesson.title, lesson.note, ...lesson.steps.flatMap((step) => [step.title, step.text, step.wait ?? step.text])]);
+  expect(said.filter((text) => !(text in dictionary))).toEqual([]);
 });

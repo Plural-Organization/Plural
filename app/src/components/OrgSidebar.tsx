@@ -253,7 +253,7 @@ export function OrgSidebar({
         </div>
         <div className="no-drag relative flex items-center">
           {manages ? (
-            <Button size="icon-sm" variant="ghost" title={t("Invite people")} aria-label={t("Invite people")} onClick={onInvite}>
+            <Button size="icon-sm" variant="ghost" data-tour="invite" title={t("Invite people")} aria-label={t("Invite people")} onClick={onInvite}>
               <UserPlusIcon />
             </Button>
           ) : null}
@@ -271,6 +271,7 @@ export function OrgSidebar({
         ))}
         <SidebarRooms waiting={waiting} mine={mine} active={active} onMore={mission.onToggle} onNew={shell().can.host ? () => onNewSession(null) : undefined} />
         {door.view}
+        <div data-tour="channels">
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (
@@ -309,6 +310,7 @@ export function OrgSidebar({
             tree={{ members: data.members, joined, active, nameOf: owner, wayIn, onOpen: (room) => onOpen(channel.id, room), onLeave, onRemoveRoom, refresh: organization.refresh }}
           />
         ))}
+        </div>
         <DirectList
           conversations={conversations}
           me={view.me.account_id}

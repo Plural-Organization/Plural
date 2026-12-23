@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BugIcon, BotIcon, CableIcon, CompassIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BugIcon, BotIcon, CableIcon, GraduationCapIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -13,7 +13,7 @@ import { Kbd } from "../ui/kbd";
 import { DialogSheet } from "../ui/dialog";
 import { cn } from "~/lib/utils";
 import { agent, signInCommand } from "~/state/agent";
-import type { Setup } from "~/state/setup";
+import { notReady, type Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ProviderLogo } from "../ProviderLogo";
@@ -27,6 +27,7 @@ import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
 import { ChatApps } from "./ChatApps";
 import { Connectors } from "./Connectors";
+import { Learning, type LearningOf } from "./Learning";
 import { Plans, type PlansOf } from "./Plans";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
@@ -34,7 +35,7 @@ import { USAGE_TEXT } from "../UsageNotice";
 import { openReport } from "~/state/bugReport";
 import { askForUpdate, useUpdate } from "~/state/update";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "plans" | "privacy" | "about";
+export type Section = "learning" | "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "plans" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -48,6 +49,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
   {
     title: null,
     items: [
+      { id: "learning", label: "Learning", icon: GraduationCapIcon, words: "lessons tour help start onboarding how team setup first steps обучение уроки помощь как" },
       { id: "general", label: "General", icon: SlidersHorizontalIcon, words: "language язык тіл 语言 русский қазақша 中文 notifications alerts sidebar projects fold confirmations delete" },
       { id: "appearance", label: "Appearance", icon: PaletteIcon, words: "theme dark light accent colour color wallpaper halftone background" },
       { id: "chat", label: "Chat", icon: MessageSquareIcon, words: "agent answers every message mention @plrl plrl team chat send enter composer crew tools steps timeline voice mic option hold talk dictate dictation speech" },
@@ -75,7 +77,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
       { id: "account", label: "Account", icon: UserIcon, words: "sign in google email avatar photo orb profile" },
       { id: "plans", label: "Plans", icon: CreditCardIcon, words: "plan price pay payment billing subscription invoice card organization members guests team тариф оплата подписка цена счёт карта" },
       { id: "privacy", label: "Privacy", icon: LockIcon, words: "usage data analytics telemetry tracking posthog privacy statistics" },
-      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits update bug report problem help support баг ошибка помощь" },
+      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup licence license credits update bug report problem help support баг ошибка помощь" },
     ],
   },
 ];
@@ -86,9 +88,9 @@ const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", 
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
-export function Settings({ setup, initial = "general", plans, onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; plans: PlansOf; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
+export function Settings({ setup, section: asked, onSection: setSection, plans, learning, onClose, onRunSetup, onOpenRoom }: { setup: Setup; section: Section; onSection: (section: Section) => void; plans: PlansOf; learning: LearningOf; onClose: () => void; onRunSetup: () => void; onOpenRoom: (link: JoinLink) => void }) {
   const update = useUpdate()?.latest ?? null;
-  const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
+  const section = ALL.some((item) => item.id === asked && available(item)) ? asked : "general";
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -169,6 +171,7 @@ export function Settings({ setup, initial = "general", plans, onClose, onRunSetu
                       title={t(item.label)}
                       aria-label={t(item.label)}
                       aria-current={section === item.id ? "page" : undefined}
+                      data-tour={item.id === "plans" ? "plans" : undefined}
                       className={cn(
                         "flex min-h-8 items-center justify-center gap-2.5 phone:min-h-10 phone:shrink-0 phone:gap-2 phone:px-3 rounded-lg text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring @3xl:justify-start @3xl:px-2.5",
                         section === item.id ? "bg-foreground/[0.07] font-medium text-foreground" : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
@@ -204,7 +207,8 @@ export function Settings({ setup, initial = "general", plans, onClose, onRunSetu
             <XIcon />
           </Button>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div key={section} className={cn("settings-page mx-auto flex w-full min-w-0 flex-col px-5 pt-6 pb-10 @3xl:px-10 @3xl:pt-8", section === "ai" || section === "plans" ? "max-w-5xl" : "max-w-3xl")}>
+            <div key={section} className={cn("settings-page mx-auto flex w-full min-w-0 flex-col px-5 pt-6 pb-10 @3xl:px-10 @3xl:pt-8", section === "ai" || section === "plans" || section === "learning" ? "max-w-5xl" : "max-w-3xl")}>
+              {section === "learning" ? <Learning {...learning} signedIn={setup.account?.linked === true} onPlans={() => setSection("plans")} onSignIn={() => setSection("account")} /> : null}
               {section === "general" ? <General /> : null}
               {section === "chat" ? <Chat /> : null}
               {section === "account" ? (
@@ -227,7 +231,7 @@ export function Settings({ setup, initial = "general", plans, onClose, onRunSetu
                 </Page>
               ) : null}
               {section === "privacy" ? <Privacy /> : null}
-              {section === "about" ? <About setup={setup} onRunSetup={onRunSetup} onShowTour={onShowTour} /> : null}
+              {section === "about" ? <About setup={setup} onRunSetup={onRunSetup} /> : null}
             </div>
           </div>
         </div>
@@ -693,7 +697,7 @@ function Updates() {
   );
 }
 
-function About({ setup, onRunSetup, onShowTour }: { setup: Setup; onRunSetup: () => void; onShowTour?: () => void }) {
+function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) {
   const version = /plural\/([\w.-]+)/.exec(navigator.userAgent)?.[1] ?? null;
   const engine = setup.engine;
   return (
@@ -716,15 +720,10 @@ function About({ setup, onRunSetup, onShowTour }: { setup: Setup; onRunSetup: ()
           }
           note={engine?.installed ? <code className="font-mono text-2xs break-all">{engine.command}</code> : (engine?.problem ?? t("Run setup to install it."))}
         />
-        <Row title="Setup" note="Check the engine, your agent and your sign-in again, step by step.">
-          <Button size="sm" variant="outline" onClick={onRunSetup}>
-            <RotateCcwIcon /> {t("Run setup")}
-          </Button>
-        </Row>
-        {onShowTour ? (
-          <Row title="Tour" note="A short walk through the workspace: what is where and what it is for.">
-            <Button size="sm" variant="outline" onClick={onShowTour}>
-              <CompassIcon /> {t("Show the tour")}
+        {engine !== null && notReady(engine) ? (
+          <Row title="Setup" note="Put the engine on this computer, step by step.">
+            <Button size="sm" variant="outline" onClick={onRunSetup}>
+              <RotateCcwIcon /> {t("Run setup")}
             </Button>
           </Row>
         ) : null}

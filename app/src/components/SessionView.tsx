@@ -885,7 +885,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {isHost ? (
                 <Menu>
                   <Tip label={t("What the agent may do without asking: {mode}", { mode: t(PERMISSION_LABELS[state.permission_mode]) })} side="top">
-                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" className="min-w-0 shrink-[2] max-@xl/composer:w-6 max-@xl/composer:px-0" aria-label={t("Permission mode")} />}>
+                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" data-tour="rights" className="min-w-0 shrink-[2] max-@xl/composer:w-6 max-@xl/composer:px-0" aria-label={t("Permission mode")} />}>
                       <ShieldIcon />
                       <span className="hidden truncate @xl/composer:inline">{sentenceCase(t(PERMISSION_LABELS[state.permission_mode]))}</span>
                     </MenuTrigger>
@@ -964,13 +964,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {isHost && hosted !== null ? (
             <div className="me-1 flex">
               <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
-                <Button size="sm" variant="outline" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
                   {reaching ? <Spinner size="xs" /> : <LinkIcon />}
                   <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
                 </Button>
               </Tip>
             <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
+              <MenuTrigger render={<Button size="sm" variant="outline" data-tour="invites" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
                 <ChevronDownIcon className="size-3 opacity-60" />
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-60">
@@ -999,7 +999,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           ) : null}
           {state.preview || isHost ? (
             <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys="⌘⇧P">
-              <Button size="icon-sm" variant="ghost" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
+              <Button size="icon-sm" variant="ghost" data-tour="preview" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
                 <AppWindowIcon />
                 {state.preview ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
@@ -1012,14 +1012,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           </Tip>
           {toggleTerminal !== null ? (
             <Tip label={t("Terminal, only for you")} keys="⌃`">
-              <Button size="icon-sm" variant="ghost" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
+              <Button size="icon-sm" variant="ghost" data-tour="terminal" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
                 <TerminalIcon />
                 {!terminals.shown && terminals.list.some((item) => item.busy) ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
             </Tip>
           ) : null}
           <Tip label={t("Session details")} keys="⌘I">
-            <Button size="icon-sm" variant="ghost" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
+            <Button size="icon-sm" variant="ghost" data-tour="details" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
               <PanelRightIcon />
             </Button>
           </Tip>

@@ -14,7 +14,7 @@ import { OrgFace } from "../OrgRail";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
-import { PlanCalculator } from "./onboarding/PlanStep";
+import { PlanCalculator } from "./PlanCalculator";
 import { day, PlanCard, planWords } from "./PlanCard";
 import { Outcome, Page, Section } from "./SettingsKit";
 
@@ -62,7 +62,7 @@ export function Plans({ signedIn, organizations, initial, onChanged, onSignIn }:
           <p className="min-w-0 flex-1 basis-64 text-sm text-pretty">{signedIn ? t("You are in no organization yet. Working alone costs nothing.") : t("Sign in to see the plans of your organizations.")}</p>
           {signedIn ? null : <Button onClick={onSignIn}>{t("Sign in")}</Button>}
         </div>
-        <div className="rounded-2xl border bg-card p-5"><PlanCalculator /></div>
+        <div data-tour="plans-price" className="rounded-2xl border bg-card p-5"><PlanCalculator /></div>
       </>,
     );
   }
@@ -71,7 +71,7 @@ export function Plans({ signedIn, organizations, initial, onChanged, onSignIn }:
 
   return page(
     <>
-      <div className="flex flex-wrap items-end gap-x-10 gap-y-4 rounded-2xl border bg-card p-5">
+      <div data-tour="plans-total" className="flex flex-wrap items-end gap-x-10 gap-y-4 rounded-2xl border bg-card p-5">
         <div className="flex flex-col gap-1.5">
           <p className="text-sm text-muted-foreground">{t("You pay in all")}</p>
           <p className="flex items-baseline gap-2">
@@ -85,7 +85,7 @@ export function Plans({ signedIn, organizations, initial, onChanged, onSignIn }:
       </div>
       {billings.error !== null && billings.data === null ? <Outcome tone="danger">{t(reason(billings.error))}</Outcome> : null}
       <div className="grid items-start gap-6 @4xl:grid-cols-[17rem_minmax(0,1fr)]">
-        <nav aria-label={t("Organizations")} className="flex min-w-0 flex-col gap-4">
+        <nav data-tour="plans-list" aria-label={t("Organizations")} className="flex min-w-0 flex-col gap-4">
           {groups.map((group) => (
             <div key={group.title} className="flex flex-col gap-1">
               <p className="px-2.5 text-xs font-medium text-muted-foreground">{group.title}</p>
@@ -186,15 +186,17 @@ function Details({ view, billing, onChanged, onAsk }: { view: OrganizationView; 
           {billing?.source === "trial" && members > FREE.members ? <Outcome tone="muted">{t("After the trial the free plan has room for {limit} members, and there are {members} now. Pay for Team or make some of them guests, or sessions can no longer be shared.", { members, limit: FREE.members })}</Outcome> : null}
           {limit !== null && members > limit ? <Outcome tone="danger">{t("There are {members} members and the free plan has room for {limit}. Until some become guests or the plan is paid for, sessions cannot be shared.", { members, limit })}</Outcome> : null}
           <Room view={view} organized={organized} members={members} />
-          <People
-            view={view}
-            billing={billing}
-            people={organized.members}
-            onChanged={() => {
-              refresh();
-              onChanged();
-            }}
-          />
+          <div data-tour="plans-people">
+            <People
+              view={view}
+              billing={billing}
+              people={organized.members}
+              onChanged={() => {
+                refresh();
+                onChanged();
+              }}
+            />
+          </div>
         </>
       ) : null}
     </div>

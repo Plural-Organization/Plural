@@ -1,6 +1,7 @@
 // An invite to an organization, opened from its link: where it leads, then Join. Signed out, the person signs in
 // first and comes back to the same invite. Nothing joins before they press Join.
 import { HubError, type InvitePreview } from "@plural/client";
+import { CreditCardIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
@@ -10,7 +11,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 
-export interface InviteState {
+interface InviteState {
   preview: InvitePreview | null;
   problem: string | null;
   busy: boolean;
@@ -19,7 +20,7 @@ export interface InviteState {
 }
 
 /** An invite's code asked about and accepted. Asks nothing while signed out, or with no code. */
-export function useInvite(code: string, signedIn: boolean, name: string): InviteState {
+function useInvite(code: string, signedIn: boolean, name: string): InviteState {
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,6 +98,9 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
               </div>
             </div>
           ) : null}
+          <p className="flex gap-2.5 text-sm text-pretty text-muted-foreground">
+            <CreditCardIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> {t("You pay nothing. The owner of the organization pays for its members.")}
+          </p>
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>

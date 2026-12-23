@@ -54,10 +54,10 @@ export function ReadyBadge({ state }: { state: string }) {
   );
 }
 
-export function AgentPicker({ catalog, onChanged, compact = false, start = catalog.current.preset }: { catalog: Catalog; onChanged: () => Promise<void>; compact?: boolean; /** The provider shown first; the one in use when not said. */ start?: string }) {
-  const [group, setGroup] = useState<Group>(() => groupOf(catalog.presets.find((preset) => preset.id === start) ?? catalog.presets[0]!));
+export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: Catalog; onChanged: () => Promise<void>; compact?: boolean }) {
+  const [group, setGroup] = useState<Group>(() => groupOf(catalog.presets.find((preset) => preset.id === catalog.current.preset) ?? catalog.presets[0]!));
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string>(start);
+  const [picked, setPicked] = useState<string>(catalog.current.preset);
   const list = useMemo(
     () =>
       catalog.presets
