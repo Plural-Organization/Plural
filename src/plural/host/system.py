@@ -1,4 +1,5 @@
 import asyncio
+import getpass
 import os
 import time
 from datetime import UTC, datetime
@@ -7,6 +8,15 @@ from typing import Final
 from plural.core.ports import Clock
 
 _CROCKFORD: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def computer_user() -> str:
+    """The name of the person at this computer; "host" where the user has none, as in a container
+    started with a bare user id."""
+    try:
+        return getpass.getuser()[:40] or "host"
+    except (KeyError, OSError):
+        return "host"
 
 
 class SystemClock:

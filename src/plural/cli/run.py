@@ -4,8 +4,8 @@ The answer goes to stdout and everything else to stderr, so it can be piped. Nob
 asked: what the chosen mode does not allow is refused, and named at the end."""
 
 import asyncio
-import getpass
 import json
+import os
 import socket
 import sys
 from contextlib import suppress
@@ -227,9 +227,12 @@ def run(
         raise typer.BadParameter("the sandbox works on a Mac only")
     from plural.cli.main import configure_logging, saved_workspace
     from plural.host.providers import ConfigError
+    from plural.host.system import computer_user
     from plural.storage.session_lock import SessionBusy
 
-    options: dict[str, Any] = {"host_name": getpass.getuser(), "port": _free_port()}
+    options: dict[str, Any] = {"port": _free_port()}
+    if "PLURAL_HOST_NAME" not in os.environ:
+        options["host_name"] = computer_user()
     if room is not None:
         options["room"] = room
     folder = workspace or (saved_workspace(room) if room is not None else None)

@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import getpass
 import json
 import os
 import sqlite3
@@ -249,7 +248,9 @@ def host(
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:
         options["workspace"] = saved_workspace(room)
     if name is None and "PLURAL_HOST_NAME" not in os.environ:
-        options["host_name"] = getpass.getuser()
+        from plural.host.system import computer_user
+
+        options["host_name"] = computer_user()
     settings = HostSettings(**options)
     if local:
         settings = settings.model_copy(update={"relay_url": None, "mcp_url": None})

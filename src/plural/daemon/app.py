@@ -1,5 +1,4 @@
 import asyncio
-import getpass
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -35,6 +34,7 @@ from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
 from plural.host.hub import HubClient
+from plural.host.system import computer_user
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import RoomVisibility
@@ -241,7 +241,7 @@ class Daemon:
         """The name a room started for this request carries."""
         if is_local(request.scope):
             linked = linked_account(self._accounts)
-            return linked[1].split("@")[0] if linked else _computer_user()
+            return linked[1].split("@")[0] if linked else computer_user()
         return self.authorize(request).split("@")[0]
 
     async def status(self, _: Request) -> Response:
@@ -582,14 +582,6 @@ class Daemon:
 def _require_local(request: Request) -> None:
     if not is_local(request.scope):
         raise Problem(403, "local_only", "only the apps on this computer may do this")
-
-
-def _computer_user() -> str:
-    """The name of the person at a computer that is not linked to an account."""
-    try:
-        return getpass.getuser()[:40] or "host"
-    except (KeyError, OSError):
-        return "host"
 
 
 async def _body[T: BaseModel](request: Request, model: type[T]) -> T:
