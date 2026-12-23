@@ -118,7 +118,7 @@ def replay(
                         call_id=call_id,
                         name=tool_names.get(call_id, ""),
                         # The log keeps the text of a result, not the picture it came with.
-                        content=f"{output}\n{GONE}" if SHOWN in output[:500] else output,
+                        content=f"{output}\n{GONE}" if SHOWN in output else output,
                         is_error=not ok,
                     )
                 )

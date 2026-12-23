@@ -2,6 +2,7 @@
 
 import base64
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,9 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError, ToolResult
 from plural.agent.tools.core import read
+from plural.host.history import replay
+from plural.protocol.events import EventRecord, MessageEnded, ToolEnded, ToolStarted
+from plural.protocol.models import ToolCallView, ToolRisk
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
 
@@ -71,9 +75,23 @@ async def test_a_notebook_is_read_by_cells(tmp_path: Path) -> None:
         },
     ]
     result = await reading(tmp_path, "a.ipynb", json.dumps({"cells": cells}).encode())
-    for text in ("# Sales", "plot()", "done", "<Fig>", "ValueError: no data", "[picture 1]"):
+    for text in ("# Sales", "plot()", "done", "<Fig>", "ValueError: no data", "[picture 1, "):
         assert text in result.content
     assert len(result.images) == 1
+    # After a restart only the text is left, and it says that the picture is not.
+    call = ToolCallView(id="c1", name="read", risk=ToolRisk.READ)
+    log = [
+        MessageEnded(run_id="r", message_id="m", text=""),
+        ToolStarted(run_id="r", call=call),
+        ToolEnded(run_id="r", call_id="c1", ok=True, output=result.content),
+    ]
+    now = datetime.now(UTC)
+    records = [
+        EventRecord(seq=seq, id=f"ev_{seq}", ts=now, actor_id=None, event=event)
+        for seq, event in enumerate(log, start=1)
+    ]
+    replayed = replay(records, names={}, texts={})
+    assert any(isinstance(m, ToolResultTurn) and m.content.endswith(GONE) for m in replayed)
     assert '{"cells": 3}' in (await reading(tmp_path, "b.ipynb", b'{"cells": 3}')).content
 
 

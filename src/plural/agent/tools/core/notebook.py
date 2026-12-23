@@ -7,7 +7,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from plural.agent.media import image_type, picture
+from plural.agent.media import SHOWN, image_type, picture
 from plural.agent.providers.base import LlmImage
 
 # How many of the pictures the cells drew are shown, and what they may weigh together.
@@ -77,7 +77,7 @@ def notebook(data: bytes) -> tuple[str, tuple[LlmImage, ...]] | None:
                 assert kind is not None
                 pictures.append(picture(drawn, kind))
                 room -= len(drawn)
-                parts.append(f"[picture {len(pictures)}]")
+                parts.append(f"[picture {len(pictures)}, {SHOWN}]")
             else:
                 parts.append("[a picture, not shown]")
     # Half of a character, which JSON can hold and UTF-8 cannot.
