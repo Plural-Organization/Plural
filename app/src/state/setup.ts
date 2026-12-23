@@ -1,5 +1,5 @@
 // What this computer has: the engine, the account, the AI providers. Read once, refreshed on ask.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DaemonError, daemonMessage } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
 import { daemon, reason, shell, type Account, type Catalog, type Engine } from "~/platform";
@@ -39,6 +39,22 @@ export function hasOwnScreen(error: unknown, engine: Engine | null, browser: boo
   return browser ? notReady(engine) : engine?.installed !== true;
 }
 
+/** One question at a time: a held request is not asked again every few seconds. Asked meanwhile, as by somebody who
+ * just signed in, it is asked once more after, as the answer on its way may be from before that. */
+export function oneAtATime(ask: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let again = false;
+  return () => {
+    again = running !== null;
+    return (running ??= (async () => {
+      do {
+        again = false;
+        await ask();
+      } while (again);
+    })().finally(() => (running = null)));
+  };
+}
+
 export function useSetup(): Setup {
   const [loading, setLoading] = useState(true);
   const [engine, setEngine] = useState<Engine | null>(null);
@@ -59,12 +75,8 @@ export function useSetup(): Setup {
   }, []);
 
   const [stuck, setStuck] = useState(false);
-  const asking = useRef(false);
 
-  const refresh = useCallback(async () => {
-    // One question at a time: a held request is not asked again every few seconds.
-    if (asking.current) return;
-    asking.current = true;
+  const ask = useCallback(async () => {
     const slow = setTimeout(() => setStuck(true), STUCK_MS);
     try {
       const found = await shell().engine();
@@ -82,11 +94,11 @@ export function useSetup(): Setup {
       report(reason(error), { key: "setup", sticky: true });
     } finally {
       clearTimeout(slow);
-      asking.current = false;
       setStuck(false);
       setLoading(false);
     }
   }, [refreshCatalog]);
+  const refresh = useMemo(() => oneAtATime(ask), [ask]);
 
   // Only a browser has to wait for the person to finish a step in a terminal; the desktop app installs and links itself.
   const waiting = shell().kind === "browser" && shell().can.host && notReady(engine);

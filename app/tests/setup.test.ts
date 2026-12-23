@@ -1,7 +1,7 @@
 // When a page in a browser keeps asking the computer whether Plural is ready.
 import { DaemonError } from "@plural/client";
 import { expect, test, vi } from "vitest";
-import { hasOwnScreen, needsEngine, notReady } from "../src/state/setup.ts";
+import { hasOwnScreen, needsEngine, notReady, oneAtATime } from "../src/state/setup.ts";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 
@@ -29,4 +29,19 @@ test("an engine that is there and does not answer is told; one that is missing h
   expect(hasOwnScreen(away, null, true)).toBe(true);
   expect(hasOwnScreen(away, there, true)).toBe(false);
   expect(hasOwnScreen(new DaemonError(500, "internal", "broke"), null, true)).toBe(false);
+});
+
+test("asked while an answer is on its way, this computer is asked once more after it", async () => {
+  const answers: (() => void)[] = [];
+  const ask = vi.fn(() => new Promise<void>((resolve) => answers.push(resolve)));
+  const refresh = oneAtATime(ask);
+  const first = refresh();
+  const signedIn = refresh();
+  void refresh();
+  expect(ask).toHaveBeenCalledTimes(1);
+  answers[0]!();
+  await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  answers[1]!();
+  await Promise.all([first, signedIn]);
+  expect(ask).toHaveBeenCalledTimes(2);
 });
