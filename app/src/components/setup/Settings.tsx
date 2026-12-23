@@ -94,6 +94,7 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
   const needle = query.trim().toLowerCase();
   const matches = (item: Entry) => available(item) && (needle === "" || `${item.label} ${t(item.label)} ${item.words}`.toLowerCase().includes(needle));
 
@@ -107,6 +108,11 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
     }
     return true;
   };
+
+  // On a phone the pages are a strip wider than the screen: the open one is brought into view.
+  useEffect(() => {
+    void current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [section]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -166,6 +172,7 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
                   {items.map((item) => (
                     <button
                       key={item.id}
+                      ref={section === item.id ? current : undefined}
                       type="button"
                       onClick={() => setSection(item.id)}
                       title={t(item.label)}
