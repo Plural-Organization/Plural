@@ -1,6 +1,7 @@
 """What the agent's tools may reach: protected names in any case, files it may read but not
 change, writes outside the workspace, and the home folder's credential stores."""
 
+import sys
 from pathlib import Path, PurePath, PureWindowsPath
 
 import pytest
@@ -8,11 +9,12 @@ from tests.doubles import FakeProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, make_loop, turn
 
 from plural.agent.loop.events import AgentEvent, ToolEnd
-from plural.agent.sandbox.base import PathDenied, Workspace
+from plural.agent.sandbox.base import PathDenied, PathOutsideWorkspace, Workspace
 from plural.core.policy.engine import Policy, ToolInvocation, evaluate
 from plural.core.policy.rules import RuleSet
 from plural.core.provenance import direct, from_proposal
 from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
+from plural.security.paths import real_path
 from plural.security.secrets import (
     is_credential_store,
     is_denied_path,
@@ -127,6 +129,83 @@ def test_a_folder_opened_above_a_credential_store_does_not_open_it(
         with pytest.raises(PathDenied):
             opened.resolve(str(secret))
         assert opened.is_denied(secret)
+
+
+def other_names(folder: Path) -> list[str]:
+    """More names macOS opens the folder under."""
+    disk = folder.stat()
+    return [
+        str(folder).swapcase(),
+        f"/System/Volumes/Data{folder}",
+        f"/.vol/{disk.st_dev}/{disk.st_ino}",
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="these names are macOS's")
+def test_a_folder_is_judged_by_its_own_name_whatever_it_is_called(
+    tmp_path: Path, home: Path
+) -> None:
+    root = tmp_path / "work"
+    (root / "src").mkdir(parents=True)
+    workspace = Workspace.at(root)
+    for name in other_names(home):
+        assert real_path(Path(name)) == real_path(home), name
+        opened = workspace.granting(real_path(Path(name)), write=True)
+        assert opened.resolve(f"{name}/notes.txt").name == "notes.txt"
+        for secret in (".zsh_history", ".config/gh/hosts.yml", ".codex/auth.json"):
+            with pytest.raises(PathDenied):
+                opened.resolve(f"{name}/{secret}")
+    # The project is the project, and what is outside it stays outside.
+    assert Workspace.at(Path(str(root).swapcase())) == workspace
+    for name in other_names(root):
+        assert workspace.outside(f"{name}/src/new/a.py") is None
+        assert workspace.resolve(f"{name}/src/a.py") == workspace.root / "src" / "a.py"
+        with pytest.raises(PathDenied):
+            workspace.resolve(f"{name}/.vscode/tasks.json", write=True)
+        with pytest.raises(PathOutsideWorkspace):
+            workspace.resolve(f"{name}/../home/notes.txt")
+
+
+def test_what_is_closed_stays_closed_in_a_folder_opened_inside_it(tmp_path: Path) -> None:
+    root, other = tmp_path / "work", tmp_path / "other"
+    for folder in (root, other / ".git" / "hooks", other / ".vscode", other / ".github/workflows"):
+        folder.mkdir(parents=True)
+    (other / ".git" / "config").write_text("[remote]\n\turl = https://me:token@example.com\n")
+    (other / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    workspace = Workspace.at(root)
+
+    def opened(path: Path) -> Workspace:
+        folder = workspace.outside(str(path))
+        assert folder is not None
+        return workspace.granting(folder, write=True)
+
+    config = other / ".git" / "config"
+    with pytest.raises(PathDenied):
+        opened(config).resolve(str(config))
+    assert opened(config).is_denied(config)
+    head = other / ".git" / "HEAD"
+    assert opened(head).resolve(str(head)) == real_path(head)
+    for runs in (
+        other / ".git" / "hooks" / "pre-commit",
+        other / ".vscode" / "tasks.json",
+        other / ".github" / "workflows" / "ci.yml",
+    ):
+        with pytest.raises(PathDenied):
+            opened(runs).resolve(str(runs), write=True)
+        # The host is asked about the change itself, and a yes lets it through.
+        assert opened(runs).write_protected(str(runs)) == real_path(runs)
+        allowed = opened(runs).unlocking(real_path(runs))
+        assert allowed.resolve(str(runs), write=True) == real_path(runs)
+
+
+def test_a_project_in_a_closed_folder_is_open(tmp_path: Path) -> None:
+    root = tmp_path / ".plural" / "worktrees" / "app-1"
+    (root / ".git").mkdir(parents=True)
+    workspace = Workspace.at(root)
+    assert workspace.resolve("src/a.py", write=True) == real_path(root) / "src" / "a.py"
+    for name in (".git/config", ".plural/x", ".ssh/id"):
+        with pytest.raises(PathDenied):
+            workspace.resolve(name)
 
 
 async def test_the_host_run_does_not_read_a_credential_store(tmp_path: Path, home: Path) -> None:

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from plural.security.paths import real_path
 from plural.security.secrets import is_credential_store, is_denied_path
 
 SHOWN_BYTES: Final = 512 * 1024
@@ -42,7 +43,7 @@ def read_in(workspace: Path, asked: str) -> Shown:
 
     An agent that works in a folder below names files from there (`go.mod`, `internal/app.go`), so
     a path the folder does not have is looked for below it."""
-    root = workspace.resolve()
+    root = real_path(workspace)
     target = _inside(root, asked)
     if not target.is_file():
         matches = _ending_in(root, PurePosixPath(asked))
@@ -74,7 +75,7 @@ def write_in(workspace: Path, path: str, text: str, version: str) -> str:
     """Puts `text` in a file `read_in` showed, named by the path it answered with. Answers the new
     version. A file that is no longer what `version` says, because the agent or an editor changed
     it meanwhile, is left as it is."""
-    root = workspace.resolve()
+    root = real_path(workspace)
     target = _inside(root, path)
     if not target.is_file():
         raise NotShown("no_file", "the folder has no such file")
@@ -91,7 +92,7 @@ def write_in(workspace: Path, path: str, text: str, version: str) -> str:
 def _inside(root: Path, asked: str) -> Path:
     if not asked or "\0" in asked:
         raise NotShown("bad_path", "that is not a path")
-    target = (root / asked).resolve()
+    target = real_path(root / asked)
     if not target.is_relative_to(root):
         raise NotShown("outside", "only files of the session's folder are shown")
     return target

@@ -10,6 +10,8 @@ from typing import Final, cast
 
 from pydantic import BaseModel
 
+from plural.security.paths import real_path
+
 DENIED_PATH_PATTERNS: Final = (
     ".env",
     ".env.*",
@@ -339,4 +341,4 @@ class RedactedStreams:
 
 @cache
 def _resolved(home: Path) -> Path:
-    return home.resolve()
+    return real_path(home)

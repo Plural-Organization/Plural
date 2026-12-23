@@ -29,6 +29,7 @@ from plural.protocol.models import (
     ToolCallView,
     Usage,
 )
+from plural.security.paths import real_path
 from plural.security.secrets import is_credential_store, is_denied_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
@@ -181,5 +182,4 @@ class HostPolicyGate:
 
 def _is_broad(folder: Path) -> bool:
     """The filesystem root, the home folder, or a folder that holds the home folder."""
-    home = Path.home().resolve()
-    return folder == Path(folder.anchor) or home.is_relative_to(folder)
+    return folder == Path(folder.anchor) or real_path(Path.home()).is_relative_to(folder)

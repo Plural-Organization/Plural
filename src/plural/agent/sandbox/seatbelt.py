@@ -10,6 +10,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
+from plural.security.paths import real_path
 from plural.security.secrets import (
     DENIED_DIRECTORIES,
     SAFE_ENV_SUFFIXES,
@@ -157,7 +158,7 @@ def profile(home: Path, root: Path, git: Path) -> str:
 def git_folder(root: Path) -> Path | None:
     """Where the project's repository keeps its data, when that is outside the project: it is a
     worktree, or a folder of a repository."""
-    home = Path.home().resolve()
+    home = real_path(Path.home())
     for folder in (root, *root.parents):
         if folder == home or folder == Path(folder.anchor):
             return None
@@ -166,11 +167,11 @@ def git_folder(root: Path) -> Path | None:
             return None if folder == root else dot
         if dot.is_file():
             named = dot.read_text(encoding="utf-8", errors="replace").removeprefix("gitdir:")
-            own = (folder / named.strip()).resolve()
+            own = real_path(folder / named.strip())
             shared = own / "commondir"
             if not shared.is_file():
                 return None
-            common = (own / shared.read_text(encoding="utf-8").strip()).resolve()
+            common = real_path(own / shared.read_text(encoding="utf-8").strip())
             return common if common.name == ".git" else None
     return None
 
@@ -195,12 +196,12 @@ class Seatbelt:
     """Puts a command in the box. One per session: the temporary folder goes with it."""
 
     def __init__(self, root: Path, *, home: Path | None = None) -> None:
-        self._root = root.resolve()
-        self._home = (home or Path.home()).resolve()
+        self._root = real_path(root)
+        self._home = real_path(home or Path.home())
         self._git = git_folder(self._root) or self._root
         self._profile = profile(self._home, self._root, self._git)
         self._folder = tempfile.TemporaryDirectory(prefix="plural-box-", ignore_cleanup_errors=True)
-        self._tmp = Path(self._folder.name).resolve()
+        self._tmp = real_path(Path(self._folder.name))
 
     def wrap(
         self, argv: tuple[str, ...], env: Mapping[str, str]
@@ -230,8 +231,8 @@ def build_box(root: Path) -> Seatbelt | None:
     the home folder, where a box would protect nothing."""
     if sys.platform != "darwin" or not Path(SANDBOX_EXEC).is_file():
         return None
-    home = Path.home().resolve()
+    home = real_path(Path.home())
     folders = "".join(str(folder) for folder, _ in credential_folders(home))
-    if home.is_relative_to(root.resolve()) or set(folders) & set('"\\^[]'):
+    if home.is_relative_to(real_path(root)) or set(folders) & set('"\\^[]'):
         return None
     return Seatbelt(root)

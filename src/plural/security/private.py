@@ -19,6 +19,8 @@ from pathlib import Path
 
 import structlog
 
+from plural.security.paths import real_path
+
 log = structlog.get_logger()
 
 PRIVATE: int = 0o700
@@ -52,8 +54,8 @@ def private_dir(path: Path) -> Path:
 def shared_by_nature(folder: Path) -> bool:
     """Whether a folder is one other programs use too, which Plural must never take over: the
     person's home, a folder above it, the root of a drive."""
-    resolved = folder.resolve()
-    home = Path.home().resolve()
+    resolved = real_path(folder)
+    home = real_path(Path.home())
     return resolved == home or resolved in home.parents or resolved.parent == resolved
 
 

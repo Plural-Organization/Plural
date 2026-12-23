@@ -13,6 +13,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from plural.security.locks import lock
+from plural.security.paths import real_path
 
 FOLDER: Final = "remote"
 OFFER_TTL: Final = timedelta(minutes=5)
@@ -78,7 +79,7 @@ class RemoteState(BaseModel):
     def allows(self, folder: str | Path) -> bool:
         """Whether a folder is a shared project or inside one, with links followed."""
         try:
-            real = Path(folder).resolve()
+            real = real_path(Path(folder))
         except OSError:
             return False
         return any(real.is_relative_to(Path(item.path)) for item in self.projects)
@@ -209,10 +210,10 @@ class RemoteStore:
         return found[0] if found else None
 
     def allow(self, folder: Path) -> Project:
-        real = folder.expanduser().resolve()
+        real = real_path(folder.expanduser())
         if not real.is_dir():
             raise RemoteStoreError(f"{real} is not a folder")
-        if real == Path(real.anchor) or Path.home().resolve().is_relative_to(real):
+        if real == Path(real.anchor) or real_path(Path.home()).is_relative_to(real):
             raise RemoteStoreError(f"{real} holds your whole home folder: choose a project")
         added: list[Project] = []
 
@@ -234,7 +235,7 @@ class RemoteStore:
         before = len(self.load().projects)
 
         def remove(state: RemoteState) -> RemoteState:
-            path = str(Path(which).expanduser().resolve())
+            path = str(real_path(Path(which).expanduser()))
             kept = tuple(item for item in state.projects if item.id != which and item.path != path)
             return state.model_copy(update={"projects": kept})
 

@@ -6,6 +6,8 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Protocol
 
+from plural.security.paths import real_path
+
 MAX_FOLDERS = 50
 
 
@@ -81,7 +83,7 @@ class Folders:
 
     def remember(self, path: Path) -> tuple[str, Path]:
         """A folder's id: the same one each time it is named, while the daemon runs."""
-        resolved = path.resolve()
+        resolved = real_path(path)
         for folder_id, known in self._chosen.items():
             if known == resolved:
                 self._chosen.move_to_end(folder_id)

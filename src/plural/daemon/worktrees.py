@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
+from plural.security.paths import real_path
 from plural.security.private import owner_only
 
 ROOT: Final = "worktrees"
@@ -139,7 +140,7 @@ async def create(state: Path, folder: Path) -> Worktree:
 
 def _inside(repo: Path, folder: Path) -> str:
     try:
-        inside = folder.resolve().relative_to(repo.resolve()).as_posix()
+        inside = real_path(folder).relative_to(real_path(repo)).as_posix()
     except ValueError:
         return ""
     return "" if inside == "." else inside
