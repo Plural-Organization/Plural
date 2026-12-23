@@ -23,6 +23,7 @@ from plural.protocol.models import ToolRisk
 # What the providers take for one picture and one request.
 MAX_IMAGE_BYTES: Final = 3_750_000
 MAX_PDF_BYTES: Final = 10_000_000
+MAX_IMAGE_SIDE: Final = 8_000
 
 
 class ReadArgs(ToolArgs):
@@ -66,6 +67,15 @@ class ReadTool(TypedTool[ReadArgs]):
 
     def _shown(self, args: ReadArgs, path: Path, relative: str, data: bytes) -> ToolResult:
         if (kind := image_type(data)) is not None:
+            # shortcut: only a PNG says its size here, as screenshots are; add the others if they
+            # come up. The provider refuses those, and they are dropped with every other picture.
+            width, height = _png_size(data) if kind == "image/png" else (0, 0)
+            if max(width, height) > MAX_IMAGE_SIDE:
+                raise ToolError(
+                    f"{relative} is {width:,} by {height:,} pixels, and a picture that can be "
+                    f"shown has at most {MAX_IMAGE_SIDE:,} a side. Make a smaller copy with a "
+                    "command, or cut it into parts"
+                )
             return _shown("image", relative, data, kind, MAX_IMAGE_BYTES)
         if data.startswith(b"%PDF-"):
             return _shown("PDF", relative, data, PDF, MAX_PDF_BYTES)
@@ -78,6 +88,10 @@ class ReadTool(TypedTool[ReadArgs]):
         # A mark at the start of the file is kept: an edit has to match what is there.
         kept = "utf-8" if encoding == "utf-8-sig" else encoding
         return _numbered(data.decode(kept, errors="replace").splitlines(), args)
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    return int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
 
 
 def _shown(

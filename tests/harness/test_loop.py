@@ -14,6 +14,7 @@ from plural.agent.loop.gate import GateResult
 from plural.agent.loop.loop import AgentLoop, LoopLimits
 from plural.agent.loop.messages import AssistantTurn, ToolResultTurn, attribute
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmEvent,
     LlmImage,
     LlmRequest,
@@ -424,21 +425,38 @@ async def test_a_reply_that_already_started_is_not_retried(tmp_path: Path) -> No
     assert provider.requests == 1
 
 
-async def test_an_image_the_model_rejects_is_dropped_so_the_next_run_works(tmp_path: Path) -> None:
+async def test_a_run_goes_on_without_an_image_the_model_rejects(tmp_path: Path) -> None:
     provider = ScriptedProvider(
         [ProviderError("anthropic 400: Could not process image"), [TextDelta(text="ok")]]
     )
     loop = make_loop(tmp_path, provider, StubGate())
     image = LlmImage(media_type="image/png", data="aW1n")
-    first = await collect(loop, turn("look").model_copy(update={"images": (image,)}))
+    events = await collect(loop, turn("look").model_copy(update={"images": (image,)}))
 
-    end = first[-1]
+    end = events[-1]
     assert isinstance(end, RunEnd)
-    assert end.reason is RunEndReason.ERROR
-    assert "images were removed" in (end.error or "")
-    await collect(loop, turn("and now?"))
-    assert all(not message.images for message in provider.requests[1].messages)
-    assert "image(s) removed" in provider.requests[1].messages[0].content
+    assert end.reason is RunEndReason.STOP
+    [asked] = provider.requests[1].messages
+    assert not asked.images
+    # The agent is told why, and can do something about it.
+    assert "removed: the request with them was refused: anthropic 400: Could not" in asked.content
+
+
+async def test_a_pdf_the_context_has_no_room_for_does_not_end_the_run(tmp_path: Path) -> None:
+    summary = [TextDelta(text="<summary>s</summary>")]
+    overflow = ContextOverflow("prompt is too long")
+    pdf = LlmImage(media_type="application/pdf", data="JVBERi0=")
+    # Left in the part a summary keeps, and with no summary to be had.
+    ok = [TextDelta(text="ok")]
+    for provider in (
+        ScriptedProvider([overflow, summary, overflow, ok]),
+        ScriptedProvider([overflow, (), (), ok]),
+    ):
+        loop = make_loop(tmp_path, provider, StubGate())
+        end = (await collect(loop, turn("read").model_copy(update={"images": (pdf,)})))[-1]
+        assert isinstance(end, RunEnd)
+        assert end.reason is RunEndReason.STOP
+        assert not any(message.images for message in provider.requests[-1].messages)
 
 
 class Handoff:

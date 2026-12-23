@@ -51,6 +51,12 @@ async def test_a_picture_too_large_and_a_binary_file(
     assert "binary file of 4 bytes" in (await reading(tmp_path, "x.bin", b"a\x00\x01b")).content
 
 
+async def test_a_picture_too_tall_for_the_providers_is_not_shown(tmp_path: Path) -> None:
+    header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (1200).to_bytes(4) + (9000).to_bytes(4)
+    with pytest.raises(ToolError, match="1,200 by 9,000 pixels"):
+        await reading(tmp_path, "page.png", header + b"\x00" * 40)
+
+
 async def test_a_notebook_is_read_by_cells(tmp_path: Path) -> None:
     cells = [
         {"cell_type": "markdown", "source": ["# Sales\n", "by month"]},

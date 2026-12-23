@@ -520,6 +520,9 @@ class AgentLoop:
                 except ContextOverflow as error:
                     yield MessageEnd(turn.message_id, "", "")
                     if recovering:
+                        # A summary keeps the newest part, and a PDF there may alone be too much.
+                        if self._drop_images(str(error)):
+                            continue
                         yield RunEnd(RunEndReason.ERROR, self._usage, str(error))
                         return
                     recovering = True
@@ -528,14 +531,16 @@ class AgentLoop:
                         yield await self._compact(prompt, cancel, "overflow")
                         yield self.fill()
                     except CompactionFailed as failure:
+                        if not cancel.is_set() and self._drop_images(str(error)):
+                            continue
                         yield RunEnd(RunEndReason.ERROR, self._usage, f"context is full: {failure}")
                         return
                     continue
                 except ProviderError as error:
                     yield MessageEnd(turn.message_id, "".join(turn.text), "".join(turn.thinking))
                     reason = str(error)
-                    if _about_media(reason) and self._drop_images():
-                        reason = f"{reason} (the images were removed so the session can go on)"
+                    if _about_media(reason) and self._drop_images(reason):
+                        continue
                     yield RunEnd(RunEndReason.ERROR, self._usage, reason)
                     return
                 recovering = False
@@ -1011,14 +1016,18 @@ class AgentLoop:
             )
         )
 
-    def _drop_images(self) -> bool:
-        """Forget every image, so one the model cannot read does not fail each later request."""
+    def _drop_images(self, reason: str) -> bool:
+        """Forget every picture and PDF, so one the provider does not take does not end this run
+        and each later one. The agent is told why, and can make a smaller copy."""
         dropped = False
         for index, message in enumerate(self._conversation):
             if not isinstance(message, UserTurn | ToolResultTurn) or not message.images:
                 continue
             field = "text" if isinstance(message, UserTurn) else "content"
-            removed = f"[{len(message.images)} image(s) removed: unreadable]"
+            removed = (
+                f"[{len(message.images)} picture(s) or PDF(s) removed: the request with them was "
+                f"refused: {reason}]"
+            )
             note = f"{getattr(message, field)}\n\n{removed}"
             self._conversation[index] = message.model_copy(update={"images": (), field: note})
             dropped = True
