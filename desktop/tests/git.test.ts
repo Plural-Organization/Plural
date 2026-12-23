@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseDiff } from "../../app/src/lib/diff.ts";
-import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, undoCommit, unstage, unstageHunk } from "../electron/git.ts";
+import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, trusted, undoCommit, unstage, unstageHunk, type GitUse } from "../electron/git.ts";
 import { log } from "../electron/gitHistory.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
@@ -129,6 +129,57 @@ test("config that runs a program to reach a remote is refused before it is reach
   assert.match(await commit(copy, "b", true), /^[0-9a-f]+$/);
   run(copy, "config", "gpg.program", `touch '${mark}'`);
   await assert.rejects(commit(copy, "x", true), /config runs programs \(gpg\.program\)/);
+  assert.equal(existsSync(mark), false);
+});
+
+test("every setting that names a program is refused for the use that would run it, whatever is in its name", async (t) => {
+  const folder = workspace(t);
+  const full = repo(folder, "api");
+  const refused = async (use: GitUse, keys: string[]) => {
+    for (const key of keys) {
+      run(full, "config", key, "program");
+      await assert.rejects(trusted(full, use), /config runs programs/, key);
+      run(full, "config", "--unset", key);
+    }
+    await trusted(full, use);
+  };
+  await refused("read", ["hook.lint.command", "gc.recentObjectsHook", "lfs.standalonetransferagent", "lfs.https://example.com.standalonetransferagent", "lfs.customtransfer.x.path", "lfs.extension.x.clean", "filter.my own.clean", "merge.a\u2028b.driver"]);
+  await refused("commit", ["gpg.ssh.defaultKeyCommand"]);
+  const reaches = ["remote.my own.uploadpack", "remote.a\rb.receivepack", "remote.origin.vcs", "core.alternateRefsCommand", "protocol.ext.allow"];
+  await refused("remote", [...reaches, "gpg.ssh.defaultKeyCommand"]);
+  for (const key of reaches) run(full, "config", key, "program");
+  await trusted(full);
+});
+
+test("a partial clone reaches its remote as soon as it is read, so a program for that is refused at once", async (t) => {
+  const folder = workspace(t);
+  const origin = repo(folder, "origin");
+  run(origin, "config", "uploadpack.allowFilter", "true");
+  run(folder, "clone", "-q", "--no-checkout", "--filter=blob:none", `file://${origin}`, "copy");
+  const copy = join(folder, "copy");
+  const mark = join(folder, "ran");
+  assert.equal(await repositoryFolder(folder, "copy"), copy);
+  // Only a commit signs.
+  run(copy, "config", "gpg.program", "program");
+  await trusted(copy);
+  run(copy, "config", "remote.origin.uploadpack", `touch '${mark}'; git-upload-pack`);
+  await assert.rejects(repositoryFolder(folder, "copy"), /config runs programs \(remote\.origin\.uploadpack\)/);
+  await repositories(folder);
+  assert.equal(existsSync(mark), false);
+});
+
+test("a repository whose config cannot be read to its end, or that says it is bare, is refused", async (t) => {
+  const folder = workspace(t);
+  const long = repo(folder, "long");
+  writeFileSync(join(long, ".git/config"), `${readFileSync(join(long, ".git/config"), "utf8")}[pad]\n${`\tx = ${"y".repeat(1000)}\n`.repeat(34_000)}[filter "x"]\n\tclean = program\n`);
+  await assert.rejects(repositoryFolder(folder, "long"), /could not read this repository's config/);
+  const bare = repo(folder, "bare");
+  const mark = join(folder, "ran");
+  run(folder, "clone", "-q", "--bare", bare, "origin.git");
+  run(bare, "remote", "add", "origin", join(folder, "origin.git"));
+  run(bare, "config", "remote.origin.uploadpack", `touch '${mark}'`);
+  run(bare, "config", "core.bare", "true");
+  await assert.rejects(fetchRemote(bare), /work tree/);
   assert.equal(existsSync(mark), false);
 });
 

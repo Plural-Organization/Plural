@@ -203,12 +203,15 @@ async function countLines(folder: string, rel: string): Promise<{ added: number;
   }
 }
 
-/** Whether git works in this folder; a repository it refuses to read says why. */
+/** Whether git found a repository to work in; one it refuses to read says why. */
+function found(run: Run): boolean {
+  if (run.code === 0) return true;
+  if (run.err === "" || /not a git repository/.test(run.err)) return false;
+  throw refusal(run, "git could not read this repository");
+}
+
 async function inRepository(folder: string): Promise<boolean> {
-  const top = await git(folder, ["rev-parse", "--show-toplevel"]);
-  if (top.code === 0) return true;
-  if (top.err === "" || /not a git repository/.test(top.err)) return false;
-  throw refusal(top, "git could not read this repository");
+  return found(await git(folder, ["rev-parse", "--show-toplevel"]));
 }
 
 function isRepository(folder: string): boolean {
@@ -277,11 +280,14 @@ export async function repositoryFolder(folder: string, path: string): Promise<st
 }
 
 // Repository config the agent can write that makes git run a program, or include a file that could: refused for any use.
-const RUNS = /^(include|includeif)\.|^filter\.|^merge\..+\.driver$|^diff\.(external|.+\.(command|textconv))$|^core\.(pager|editor)$|^pager\.|^sequence\.editor$/i;
-// ...config that runs a program to sign a commit: refused for a commit...
-const RUNS_COMMIT = /^gpg\.(.+\.)?program$/i;
+// The daemon holds to the same list (src/plural/security/git.py). Keys can hold any character but a line's end, so `.` takes them all.
+const RUNS = /^(include|includeif)\.|^filter\.|^merge\..+\.driver$|^diff\.(external|.+\.(command|textconv))$|^core\.(pager|editor)$|^pager\.|^sequence\.editor$|^hook\..+\.command$|^gc\.recentobjectshook$|^lfs\.(.+\.)?standalonetransferagent$|^lfs\.(customtransfer|extension)\./is;
+// ...config that runs a program to sign: refused for a commit, and with a remote (a push can be signed)...
+const RUNS_SIGN = /^gpg\.(.+\.)?(program|defaultkeycommand)$/is;
 // ...and config that runs a program to reach a remote: refused for fetch, pull and push.
-const RUNS_REMOTE = /^core\.(sshcommand|askpass|gitproxy)$|^credential\.(.+\.)?helper$|^remote\..+\.(uploadpack|receivepack)$|^gpg\.(.+\.)?program$/i;
+const RUNS_REMOTE = /^core\.(sshcommand|askpass|gitproxy|alternaterefscommand)$|^credential\.(.+\.)?helper$|^remote\..+\.(uploadpack|receivepack|vcs)$|^protocol\./is;
+// A partial clone fetches the files it lacks as soon as git reads them, so any use of one can reach its remote.
+const PARTIAL = /^extensions\.partialclone$|^remote\..+\.(promisor|partialclonefilter)$/is;
 // What `git lfs install` writes, word for word: the program is git-lfs itself, not one the config names.
 const LFS = new Map([
   ["filter.lfs.clean", "git-lfs clean -- %f"],
@@ -294,15 +300,16 @@ export type GitUse = "read" | "commit" | "remote";
 
 /** The repository config keys (its own, its worktree's and what they include) that would run a program for this use. */
 function riskyConfig(run: Run, use: GitUse): string[] {
-  // Exit 1: no config at all.
-  if (run.code !== 0 && run.code !== 1) throw refusal(run, "git could not read this repository's config");
-  const keys = run.out.split("\n").flatMap((line) => {
-    const [, scope, key, value = ""] = /^(\S+)\t(\S+)(?: (.*))?$/.exec(line) ?? [];
-    if ((scope !== "local" && scope !== "worktree") || key === undefined) return [];
+  // A list that ends early could leave out the one that matters. What was printed is config, not a reason.
+  if (run.code !== 0) throw refusal({ ...run, out: "" }, "git could not read this repository's config");
+  const keys = run.out.split("\0").flatMap((setting, at, fields) => {
+    // Two fields for each: where it is set, then its key and, on the lines after it, its value.
+    if (at % 2 === 0 || (fields[at - 1] !== "local" && fields[at - 1] !== "worktree")) return [];
+    const [, key = "", value = ""] = /^([^\n]*)\n?([^]*)$/.exec(setting) ?? [];
     return LFS.get(key.toLowerCase()) === value ? [] : [key];
   });
-  const extra = use === "commit" ? RUNS_COMMIT : use === "remote" ? RUNS_REMOTE : null;
-  return [...new Set(keys.filter((key) => RUNS.test(key) || extra?.test(key)))];
+  const remote = use === "remote" || keys.some((key) => PARTIAL.test(key));
+  return [...new Set(keys.filter((key) => RUNS.test(key) || (use !== "read" && RUNS_SIGN.test(key)) || (remote && RUNS_REMOTE.test(key))))];
 }
 
 /**
@@ -313,10 +320,10 @@ function riskyConfig(run: Run, use: GitUse): string[] {
 export async function trusted(folder: string, use: GitUse = "read"): Promise<void> {
   const [paths, config] = await Promise.all([
     git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"]),
-    git(folder, ["config", "--show-scope", "--get-regexp", "."]),
+    git(folder, ["config", "--show-scope", "-z", "--list"]),
   ]);
   // Not a repository: git runs nothing of one.
-  if (paths.code !== 0) return;
+  if (!found(paths)) return;
   const [top = "", dir = "", common = "", parent = ""] = paths.out.split("\n");
   const real = realpathSync.native;
   const root = real(top);
