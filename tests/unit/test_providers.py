@@ -586,6 +586,23 @@ async def test_openai_compatible_window_comes_from_the_list_of_models(
     assert asked == ["/v1/models"]
 
 
+@pytest.mark.parametrize("make", [anthropic_provider, openai_provider])
+async def test_a_service_that_hangs_is_not_asked_for_the_window_each_time(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    asked = 0
+
+    def hang(_request: httpx2.Request) -> httpx2.Response:
+        nonlocal asked
+        asked += 1
+        raise httpx2.ReadTimeout("no answer")
+
+    provider = make(hang)
+    assert await provider.context_window() is None
+    assert await provider.context_window() is None
+    assert asked == 1
+
+
 async def test_a_service_without_a_list_leaves_the_window_to_what_its_vendor_publishes() -> None:
     provider = openai_provider(lambda _: httpx2.Response(404, json={}))
 

@@ -307,6 +307,28 @@ async def test_the_window_comes_from_the_provider(tmp_path: Path) -> None:
     assert (fill.window, fill.compact_at) == (1000, 0.8)
 
 
+async def test_a_run_does_not_wait_for_the_window(tmp_path: Path) -> None:
+    class Slow(WindowedProvider):
+        asked = 0
+        answer = asyncio.Event()
+
+        async def context_window(self) -> int | None:
+            self.asked += 1
+            await self.answer.wait()
+            return self.window
+
+    provider = Slow(1000, [use_tool("ls", "c1", path="."), reply("done"), reply("again")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(compact_reserve=200))
+    await asyncio.wait_for(collect(loop, turn("go")), timeout=2)
+    assert (provider.asked, loop.fill().window_known) == (1, False)
+    # The answer to that one question is taken when it is there.
+    provider.answer.set()
+    await asyncio.sleep(0)
+    await collect(loop, turn("go on"))
+    assert (loop.fill().window, loop.fill().window_known) == (1000, True)
+    await loop.close()
+
+
 async def test_a_provider_without_a_window_gets_the_fallback(tmp_path: Path) -> None:
     provider = FakeProvider([used(use_tool("ls", "c1", path="."), 900), reply("done")])
     loop = make_loop(tmp_path, provider, StubGate(), LoopLimits())

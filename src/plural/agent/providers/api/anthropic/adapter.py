@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import AsyncIterator, Iterable
 from typing import Final, Literal, cast
 from urllib.parse import urlparse
@@ -46,6 +47,7 @@ from plural.agent.providers.base import (
     no_connection,
     retry_after_s,
 )
+from plural.agent.providers.windows import WINDOW_RETRY_S
 from plural.protocol.models import Usage
 
 PROVIDER: Final = "anthropic"
@@ -102,19 +104,22 @@ class AnthropicProvider:
         self._effort: Effort | None = effort
         self._window: int | None = None
         self._window_asked = False
+        self._window_retry = 0.0
         self._own = base_url is None or _is_anthropic(base_url)
         # Anthropic reads a PDF itself; a service that only speaks its API may not.
         self.supports_documents = self._own
 
     async def context_window(self) -> int | None:
-        """How many tokens the model takes in, as the Models API says; asked once."""
-        if not self._window_asked:
+        """How many tokens the model takes in, as the Models API says. Asked once, or again a
+        while after the service was not reached."""
+        if not self._window_asked and time.monotonic() >= self._window_retry:
             try:
                 info = await self._client.with_options(
                     timeout=WINDOW_TIMEOUT_S, max_retries=0
                 ).beta.models.retrieve(self._model)
             except anthropic.APIConnectionError:
-                return None  # asked again before the next call
+                self._window_retry = time.monotonic() + WINDOW_RETRY_S
+                return None
             except anthropic.APIError:
                 self._window_asked = True
                 return None

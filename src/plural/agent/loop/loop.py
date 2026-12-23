@@ -249,6 +249,7 @@ class AgentLoop:
         self._window = self._limits.context_window
         # Whether somebody said so: the host's settings or the provider. Otherwise it is assumed.
         self._window_known = self._window is not None
+        self._learning: asyncio.Task[bool] | None = None
         self._compact_requested = False
         self._compacting = False
         self._compaction_failed = False
@@ -327,6 +328,8 @@ class AgentLoop:
         self._compaction_failed = False
 
     async def close(self) -> None:
+        if self._learning is not None:
+            self._learning.cancel()
         await self._models.close()
 
     @property
@@ -518,7 +521,7 @@ class AgentLoop:
         nudges = 0
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
-        await self.learn_window()
+        await self._window_by_now()
         repeats = Repeats(self._limits.repeat_limit)
         try:
             for _ in range(self._limits.max_turns):
@@ -563,7 +566,7 @@ class AgentLoop:
                     yield RunEnd(RunEndReason.ERROR, self._usage, reason)
                     return
                 recovering = False
-                if await self.learn_window():
+                if await self._window_by_now():
                     yield self.fill()
                 self._window = self._window or self._assumed_window()
                 assistant = turn.assistant()
@@ -826,6 +829,17 @@ class AgentLoop:
         news = (learned, True) != (self._window, self._window_known)
         self._window, self._window_known = learned, True
         return news
+
+    async def _window_by_now(self) -> bool:
+        """`learn_window` for a run, which never waits for it: an answer that takes a request is
+        picked up by a later step."""
+        if self._learning is None:
+            self._learning = asyncio.create_task(self.learn_window(), name="learn-window")
+        done, _ = await asyncio.wait({self._learning}, timeout=0)
+        if not done:
+            return False
+        learned, self._learning = self._learning.result(), None
+        return learned
 
     def _assumed_window(self) -> int:
         least = getattr(self._models.main.inner, "least_window", None)

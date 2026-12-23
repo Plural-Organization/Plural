@@ -12,6 +12,9 @@ from uuid import uuid4
 # Asks what the vendor publishes of one model's window.
 Published = Callable[[], Awaitable[int | None]]
 
+# A service that could not be reached for a model's window is asked again after this long.
+WINDOW_RETRY_S: Final = 300.0
+
 # What OpenAI-compatible services call it in an entry of `GET /models`: OpenRouter, Kimi and
 # Together; DeepSeek and Groq; Mistral; vLLM and the servers built like it.
 FIELDS: Final = ("context_length", "context_window", "max_context_length", "max_model_len")

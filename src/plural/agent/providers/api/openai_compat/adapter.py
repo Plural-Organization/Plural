@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from typing import Final, cast
@@ -39,7 +40,7 @@ from plural.agent.providers.base import (
     no_connection,
     retry_after_s,
 )
-from plural.agent.providers.windows import Published, listed
+from plural.agent.providers.windows import WINDOW_RETRY_S, Published, listed
 from plural.protocol.models import Usage
 
 # A run waits for the answer, so a service slow to list its models goes without.
@@ -90,6 +91,7 @@ class OpenAIProvider:
         self._effort: Effort | None = effort
         self._window: int | None = None
         self._window_asked = False
+        self._window_retry = 0.0
         # The ids its tool calls have had: they tell one result from another for a whole session.
         self._call_ids: set[str] = set()
         # What the vendor publishes of this model's window; the host puts it in.
@@ -97,8 +99,8 @@ class OpenAIProvider:
 
     async def context_window(self) -> int | None:
         """How many tokens the model takes: as the service's list of models says, or as its
-        vendor publishes it. Asked once, or again while the service cannot be reached."""
-        if not self._window_asked:
+        vendor publishes it. Asked once, or again a while after the service was not reached."""
+        if not self._window_asked and time.monotonic() >= self._window_retry:
             try:
                 answer = await self._client.with_options(
                     timeout=WINDOW_TIMEOUT_S, max_retries=0
@@ -106,7 +108,7 @@ class OpenAIProvider:
                 self._window = listed(json.loads(answer.http_response.text), self._model)
                 self._window_asked = True
             except openai.APIConnectionError:
-                pass  # asked again before the next call
+                self._window_retry = time.monotonic() + WINDOW_RETRY_S
             except (openai.APIError, ValueError):
                 self._window_asked = True  # it has no such list, or keeps it from this key
         if self._window is None and self.published is not None:
