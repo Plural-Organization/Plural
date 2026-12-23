@@ -797,13 +797,6 @@ class SessionActor:
                     await self._handle(message)
                 except Exception:
                     log.exception("actor.message_failed", message=type(message).__name__)
-                    if isinstance(message, Incoming):
-                        # Whoever asked would wait for an answer that never comes.
-                        failed = ErrorInfo(
-                            code=ErrorCode.INTERNAL,
-                            message="the host could not do this: its log says why",
-                        )
-                        self._publisher.ack(message.connection, message.envelope.id, failed)
         finally:
             for sweeper in sweepers:
                 sweeper.cancel()
@@ -934,7 +927,7 @@ class SessionActor:
                 since = None
             await self._welcome(arrival.connection, self._arrival_admission(arrival), since=since)
         except DomainError as error:
-            self._publisher.ack(arrival.connection, arrival.envelope_id, error.info())
+            self._reject(arrival.connection, arrival.envelope_id, error.info())
         else:
             self._publisher.ack(arrival.connection, arrival.envelope_id)
 
@@ -1139,16 +1132,33 @@ class SessionActor:
                 for problem in error.errors(include_url=False, include_input=False)
             )
             info = ErrorInfo(code=ErrorCode.INVALID, message="; ".join(problems))
-            self._publisher.ack(connection, envelope.id, info)
+            self._reject(connection, envelope.id, info)
         except (DomainError, ProtocolError) as error:
-            self._publisher.ack(connection, envelope.id, error.info())
+            self._reject(connection, envelope.id, error.info())
         except Exception:
             # Whoever asked is not left waiting; `run` logs what went wrong.
-            info = ErrorInfo(code=ErrorCode.INTERNAL, message="something went wrong on the host")
-            self._publisher.ack(connection, envelope.id, info)
+            info = ErrorInfo(
+                code=ErrorCode.INTERNAL, message="the host could not do this: its log says why"
+            )
+            self._reject(connection, envelope.id, info)
             raise
         else:
             self._publisher.ack(connection, envelope.id)
+
+    def _expected(self, connection: Connection) -> bool:
+        """In the room, or waiting for an answer that may let it in."""
+        return (
+            self._publisher.participant_of(connection) is not None
+            or connection.id in self._knocking
+            or connection.id in self._arrivals
+            or any(connection.id in waiting for waiting in self._pairing.values())
+        )
+
+    def _reject(self, connection: Connection, envelope_id: str, error: ErrorInfo) -> None:
+        self._publisher.ack(connection, envelope_id, error)
+        if not self._expected(connection):
+            # Whoever may come in comes on a new connection; this one would only hold a place.
+            connection.close("not let in")
 
     async def _dispatch(self, connection: Connection, token: str | None, command: Command) -> None:
         assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
@@ -1593,6 +1603,8 @@ class SessionActor:
 
     async def _hello(self, connection: Connection, hello: SessionHello, envelope_id: str) -> bool:
         """True when the hello is answered later, once the hub has been asked."""
+        if self._expected(connection):
+            raise Conflict("this connection has already said who it is")
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
@@ -1610,8 +1622,6 @@ class SessionActor:
         if hello.hub is not None:
             if self._hub is None:
                 raise Forbidden("this session is not shared on the hub")
-            if connection.id in self._arrivals:
-                raise Conflict("this connection is already joining")
             member = self._hub.admit(hello.hub)
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
@@ -1664,8 +1674,6 @@ class SessionActor:
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
         waiting = self._pairing.get(key)
-        if waiting is not None and connection.id in waiting:
-            raise Conflict("this device is already waiting for the computer")
         self._publisher.deliver(connection, JoinPending(device=True))
         if waiting is not None:
             waiting[connection.id] = (connection, envelope_id, since)
@@ -1713,7 +1721,7 @@ class SessionActor:
                     )
                 await self._admit_device(connection, answer.key, since)
             except DomainError as error:
-                self._publisher.ack(connection, envelope_id, error.info())
+                self._reject(connection, envelope_id, error.info())
             else:
                 self._publisher.ack(connection, envelope_id)
 
@@ -1829,8 +1837,6 @@ class SessionActor:
         connection.close(reason)
 
     async def _knock(self, connection: Connection, need: NeedsApproval) -> None:
-        if connection.id in self._knocking:
-            return
         try:
             asked = joins.request(
                 self._state,

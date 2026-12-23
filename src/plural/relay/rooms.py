@@ -507,9 +507,12 @@ class Rooms:
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         seen = {"room": room_id, "host": room.public_key, "peer": peer, "conn": connection_id}
         self.journal.record("guest_joined", **seen)
+        silence = self._limits.opening_timeout_s
         try:
             while True:
-                text = await receive_text(socket)
+                # Who opens a connection and says nothing holds one of the room's places.
+                text = await asyncio.wait_for(receive_text(socket), silence)
+                silence = None
                 if len(text.encode()) > self._limits.max_message_bytes:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
@@ -529,8 +532,8 @@ class Rooms:
                     return
         except WebSocketDisconnect:
             pass
-        except ValueError:
-            # Not the protocol: a binary frame, or JSON that is not a relay message.
+        except (ValueError, TimeoutError):
+            # Not the protocol: a binary frame, or nothing at all.
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
         finally:

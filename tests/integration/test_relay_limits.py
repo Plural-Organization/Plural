@@ -319,3 +319,13 @@ async def test_a_full_room_says_so_before_the_guest_is_let_in() -> None:
         assert await alive(first)
     # A close reason has 123 bytes.
     assert all(len(text.encode()) <= 123 for text in (NO_ROOM, TOO_MANY_REASON, TOO_MUCH_REASON))
+
+
+async def test_a_guest_who_says_nothing_does_not_keep_a_place() -> None:
+    async with running_relay(RelayLimits(opening_timeout_s=0.2)) as relay:
+        await relay.host("r_1")
+        await settle(relay, 1)
+        silent, speaking = await relay.guest("r_1"), await relay.guest("r_1")
+        await speaking.send("hello")
+        assert await closed_with(silent) == 4400
+        assert await alive(speaking)

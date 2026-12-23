@@ -231,6 +231,29 @@ async def test_revoked_guest_loses_access(host: Host) -> None:
     assert ack.error.code is ErrorCode.UNAUTHORIZED
 
 
+async def test_a_connection_says_who_it_is_once(host: Host) -> None:
+    guest = MemoryConnection("c_guest")
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    await connect(host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia"))
+    other = host.invites.create(Role.PARTICIPANT, 600)
+    again = send(host, guest, SessionHello(client=CLIENT, invite=other.code, name="Bek"))
+    await eventually(lambda: guest.ack_for(again))
+    ack = guest.ack_for(again)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.CONFLICT
+    names = [person.name for person in host.actor.state.participants.values()]
+    assert "Bek" not in names
+    assert guest.closed is None
+
+
+async def test_a_connection_that_was_not_let_in_is_closed(host: Host) -> None:
+    stranger = MemoryConnection("c_1")
+    refused = send(host, stranger, SessionHello(client=CLIENT, invite="no such code"))
+    await eventually(lambda: stranger.closed)
+    assert stranger.ack_for(refused) is not None
+
+
 async def test_reconnect_replays_since(host: Host) -> None:
     owner = MemoryConnection("c_host")
     await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))

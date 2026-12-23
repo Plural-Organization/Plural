@@ -12,9 +12,11 @@ from plural.client.reconnect import JoinLink, SessionClient
 from plural.core.joins import MAX_WATCHERS
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
+from plural.host.transport import relay_link
 from plural.protocol.codec import decode_event
 from plural.protocol.commands import (
     AdmissionSet,
+    ChatSend,
     InviteCreate,
     JoinDecide,
     LinkRevoke,
@@ -505,3 +507,16 @@ async def test_the_room_link_survives_a_restart_and_waiting_requests_do_not(tmp_
     finally:
         await second.close()
         await relay.stop()
+
+
+async def test_a_channel_without_a_hello_does_not_keep_a_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(relay_link, "HELLO_PATIENCE_S", 0.3)
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        link = JoinLink.parse(session.host.room_link.link)
+        owner = await session.owner()
+        wire = await Wire.open(link.url, room=link.room, key=link.key)
+        async with asyncio.timeout(5):
+            assert [envelope async for envelope in wire.envelopes()] == []
+        await owner.client.send(ChatSend(text="still here"))
