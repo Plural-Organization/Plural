@@ -5,12 +5,13 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, createWriteStream, existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 
 export const RELEASES_API = "https://api.github.com/repos/Plural-Organization/Plural/releases/latest";
 const ASSETS = "https://github.com/Plural-Organization/Plural/releases/download/";
 const MAX_BYTES = 1024 * 1024 * 1024;
-// A download that stalls is given up, so a later check can start it again.
-const DOWNLOAD_MS = 30 * 60_000;
+// A download that stalls is given up, so a later check can start it again. A slow one that moves goes on.
+export const STALL_MS = 60_000;
 const STAGING = ".Plural-update-";
 
 export interface UpdateInfo {
@@ -51,22 +52,31 @@ export async function downloadUpdate(info: UpdateInfo, file: string, fetcher: Fe
   const sums = await fetcher(info.sumUrl, { signal: AbortSignal.timeout(15_000) });
   const wanted = /^[0-9a-f]{64}/i.exec(sums.ok ? await sums.text() : "")?.[0]?.toLowerCase();
   if (wanted === undefined) throw new Error("The checksum of the update could not be read.");
-  const answer = await fetcher(info.zipUrl, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
-  if (!answer.ok || answer.body === null) throw new Error(`The update could not be downloaded (${answer.status}).`);
-  const total = Number(answer.headers.get("content-length") ?? 0);
-  if (total > MAX_BYTES) throw new Error("The update is larger than expected.");
+  const stalled = new AbortController();
+  const wait = () => setTimeout(() => stalled.abort(new Error("The update stopped downloading.")), STALL_MS);
+  let timer = wait();
   const hash = createHash("sha256");
-  const out = createWriteStream(file, { mode: 0o600 });
-  let seen = 0;
   try {
-    for await (const chunk of answer.body as unknown as AsyncIterable<Uint8Array>) {
-      seen += chunk.length;
-      if (seen > MAX_BYTES) throw new Error("The update is larger than expected.");
-      hash.update(chunk);
-      if (!out.write(chunk)) await new Promise<void>((resolve) => out.once("drain", () => resolve()));
-    }
+    const answer = await fetcher(info.zipUrl, { signal: stalled.signal });
+    if (!answer.ok || answer.body === null) throw new Error(`The update could not be downloaded (${answer.status}).`);
+    const total = Number(answer.headers.get("content-length") ?? 0);
+    if (total > MAX_BYTES) throw new Error("The update is larger than expected.");
+    let seen = 0;
+    const checked = async function* (chunks: AsyncIterable<Uint8Array>) {
+      for await (const chunk of chunks) {
+        clearTimeout(timer);
+        timer = wait();
+        seen += chunk.length;
+        if (seen > MAX_BYTES) throw new Error("The update is larger than expected.");
+        hash.update(chunk);
+        yield chunk;
+      }
+    };
+    await pipeline(answer.body as unknown as AsyncIterable<Uint8Array>, checked, createWriteStream(file, { mode: 0o600 }), { signal: stalled.signal });
+  } catch (error) {
+    throw stalled.signal.aborted ? stalled.signal.reason : error;
   } finally {
-    await new Promise<void>((resolve) => out.end(() => resolve()));
+    clearTimeout(timer);
   }
   if (hash.digest("hex") !== wanted) throw new Error("The update does not match its checksum, so it was not installed.");
 }

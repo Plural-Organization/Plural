@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, SWAP, swapEnvironment, Updater } from "../electron/update.ts";
+import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, STALL_MS, SWAP, swapEnvironment, Updater } from "../electron/update.ts";
 
 // The swap is a shell script for a Mac: the app updates itself there only.
 const ON_WINDOWS = process.platform === "win32";
@@ -50,6 +50,48 @@ test("a download is kept only when it matches its checksum", async () => {
   assert.equal(readFileSync(join(dir, "good.zip"), "utf8"), "the app");
   await assert.rejects(downloadUpdate(info, join(dir, "bad.zip"), serve("0".repeat(64))), /checksum/);
   await assert.rejects(downloadUpdate({ ...info, sumUrl: null }, join(dir, "none.zip"), serve(sum)), /no checksum/);
+});
+
+test("a download that cannot be written ends with the reason", async () => {
+  const body = Buffer.alloc(3_000_000);
+  const info = { version: "0.5.0", zipUrl: `${BASE}a.zip`, sumUrl: `${BASE}a.zip.sha256` };
+  const serve = async (url: string) => new Response(url.endsWith(".sha256") ? "0".repeat(64) : body);
+  // A full disk gives the same error to the same place, only later.
+  await assert.rejects(downloadUpdate(info, join(tmpdir(), "pl-no-such-folder", "a.zip"), serve), /ENOENT/);
+});
+
+test("a slow download goes on while it moves, and one that stalls is given up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const info = { version: "0.5.0", zipUrl: `${BASE}a.zip`, sumUrl: `${BASE}a.zip.sha256` };
+  const file = join(mkdtempSync(join(tmpdir(), "pl-update-")), "a.zip");
+  const sum = createHash("sha256").update("x".repeat(100)).digest("hex");
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  const start = async () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => void (body = controller) });
+    const fetcher = async (url: string, init?: RequestInit) => {
+      if (url.endsWith(".sha256")) return new Response(sum);
+      // As fetch does: the signal ends the body too.
+      init!.signal!.addEventListener("abort", () => body.error(init!.signal!.reason));
+      return new Response(stream);
+    };
+    const done = downloadUpdate(info, file, fetcher).then(() => "done", (error: Error) => error.message);
+    for (let i = 0; i < 20; i++) await turn();
+    return { body, done };
+  };
+  const slow = await start();
+  for (let i = 0; i < 100; i++) {
+    slow.body.enqueue(Buffer.from("x"));
+    for (let j = 0; j < 5; j++) await turn();
+    t.mock.timers.tick(STALL_MS - 1);
+  }
+  slow.body.close();
+  assert.equal(await slow.done, "done");
+  const stuck = await start();
+  stuck.body.enqueue(Buffer.from("x"));
+  await turn();
+  t.mock.timers.tick(STALL_MS);
+  assert.equal(await stuck.done, "The update stopped downloading.");
 });
 
 // The swap runs after the app has quit; `open` is a stand-in that writes down what it was asked to open.
