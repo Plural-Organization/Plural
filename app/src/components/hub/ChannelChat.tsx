@@ -9,7 +9,7 @@ import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
 import { report } from "~/state/problems";
-import { prepare, record, type Pending, type Recording } from "~/state/attachments";
+import { MAX_VOICE_MS, prepare, record, type Pending, type Recording } from "~/state/attachments";
 import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
@@ -464,11 +464,37 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
     }
   }, [dropped]);
 
+  // One recording at a time, only while this box is there; `begun` is true from the press, before the microphone answers.
+  const here = useRef({ gone: false, begun: false });
+  useEffect(() => {
+    here.current.gone = false;
+    return () => void (here.current.gone = true);
+  }, []);
+  useEffect(() => {
+    if (recording === null) {
+      here.current.begun = false;
+      return;
+    }
+    // At its longest it waits in the tray to be sent.
+    const longest = setTimeout(() => {
+      setRecording(null);
+      void recording.stop().then((voice) => setPending((now) => [...now, voice]), (error: unknown) => setProblem(reason(error)));
+    }, MAX_VOICE_MS);
+    return () => {
+      clearTimeout(longest);
+      if (here.current.gone) recording.cancel();
+    };
+  }, [recording]);
   const startRecording = async () => {
+    if (here.current.begun) return;
+    here.current.begun = true;
     setProblem(null);
     try {
-      setRecording(await record());
+      const started = await record();
+      if (here.current.gone) started.cancel();
+      else setRecording(started);
     } catch (error) {
+      here.current.begun = false;
       setProblem(error instanceof DOMException && error.name === "NotAllowedError" ? t("Plural may not use the microphone. Allow it in System Settings.") : reason(error));
     }
   };

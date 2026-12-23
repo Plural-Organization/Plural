@@ -6,6 +6,8 @@ import { t } from "~/i18n";
 import { hub } from "./hub";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
+/** A voice message ends itself after this long, well under that size: the microphone does not stay on by mistake. */
+export const MAX_VOICE_MS = 5 * 60_000;
 const PICTURE_SIDE = 2560;
 const WAVE_STEPS = 48;
 
