@@ -1462,6 +1462,18 @@
     },
     "McpToggle": {
       "properties": {
+        "digest": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "enabled": {
           "type": "boolean"
         },

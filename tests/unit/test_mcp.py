@@ -655,6 +655,27 @@ async def test_enabling_takes_the_workspace_file_as_it_is_now(tmp_path: Path) ->
         await hub.close()
 
 
+async def test_a_server_that_changed_after_it_was_shown_is_not_enabled(tmp_path: Path) -> None:
+    hub = _workspace_hub(tmp_path, {"echo": {"command": sys.executable, "args": [ECHO]}})
+    hub.start()
+    try:
+        shown = {v.name: v for v in hub.views()}["echo"]
+        assert shown.digest
+        other = {"echo": {"command": sys.executable, "args": [ECHO, "--other"]}}
+        (tmp_path / "ws" / ".mcp.json").write_text(json.dumps({"mcpServers": other}))
+
+        with pytest.raises(McpError, match="changed since it was shown"):
+            await hub.toggle("echo", enabled=True, digest=shown.digest)
+        now = {v.name: v for v in hub.views()}["echo"]
+        assert now.status is McpStatus.OFF
+        assert now.launch.endswith("--other")
+
+        await hub.toggle("echo", enabled=True, digest=now.digest)
+        assert {v.name: v for v in hub.views()}["echo"].status is not McpStatus.OFF
+    finally:
+        await hub.close()
+
+
 async def test_a_changed_workspace_script_needs_approval_again(tmp_path: Path) -> None:
     (tmp_path / "ws" / "scripts").mkdir(parents=True)
     script = tmp_path / "ws" / "scripts" / "mcp.py"

@@ -326,6 +326,9 @@ class McpToggle(Model):
     type: Literal["mcp.toggle"] = "mcp.toggle"
     name: str = Field(min_length=1, max_length=32)
     enabled: bool
+    # The digest of the McpServerView the person was looking at: enabling a server of the workspace
+    # is refused when its configuration is another one by now. Without it, nothing is compared.
+    digest: str | None = Field(default=None, max_length=64)
 
 
 class FilesRestore(Model):

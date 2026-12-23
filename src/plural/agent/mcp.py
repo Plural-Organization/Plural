@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -128,6 +129,11 @@ class ServerSpec(BaseModel):
         """Names this exact configuration: a saved tool list is only good for the same one."""
         launch = self.model_dump(exclude={"disabled"}, exclude_defaults=True)
         return hashlib.sha256(json.dumps(launch, sort_keys=True).encode()).hexdigest()[:24]
+
+
+# The room sees a digest of a configuration but not its secrets. With this in it, a guess at a
+# short one cannot be checked against it.
+_SALT: Final = secrets.token_bytes(16)
 
 
 def _masked(launch: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -372,6 +378,12 @@ class _Server:
     # Parks it again once it has been idle long enough, for a server that may.
     nap: asyncio.Task[None] | None = None
 
+    def digest(self) -> str | None:
+        """What the host is asked to enable, by name; only the workspace's servers are asked for."""
+        if self.scope is not SkillScope.PROJECT:
+            return None
+        return hashlib.sha256(_SALT + self.spec.digest().encode()).hexdigest()[:24]
+
     def view(self) -> McpServerView:
         # Everybody in the room gets this, so what a server runs is said only of the workspace's
         # own, which the host has to judge before enabling them.
@@ -384,6 +396,7 @@ class _Server:
             tools=len(self.tools),
             error=self.error,
             launch=launch if len(launch) <= LAUNCH_SHOWN else f"{launch[: LAUNCH_SHOWN - 1]}…",
+            digest=self.digest(),
         )
 
 
@@ -603,7 +616,8 @@ class McpHub:
         del self._servers[name]
         self._on_change()
 
-    async def toggle(self, name: str, *, enabled: bool) -> None:
+    async def toggle(self, name: str, *, enabled: bool, digest: str | None = None) -> None:
+        """`digest` is that of the view the person decided by, when their client sent it."""
         if name in self._attached:
             raise McpError(f"{name} comes from a plugin; remove or change the plugin instead")
         server = self._get(name)
@@ -612,6 +626,12 @@ class McpHub:
         if name in servers:
             # What is approved and started is the file as it is now, not as it was at start.
             server.spec = servers[name]
+            if enabled and digest is not None and digest != server.digest():
+                self._on_change()
+                raise McpError(
+                    f"{name} has changed since it was shown; look at what it runs now and turn it "
+                    "on again"
+                )
             # Rewritten only for a real change: enabling a workspace server is usually an approval.
             if servers[name].disabled == enabled:
                 switched = servers[name].model_copy(update={"disabled": not enabled})

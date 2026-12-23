@@ -2618,6 +2618,17 @@
     },
     "McpServerView": {
       "properties": {
+        "digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "error": {
           "anyOf": [
             {
@@ -2657,7 +2668,8 @@
         "status",
         "tools",
         "error",
-        "launch"
+        "launch",
+        "digest"
       ],
       "type": "object"
     },

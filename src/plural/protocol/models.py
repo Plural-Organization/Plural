@@ -303,6 +303,9 @@ class McpServerView(Model):
     # What a server of the workspace runs or reaches: the command and its arguments, or the url,
     # with the secrets in it masked. Never env or headers, and empty for the host's own servers.
     launch: str = ""
+    # Names the exact configuration behind `launch`, which is masked and may be cut. `mcp.toggle`
+    # sends it back, so the host enables what was shown. It holds until the host's next start.
+    digest: str | None = None
 
 
 class BackgroundView(Model):

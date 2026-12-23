@@ -2283,7 +2283,9 @@ class SessionActor:
                 case McpRemove():
                     await self._mcp.remove(command.name)
                 case McpToggle():
-                    await self._mcp.toggle(command.name, enabled=command.enabled)
+                    await self._mcp.toggle(
+                        command.name, enabled=command.enabled, digest=command.digest
+                    )
                 case McpRestart():
                     await self._mcp.restart(command.name)
                 case McpImport():
