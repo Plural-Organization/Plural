@@ -359,3 +359,23 @@ async def test_a_wait_ends_by_the_clock_though_the_computer_slept(
     monkeypatch.setattr("plural.host.system.asyncio.sleep", asleep)
     await wait_until(clock, NOW + timedelta(hours=12))
     assert waits == [15.0, 15.0]
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [
+        ("Alia", "Alia"),
+        ("Алия Нур", "Алия Нур"),
+        ("Alia\u200b", "Alia"),
+        ("\u202eailA", "ailA"),
+        ("a\nb\x07", "a b"),
+        ("\u200b", "guest"),
+        ("   ", "guest"),
+        (None, "guest"),
+    ],
+)
+def test_a_name_from_a_link_is_shown_as_it_reads(given: str | None, shown: str) -> None:
+    client = ClientInfo(kind="web", version="0.4.15")
+    knock = gateway().admit(SessionHello(client=client, join="CODE-1", name=given), SessionState())
+    assert isinstance(knock, NeedsApproval)
+    assert knock.name == shown
