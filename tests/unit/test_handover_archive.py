@@ -72,6 +72,7 @@ def make_session(data: Path, room: str = ROOM) -> None:
             ("workspace", "/home/bob/app"),
             ("host_name", "Bob"),
             ("watching_link", "code 2026-11-27T00:00:00+00:00"),
+            ("hub_account", "a_bob bob@example.com"),
         ],
     )
     db.commit()
@@ -99,6 +100,17 @@ def test_a_session_travels_with_its_log_its_files_and_its_link(tmp_path: Path) -
     # link to watch do not.
     assert meta == {"room_link": "secret-code"}
     assert (new / "attachments" / ROOM / "a1.txt").read_text() == "a file someone attached"
+
+
+def test_what_names_the_old_host_s_computer_and_account_does_not_leave_it(tmp_path: Path) -> None:
+    make_session(tmp_path)
+    with tarfile.open(fileobj=io.BytesIO(pack(tmp_path, manifest()))) as archive:
+        database = archive.extractfile("session.db")
+        assert database is not None
+        sent = database.read()
+    assert b"secret-code" in sent
+    assert b"bob@example.com" not in sent
+    assert b"/home/bob/app" not in sent
 
 
 def test_a_private_message_travels_only_to_someone_who_was_in_it(tmp_path: Path) -> None:

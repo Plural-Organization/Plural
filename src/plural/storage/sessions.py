@@ -17,6 +17,8 @@ TITLE_CHARS: Final = 80
 UNTITLED: Final = "(no prompt yet)"
 # The hub channel a host remembers sharing a session in; empty or absent: the session is private.
 HUB_CHANNEL: Final = "hub_channel"
+# Beside the channel: the account that showed the session there, by id and address.
+HUB_ACCOUNT: Final = "hub_account"
 # The organization a private session was started in, kept on this computer: the hub never hears it.
 ORGANIZATION: Final = "organization"
 # Whether the session was last on the relay, "on" or "off", so it comes back the way it was.
@@ -218,6 +220,7 @@ _NOT_FORKED: Final = (
     "forked_from",
     "forked_before",
     HUB_CHANNEL,
+    HUB_ACCOUNT,
     RELAY,
 )
 

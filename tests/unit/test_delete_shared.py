@@ -13,11 +13,11 @@ from plural.cli.main import app
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.rooms import Rooms
 from plural.host.account import AccountStore
-from plural.host.hub import HUB_ACCOUNT, HubClient, HubRefused, HubUnreachable
+from plural.host.hub import HubClient, HubRefused, HubUnreachable
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
 from plural.storage.session_lock import SessionLock
-from plural.storage.sessions import HUB_CHANNEL, hub_channel, session_path
+from plural.storage.sessions import HUB_ACCOUNT, HUB_CHANNEL, hub_channel, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
 ROOM = "r_AAAA1"

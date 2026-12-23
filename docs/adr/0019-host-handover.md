@@ -62,7 +62,7 @@ own computer. The old host stops, and is a participant in the room it hosted.
    so the owner takes it off the channel first.
 9. A takeover that fails gives the offer back and leaves the successor's computer as it was. A computer
    that already has a session under the room's id, because it hosted the room before, sets that copy aside
-   (`<room>.db.before-takeover-<time>`) and never deletes it, so a seat can be handed back.
+   (`<room>.db.before-takeover-<time>`) and deletes it only with the session itself, so a seat can be handed back.
 
 ## Consequences
 

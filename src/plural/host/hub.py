@@ -46,7 +46,13 @@ from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization, build_hub_proof
 from plural.security.service_time import ahead, service_now
 from plural.security.tokens import b64decode
-from plural.storage.sessions import HUB_CHANNEL, UNTITLED, read_session, session_path
+from plural.storage.sessions import (
+    HUB_ACCOUNT,
+    HUB_CHANNEL,
+    UNTITLED,
+    read_session,
+    session_path,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -62,8 +68,6 @@ RETRY_MAX_S = 60.0
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
 # What says a room is off the hub already. A refusal (`forbidden`, `wrong_machine`) is not.
 UNLISTED = frozenset({"not_found", "room_archived", "channel_archived"})
-# Beside the channel a session remembers: the account that showed it there, by id and address.
-HUB_ACCOUNT = "hub_account"
 # A hub id, as a session remembers its channel: anything else never goes into a path.
 HUB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 # The hub takes a request signed within a minute of its own time. A refusal that shows this
