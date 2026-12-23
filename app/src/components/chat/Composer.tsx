@@ -383,7 +383,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         {banner}
         {past ? <HistoryList view={past} sendKeys={sendsOnEnter() ? "↵" : keysText("Mod+↵", isMacPlatform())} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
         {menuOpen ? (
-          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? "Commands" : "People"} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
+          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? t("Commands") : t("People")} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
             {hints.map((hint, index) => (
               <button
                 key={hint.key}

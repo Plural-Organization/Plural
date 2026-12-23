@@ -389,13 +389,13 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, chatAt, unre
           ) : null}
           <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/channel:hidden">
             {busy > 0 ? (
-              <span className="flex items-center gap-1" title={t("{count} sessions at work", { count: String(busy) })}>
+              <span className="flex items-center gap-1" title={t("{count} {count:session|sessions} at work", { count: busy })}>
                 <span className="size-1.5 rounded-full bg-success" />
                 {busy}
               </span>
             ) : null}
             {news > 0 ? (
-              <span className="rounded-full bg-foreground/10 px-1.5 text-[0.65rem] font-semibold text-sidebar-foreground" title={t("{count} new in sessions", { count: String(news) })}>
+              <span className="rounded-full bg-foreground/10 px-1.5 text-[0.65rem] font-semibold text-sidebar-foreground" title={t("{count} new in sessions", { count: news })}>
                 {news}
               </span>
             ) : null}

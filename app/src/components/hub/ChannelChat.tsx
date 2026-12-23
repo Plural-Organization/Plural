@@ -892,7 +892,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
                         ) : null}
                       </span>
                       {count > 0 ? (
-                        <span title={t("{count} sessions in this channel", { count: String(count) })} className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-muted-foreground">
+                        <span title={t("{count} {count:session|sessions} in this channel", { count })} className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-muted-foreground">
                           <SquareTerminalIcon className="size-3" />
                           {count}
                         </span>

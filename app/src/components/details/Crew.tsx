@@ -3,6 +3,7 @@
 // that finished hops; one that failed slumps. All CSS, so it costs nothing while nothing runs.
 import type { FeedItem } from "@plural/client";
 import { useMemo } from "react";
+import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { ORBS } from "../chat/Timeline";
 
@@ -91,7 +92,7 @@ export function crewOf(agents: { name: string; description: string }[], items: F
     // Its steps, not the line that names it and its model ("explore on the main model").
     const step = call.live.trim().split("\n").filter((line) => line.startsWith("· ")).at(-1)?.replace(/^·\s*/, "") ?? "";
     const mood: Mood = call.status === "running" ? "working" : call.status === "failed" ? "failed" : "done";
-    return { name, role: description, mood, saying: mood === "working" ? step || task : mood === "failed" ? "Something went wrong" : task };
+    return { name, role: description, mood, saying: mood === "working" ? step || task : mood === "failed" ? t("Something went wrong") : task };
   });
 }
 
@@ -103,8 +104,8 @@ export function CrewStage({ agents, items }: { agents: { name: string; descripti
     <div className="relative mb-4 overflow-hidden rounded-xl bg-[radial-gradient(120%_90%_at_50%_0%,color-mix(in_srgb,var(--primary)_18%,transparent),transparent_70%)] ring-1 ring-foreground/10">
       <div className="pixel-grid opacity-60" />
       <div className="relative flex items-center justify-between px-3 pt-2.5">
-        <span className="text-2xs font-medium tracking-[0.16em] text-muted-foreground uppercase">Crew</span>
-        <span className="text-2xs text-muted-foreground">{working > 0 ? `${working} at work` : "all idle"}</span>
+        <span className="text-2xs font-medium tracking-[0.16em] text-muted-foreground uppercase">{t("Crew")}</span>
+        <span className="text-2xs text-muted-foreground">{working > 0 ? t("{count} at work", { count: working }) : t("all idle")}</span>
       </div>
       <div className="relative grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-1 gap-y-3 px-2 pt-3 pb-3">
         {crew.map((member) => (
@@ -138,7 +139,7 @@ export function CrewStrip({ items }: { items: FeedItem[] }) {
             <Critter name={member.name} mood="working" size={16} />
           </span>
           <span className="shrink-0 font-mono text-2xs text-foreground/90">{member.name}</span>
-          <span className="activity-dots min-w-0 truncate text-2xs text-muted-foreground">{member.saying && member.saying !== member.name ? member.saying : "starting"}</span>
+          <span className="activity-dots min-w-0 truncate text-2xs text-muted-foreground">{member.saying && member.saying !== member.name ? member.saying : t("starting")}</span>
         </div>
       ))}
     </div>

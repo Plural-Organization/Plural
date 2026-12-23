@@ -44,19 +44,19 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="flex h-[min(44rem,calc(100dvh-4rem))] max-w-3xl flex-col">
         <DialogHeader>
-          <DialogTitle>MCP store</DialogTitle>
+          <DialogTitle>{t("MCP store")}</DialogTitle>
           <DialogDescription>{t("Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.")}</DialogDescription>
         </DialogHeader>
         <div className="hero flex min-h-0 flex-1 flex-col gap-4 px-6 pb-6">
           <Tabs selectedKey={tab} onSelectionChange={(key: Key) => setTab(String(key) as typeof tab)}>
             <Tabs.ListContainer>
-              <Tabs.List aria-label="Store sections" className="w-full">
+              <Tabs.List aria-label={t("What to show")} className="w-full">
                 <Tabs.Tab id="featured" className="flex-1">
-                  Connectors
+                  {t("Connectors")}
                   <Tabs.Indicator />
                 </Tabs.Tab>
                 <Tabs.Tab id="registry" className="flex-1">
-                  All servers
+                  {t("All servers")}
                   <Tabs.Indicator />
                 </Tabs.Tab>
               </Tabs.List>
@@ -73,7 +73,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                     onClick={() => setCategory(item)}
                     className={cn("rounded-full px-3 py-1 text-xs transition", category === item ? "bg-foreground text-background" : "bg-foreground/[0.06] text-muted-foreground hover:text-foreground")}
                   >
-                    {item}
+                    {t(item)}
                   </button>
                 ))}
               </div>
@@ -85,10 +85,10 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                       <Mark connector={connector} />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{connector.name}</p>
-                        <p className="line-clamp-2 text-2xs text-muted-foreground">{connector.about}</p>
+                        <p className="line-clamp-2 text-2xs text-muted-foreground">{t(connector.about)}</p>
                         <p className="mt-1 text-3xs text-muted-foreground">
-                          {HOW[connector.install.kind]}
-                          {connector.note ? ` · ${connector.note}` : ""}
+                          {t(HOW[connector.install.kind])}
+                          {connector.note ? ` · ${t(connector.note)}` : ""}
                         </p>
                       </div>
                       <Button
@@ -97,7 +97,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                         disabled={done}
                         onClick={() => (needsToken(connector.install) ? (setAsking(connector), setToken(""), setAddress(connector.install.url)) : add(addCommand(connector.name, connector.install)))}
                       >
-                        {done ? <CheckIcon /> : <PlusIcon />} {done ? "Added" : "Add"}
+                        {done ? <CheckIcon /> : <PlusIcon />} {done ? t("Already added") : t("Add")}
                       </Button>
                     </div>
                   );
@@ -116,11 +116,11 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                 >
                   <KeyRoundIcon className="size-4 shrink-0 text-muted-foreground" />
                   {asking.install.kind === "own" ? (
-                    <input aria-label="Server address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="https://example.com/mcp" className={cn(FIELD, "basis-56")} />
+                    <input aria-label={t("Server address")} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="https://example.com/mcp" className={cn(FIELD, "basis-56")} />
                   ) : null}
-                  <input autoFocus type="password" aria-label={asking.install.tokenLabel} value={token} onChange={(event) => setToken(event.target.value)} placeholder={`${asking.install.tokenLabel} from ${asking.install.where}`} className={cn(FIELD, "basis-56")} />
+                  <input autoFocus type="password" aria-label={t(asking.install.tokenLabel)} value={token} onChange={(event) => setToken(event.target.value)} placeholder={t("{token} from {place}", { token: t(asking.install.tokenLabel), place: t(asking.install.where) })} className={cn(FIELD, "basis-56")} />
                   <Button size="sm" type="submit">
-                    Add {asking.name}
+                    {t("Add {name}", { name: asking.name })}
                   </Button>
                   <p className="basis-full text-2xs text-muted-foreground">{t("The key is kept on this computer and not in the project, so every session here gets this server.")}</p>
                 </form>
@@ -173,10 +173,10 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <SearchField aria-label="Search the MCP registry" value={query} onChange={setQuery}>
+      <SearchField aria-label={t("Search the official MCP registry")} value={query} onChange={setQuery}>
         <SearchField.Group>
           <SearchField.SearchIcon />
-          <SearchField.Input placeholder="Search the official MCP registry" />
+          <SearchField.Input placeholder={t("Search the official MCP registry")} />
           <SearchField.ClearButton />
         </SearchField.Group>
       </SearchField>
@@ -201,10 +201,10 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
                   ) : null}
                 </p>
                 <p className="line-clamp-2 text-2xs text-muted-foreground">{server.description}</p>
-                <p className="mt-0.5 truncate font-mono text-3xs text-muted-foreground">{server.how}</p>
+                <p className="mt-0.5 truncate font-mono text-3xs text-muted-foreground">{t(server.how)}</p>
               </div>
               <Button size="xs" variant={done ? "outline" : "default"} disabled={server.command === null || done} onClick={() => server.command && add(server.command)}>
-                {done ? <CheckIcon /> : <PlusIcon />} {done ? "Added" : "Add"}
+                {done ? <CheckIcon /> : <PlusIcon />} {done ? t("Already added") : t("Add")}
               </Button>
             </div>
           );
@@ -215,10 +215,10 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
           </div>
         ) : cursor ? (
           <Button size="sm" variant="ghost-muted" className="mx-auto my-3 flex" onClick={() => void load(query, cursor)}>
-            Show more
+            {t("Show more")}
           </Button>
         ) : null}
-        {!loading && shown.length === 0 && !problem ? <p className="py-6 text-center text-sm text-muted-foreground">Nothing found.</p> : null}
+        {!loading && shown.length === 0 && !problem ? <p className="py-6 text-center text-sm text-muted-foreground">{t("Nothing found.")}</p> : null}
       </div>
     </div>
   );

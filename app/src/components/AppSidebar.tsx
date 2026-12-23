@@ -136,7 +136,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
                     data-nav
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
-                    title={item.host ? `Hosted by ${item.host}` : item.room}
+                    title={item.host ? t("Hosted by {name}", { name: item.host }) : item.room}
                     className="flex h-10 w-full min-w-0 items-center gap-2.5 phone:h-13 phone:text-base pointer-coarse:pe-10 rounded-lg px-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
                   >
                     <Avatar name={item.host ?? item.room} className="size-7" />
