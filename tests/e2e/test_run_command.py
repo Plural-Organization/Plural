@@ -157,6 +157,31 @@ def started(tmp_path: Path, *arguments: str) -> "subprocess.Popen[str]":
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="looks a process up by a signal")
+async def test_the_command_a_cut_off_task_waits_for_is_stopped_before_it_returns(
+    tmp_path: Path,
+) -> None:
+    left = tmp_path / "ws" / "pid"
+    left.parent.mkdir()
+
+    def pid() -> int:
+        return int(left.read_text() or 0) if left.exists() else 0
+
+    settings = HostSettings(
+        workspace=left.parent, data_dir=tmp_path / "data", port=free_port(), provider="fake"
+    )
+    provider = FakeProvider([use_tool("bash", "c1", command="echo $$ > pid; exec sleep 60")])
+    task = asyncio.create_task(carry_out(settings, "go", Allow.ALL, provider=provider))
+    async with asyncio.timeout(20):
+        while not pid():
+            await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid(), 0)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals")
 @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
 def test_a_signal_ends_the_agents_command_too(tmp_path: Path, number: signal.Signals) -> None:

@@ -285,9 +285,10 @@ class Host:
 
     async def close(self) -> None:
         self.local.close()
+        # Before what its tools use.
+        await self.agent_run.close()
         if self.mcp is not None:
             await self.mcp.close()
-        await self.agent_run.close()
         if self.shells is not None:
             await self.shells.close()
         if self.code_mode is not None:

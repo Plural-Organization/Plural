@@ -222,6 +222,8 @@ class ToolRunner:
                 finally:
                     if not runner.done():
                         runner.cancel()
+                        # A command is stopped before its run is over.
+                        await asyncio.wait({runner})
                 result = await interruptible(
                     self._hooks.tool_result(view, result, provenance), cancel
                 )
