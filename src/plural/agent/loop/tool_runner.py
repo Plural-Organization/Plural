@@ -308,7 +308,11 @@ class ToolRunner:
         reach = prepared.reach
         if reach is None:
             return workspace
-        folder = workspace.outside(reach.path)
+        try:
+            folder = workspace.outside(reach.path)
+        except (OSError, ValueError, RuntimeError) as error:
+            # No path at all, or links that lead round in a circle.
+            return GateResult(allowed=False, reason=f"{reach.path!r} cannot be opened: {error}")
         if folder is None:
             return workspace
         if workspace.closed(folder):

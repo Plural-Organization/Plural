@@ -72,6 +72,23 @@ async def test_denial_is_reported_to_model(tmp_path: Path) -> None:
     assert result.content.startswith("Denied")
 
 
+async def test_a_path_that_is_none_is_refused_and_the_run_goes_on(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("read", "c1", path="a\0b"),
+            use_tool("write", "c2", path="\0", content=""),
+            reply("ok"),
+        ]
+    )
+    loop = make_loop(tmp_path, provider, StubGate())
+    end = (await collect(loop, turn("go")))[-1]
+    assert isinstance(end, RunEnd)
+    assert end.reason is RunEndReason.STOP
+    results = [m.content for m in loop.conversation if isinstance(m, ToolResultTurn)]
+    assert len(results) == 2
+    assert all("cannot be opened" in result for result in results)
+
+
 async def test_max_turns(tmp_path: Path) -> None:
     provider = FakeProvider([use_tool("ls", f"c{i}", path="." + "/." * i) for i in range(3)])
     events = await collect(

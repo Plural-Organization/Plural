@@ -77,6 +77,13 @@ async def test_a_notebook_is_read_by_cells(tmp_path: Path) -> None:
     assert '{"cells": 3}' in (await reading(tmp_path, "b.ipynb", b'{"cells": 3}')).content
 
 
+async def test_a_notebook_too_deep_or_with_half_a_character_is_still_read(tmp_path: Path) -> None:
+    deep = b'{"cells": ' + b"[" * 200_000 + b"]" * 200_000 + b"}"
+    assert '"cells"' in (await reading(tmp_path, "deep.ipynb", deep)).content
+    half = b'{"cells": [{"cell_type": "code", "source": "x = \\ud83d"}]}'
+    assert "x = ?" in (await reading(tmp_path, "half.ipynb", half)).content
+
+
 async def turns(tmp_path: Path, rounds: int = 1) -> list[Message]:
     result = await reading(tmp_path, "shot.png", PNG)
     made: list[Message] = []

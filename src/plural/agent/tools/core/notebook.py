@@ -54,7 +54,7 @@ def notebook(data: bytes) -> tuple[str, tuple[LlmImage, ...]] | None:
     """The cells as text and the pictures they drew; None for a file that is no notebook."""
     try:
         cells = _Notebook.model_validate(json.loads(data)).cells
-    except (ValueError, ValidationError):
+    except (ValueError, ValidationError, RecursionError):
         return None
     parts = [NOTE]
     pictures: list[LlmImage] = []
@@ -80,7 +80,8 @@ def notebook(data: bytes) -> tuple[str, tuple[LlmImage, ...]] | None:
                 parts.append(f"[picture {len(pictures)}]")
             else:
                 parts.append("[a picture, not shown]")
-    return "\n".join(parts), tuple(pictures)
+    # Half of a character, which JSON can hold and UTF-8 cannot.
+    return "\n".join(parts).encode(errors="replace").decode(), tuple(pictures)
 
 
 def _plain(lines: Lines) -> JsonValue:
