@@ -18,6 +18,8 @@ from weakref import WeakValueDictionary
 from plural.security import git as safe_git
 from plural.security.paths import real_path
 from plural.security.private import owner_only
+from plural.storage.running import running_rooms
+from plural.storage.sessions import list_sessions
 
 ROOT: Final = "worktrees"
 BRANCH_PREFIX: Final = "plural/"
@@ -136,6 +138,18 @@ def of(state: Path, workspace: str | Path | None) -> Worktree | None:
         return Worktree(**raw)
     except (ValueError, IndexError, OSError, TypeError):
         return None
+
+
+def sessions_in(state: Path, worktree: Worktree) -> dict[str, str]:
+    """The saved and running sessions that work in a worktree, with their titles: a session that
+    was forked, or edited at an earlier prompt, goes on in the same folder. Reads files."""
+    found = [(entry.room, entry.workspace, "") for entry in running_rooms(state)]
+    found += [(info.room, info.workspace, info.title) for info in list_sessions(state)]
+    return {
+        room: title
+        for room, workspace, title in found
+        if (used := of(state, workspace)) is not None and used.path == worktree.path
+    }
 
 
 async def create(state: Path, folder: Path) -> Worktree:
@@ -341,9 +355,11 @@ async def discard(state: Path, worktree: Worktree) -> None:
 
 
 async def retire(state: Path, worktree: Worktree) -> bool:
-    """Clear away the worktree of a session that is being deleted, when nothing would be lost:
-    every commit is held by another branch, a remote one or a tag, and no file waits for one.
-    Otherwise, and when git cannot say or refuses, it stays, with its branch. Says which."""
+    """Clear away the worktree of a session that was deleted, when no other session works in it
+    and nothing would be lost: every commit is held by another branch, a remote one or a tag, and
+    no file waits for one. Otherwise, and when git cannot say or refuses, it stays, with its branch. Says which."""
+    if await asyncio.to_thread(sessions_in, state, worktree):
+        return False
     try:
         if await _commits(worktree, *_elsewhere(worktree)) or await _dirty(worktree):
             return False

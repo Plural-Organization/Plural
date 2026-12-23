@@ -477,19 +477,23 @@ class Operations:
             raise Problem(400, "bad_session", "that is not a session id")
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
         await self.rooms.stop(room)
+        # A host elsewhere on this computer still serves it: the channel keeps showing it.
+        await self._check_free(room)
+        await self._unlist(room)
         try:
-            # A host elsewhere on this computer still serves it: the channel keeps showing it.
-            await asyncio.to_thread(check_free, self._state, room)
-            await self._unlist(room)
             await asyncio.to_thread(delete_session, self._state, room)
         except SessionBusy as error:
-            raise Problem(
-                409, "session_busy", "a host on this computer still serves it: stop that host first"
-            ) from error
+            raise _busy() from error
         self._remember_room_agent(room, None)
         if worktree is not None:
             # Work that is not merged stays where it is, on its branch: only the chat was deleted.
             await worktrees.retire(self._state, worktree)
+
+    async def _check_free(self, room: str) -> None:
+        try:
+            await asyncio.to_thread(check_free, self._state, room)
+        except SessionBusy as error:
+            raise _busy() from error
 
     async def _worktree(self, room: str) -> Worktree:
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
@@ -527,7 +531,17 @@ class Operations:
         """The session's work is thrown away with its worktree and branch, and its host stopped:
         it has no folder to work in any more. The chat stays until the session is deleted."""
         worktree = await self._worktree(room)
+        working = await asyncio.to_thread(worktrees.sessions_in, self._state, worktree)
+        for other, title in working.items():
+            if other != room:
+                raise Problem(
+                    409,
+                    "worktree_shared",
+                    f"another session works in this worktree too: {title or other}."
+                    " Delete that one first",
+                )
         await self.rooms.stop(room)
+        await self._check_free(room)
         try:
             await worktrees.discard(self._state, worktree)
         except WorktreeError as error:
@@ -597,6 +611,12 @@ class Operations:
         finally:
             if temporary is not None and os.path.exists(temporary):
                 os.unlink(temporary)
+
+
+def _busy() -> Problem:
+    return Problem(
+        409, "session_busy", "a host on this computer still serves it: stop that host first"
+    )
 
 
 def _not_shown(refused: NotShown) -> Problem:

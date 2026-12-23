@@ -804,6 +804,9 @@ def rm(
     except SessionBusy as error:
         console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
         raise typer.Exit(1) from error
+    from plural.daemon import worktrees
+
+    worktree = worktrees.of(data_dir, info.workspace)
     channel = hub_channel(data_dir, room)
     if channel is not None:
         from plural.host.account import AccountStore
@@ -820,6 +823,8 @@ def rm(
     except SessionBusy as error:
         console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
         raise typer.Exit(1) from error
+    if worktree is not None:
+        asyncio.run(worktrees.retire(data_dir, worktree))
     console.print(f"Deleted {room}.")
 
 

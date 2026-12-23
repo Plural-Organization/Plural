@@ -2,12 +2,24 @@ import asyncio
 import os
 import shutil
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
+from typer.testing import CliRunner
 
+from plural.agent_setup import AgentSetup
+from plural.cli.main import app
 from plural.daemon import worktrees
+from plural.daemon.operations import Operations, Problem
+from plural.daemon.rooms import Rooms
 from plural.daemon.worktrees import Worktree, WorktreeError
+from plural.protocol.events import ParticipantJoined
+from plural.protocol.models import Participant, Role
+from plural.storage.session_lock import SessionLock
+from plural.storage.sessions import fork_session, session_path
+from plural.storage.sqlite_store import SqliteEventStore
 
 
 def run(folder: Path, *args: str) -> str:
@@ -370,3 +382,62 @@ async def test_a_base_that_is_gone_is_said_to_be(tmp_path: Path, repo: Path) -> 
     commit(made.path, "notes.md")
     run(repo, "branch", "-m", "main", "trunk")
     assert (await refusal(made))[0] == "base_gone"
+
+
+FIRST, SECOND = "r_first", "r_second"
+
+
+async def two_sessions(state: Path, made: Worktree) -> Operations:
+    """A session in the worktree and a copy of it, as a fork or an edited prompt makes one."""
+    at = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+    store = await SqliteEventStore.open(session_path(state, FIRST))
+    host = Participant(id="p_host", name="vlad", role=Role.HOST, connected=True)
+    await store.append(ParticipantJoined(participant=host), event_id="e1", ts=at, actor_id=host.id)
+    await store.set_meta("workspace", str(made.workspace))
+    await store.close()
+    fork_session(state, FIRST, SECOND, now=at, title="Another way")
+    return Operations(state, Rooms(["false"], warm=False), cast("AgentSetup", object()))
+
+
+async def test_a_worktree_goes_with_its_last_session(tmp_path: Path, repo: Path) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    ops = await two_sessions(state, made)
+    await ops.delete_session(FIRST)
+    assert not gone(made.path)
+    await ops.delete_session(SECOND)
+    assert gone(made.path)
+
+
+async def test_discarding_is_refused_while_others_use_the_worktree(
+    tmp_path: Path, repo: Path
+) -> None:
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo)
+    ops = await two_sessions(state, made)
+    with pytest.raises(Problem, match="Another way") as refused:
+        await ops.discard_worktree(FIRST)
+    assert refused.value.code == "worktree_shared"
+    await ops.delete_session(SECOND)
+    # A host the daemon did not start serves it.
+    held = SessionLock.take(session_path(state, FIRST))
+    with pytest.raises(Problem) as refused:
+        await ops.discard_worktree(FIRST)
+    assert refused.value.code == "session_busy"
+    held.release()
+    assert not gone(made.path)
+    await ops.discard_worktree(FIRST)
+    assert gone(made.path)
+
+
+def test_the_rm_command_clears_the_worktree_away_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, repo: Path
+) -> None:
+    state = tmp_path / "state"
+    monkeypatch.setenv("PLURAL_DATA_DIR", str(state))
+    made = asyncio.run(worktrees.create(state, repo))
+    asyncio.run(two_sessions(state, made))
+    assert CliRunner().invoke(app, ["rm", FIRST, "--yes"]).exit_code == 0
+    assert not gone(made.path)
+    assert CliRunner().invoke(app, ["rm", SECOND, "--yes"]).exit_code == 0
+    assert gone(made.path)
