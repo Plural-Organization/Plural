@@ -34,6 +34,9 @@ const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR }
 const history = (path: string): Route => ({ ...route("GET", path), query: BEFORE });
 const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
 
+// One list of a channel's tasks or a search through all of them, then who, which repository and which page.
+const TASKS = /^\?(q=[A-Za-z0-9_.~%!*'()+-]{1,1200}|list=(now|later|done|archived))(&mine=1)?(&repo=[A-Za-z0-9_.~%-]{1,900})?(&cursor=[0-9]{1,12})?(&limit=[0-9]{1,3})?$/;
+
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
@@ -104,6 +107,13 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/messages/{id}"),
   route("DELETE", "/v1/hub/messages/{id}"),
   route("POST", "/v1/hub/messages/{id}/reactions"),
+  // Tasks of a channel (ADR 0057).
+  { ...route("GET", "/v1/hub/channels/{id}/tasks"), query: TASKS },
+  route("POST", "/v1/hub/channels/{id}/tasks"),
+  route("GET", "/v1/hub/tasks/{id}"),
+  route("PATCH", "/v1/hub/tasks/{id}"),
+  route("PATCH", "/v1/hub/tasks/{id}/links"),
+  route("POST", "/v1/hub/tasks/{id}/actions"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),
