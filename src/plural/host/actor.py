@@ -416,6 +416,9 @@ DEVICE_POLL_S = 1.0
 DEVICE_RECHECK_S = 30.0
 
 PLAN_NOTE = prompt("plan")
+# Someone who missed more events than this gets the session as it is now, in one message: each event
+# is a message of its own, and that many at once are more than their line's queue holds.
+MAX_CATCH_UP = 500
 MAX_REPLY_CHARS = 8000
 MAX_DISPLAY_CHARS = 500
 MAX_SHOWN_CHARS = 20_000
@@ -1778,7 +1781,8 @@ class SessionActor:
             sandbox=self._sandbox,
         )
         self._publisher.deliver(connection, welcome)
-        if since is None:
+        missed = [] if since is None else await self._store.read(after=since)
+        if since is None or len(missed) > MAX_CATCH_UP:
             snapshot = SessionSnapshot(
                 state=visibility.state_for(self._state, participant_id),
                 streaming=dict(self._streaming),
@@ -1786,7 +1790,7 @@ class SessionActor:
             )
             self._publisher.deliver(connection, snapshot)
             return
-        for record in await self._store.read(after=since):
+        for record in missed:
             self._publisher.deliver_record(connection, record)
 
     def _room_link_event(self, client_request_id: str | None = None) -> InviteCreated:

@@ -72,8 +72,29 @@ MAX_RELAY_MESSAGE_BYTES = HOST_MAX_MESSAGE_BYTES
 HELLO = "session.hello"
 
 
+class Outbox(asyncio.Queue[str]):
+    """What waits for the line to the relay, for every guest together. Once it is full the line
+    stood still too long: whatever is left out now nobody would send again, so the line ends, and
+    everyone comes back and asks for what they missed."""
+
+    def __init__(self, size: int, end: Callable[[], None]) -> None:
+        super().__init__(size)
+        self._end = end
+        self.over = False
+
+    def say(self, text: str) -> None:
+        if self.over:
+            return
+        try:
+            self.put_nowait(text)
+        except asyncio.QueueFull:
+            log.warning("relay.outbox_full")
+            self.over = True
+            self._end()
+
+
 class RelayConnection:
-    def __init__(self, connection_id: str, outbox: asyncio.Queue[str], seal: HostSeal) -> None:
+    def __init__(self, connection_id: str, outbox: Outbox, seal: HostSeal) -> None:
         self._id = connection_id
         self._outbox = outbox
         self.line = Line(seal)
@@ -93,19 +114,14 @@ class RelayConnection:
         return self.line.transcript
 
     def send(self, envelope: Envelope) -> None:
-        # Asked first: a message that was sealed and then not sent would break the count.
-        if self._outbox.full():
-            log.warning("relay.outbox_full", connection=self._id)
-        elif (text := self.line.write(envelope)) is not None:
+        if (text := self.line.write(envelope)) is not None:
             self.answer(text)
 
     def answer(self, text: str) -> None:
-        with suppress(asyncio.QueueFull):
-            self._outbox.put_nowait(RelayFrame(conn=self._id, data=text).model_dump_json())
+        self._outbox.say(RelayFrame(conn=self._id, data=text).model_dump_json())
 
     def close(self, reason: str) -> None:
-        with suppress(asyncio.QueueFull):
-            self._outbox.put_nowait(RelayClosed(conn=self._id).model_dump_json())
+        self._outbox.say(RelayClosed(conn=self._id).model_dump_json())
 
 
 class RelayLink:
@@ -225,7 +241,8 @@ class RelayLink:
         await socket.send(opening.model_dump_json())
         settling = asyncio.get_running_loop().call_later(SETTLE_S, self._settled.set)
 
-        outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=self._queue_size)
+        # Not a polite close, which would wait behind what the line does not take.
+        outbox = Outbox(self._queue_size, lambda: socket.transport.abort())
         links: dict[str, RelayConnection] = {}
         requests: set[asyncio.Task[None]] = set()
         writer = asyncio.create_task(_pump(socket, outbox))

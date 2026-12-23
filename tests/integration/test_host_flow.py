@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 from tests.doubles import FakeProvider, reply, use_tool
 
+from plural.host import actor as actor_module
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.inbox import Disconnected, Incoming
 from plural.protocol.codec import decode_event, encode_command
 from plural.protocol.commands import (
     ApprovalRespond,
+    ChatSend,
     ClientInfo,
     Command,
     FileAttach,
@@ -218,6 +220,21 @@ async def test_reconnect_replays_since(host: Host) -> None:
     send(host, again, SessionHello(client=CLIENT, token=host.host_token, since=last_seq))
     await eventually(lambda: any(e.seq and e.seq > last_seq for e in again.sent))
     assert again.first(SessionSnapshot) is None
+
+
+async def test_someone_who_missed_very_much_gets_the_session_as_it_is(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(actor_module, "MAX_CATCH_UP", 2)
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    for since, whole in ((host.actor.state.last_seq, False), (0, True)):
+        send(host, owner, ChatSend(text="a"))
+        await eventually(lambda since=since: host.actor.state.last_seq > since)
+        again = MemoryConnection(f"c_{since}")
+        await connect(host, again, SessionHello(client=CLIENT, token=host.host_token, since=since))
+        await eventually(lambda again=again: len(again.sent) >= 3)
+        assert (again.first(SessionSnapshot) is not None) is whole
 
 
 async def test_a_short_disconnect_does_not_write_leave_and_join_events(host: Host) -> None:
