@@ -205,6 +205,26 @@ def test_git_commits_and_its_settings_stay(home: Path) -> None:
     code, said = boxed(home, f"echo 2 > b && git add b && git {who} commit -qm two", root=tree)
     assert code == 0, said
     assert boxed(home, f"cat {root}/a", root=tree)[0] != 0
+    # A project that only says it is a worktree of that repository is not one.
+    other = home / "work" / "other"
+    (other / "meta").mkdir(parents=True)
+    (other / ".git").write_text("gitdir: meta\n")
+    (other / "meta" / "commondir").write_text(f"{root}/.git\n")
+    assert git_folder(other) is None
+    (other / ".git").write_text((tree / ".git").read_text())
+    assert git_folder(other) is None
+
+
+@mac
+def test_git_settings_may_be_a_link(home: Path) -> None:
+    dotfiles = home / "dotfiles"
+    dotfiles.mkdir()
+    (dotfiles / "gitconfig").write_text("[user]\n\tname = Dana\n")
+    (dotfiles / "notes").write_text("DIARY")
+    (home / ".gitconfig").symlink_to(dotfiles / "gitconfig")
+    look = f"HOME={home} git config --global user.name"
+    assert boxed(home, look) == (0, "Dana\n")
+    assert boxed(home, f"cat {dotfiles}/notes")[0] != 0
 
 
 @pytest.mark.parametrize(

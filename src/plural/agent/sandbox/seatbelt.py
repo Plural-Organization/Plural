@@ -136,7 +136,8 @@ def profile(home: Path, root: Path, git: Path) -> str:
 (allow file-read-data {_regex(f"^{own}/[.][^/]+")} {_regex(XCODE_CACHES)})
 (allow file-read-data (subpath (param "ROOT")) (subpath (param "TMP")) (subpath (param "GIT"))
   (subpath (param "TOOLS0")) (subpath (param "TOOLS1"))
-  (subpath (param "TOOLS2")) (subpath (param "TOOLS3")))
+  (subpath (param "TOOLS2")) (subpath (param "TOOLS3"))
+  (literal (param "GITCONFIG0")) (literal (param "GITCONFIG1")))
 (deny file-read-data
   {_closed(DENIED_DIRECTORIES, places)}
   {stores}
@@ -172,8 +173,18 @@ def git_folder(root: Path) -> Path | None:
             if not shared.is_file():
                 return None
             common = real_path(own / shared.read_text(encoding="utf-8").strip())
-            return common if common.name == ".git" else None
+            # The project's files alone say nothing: that repository has to know this worktree.
+            known = common.name == ".git" and own.parent == common / "worktrees"
+            return common if known and _registered(own) == real_path(dot) else None
     return None
+
+
+def _registered(entry: Path) -> Path | None:
+    """The `.git` that a worktree's entry in its repository says it belongs to."""
+    try:
+        return real_path(entry / (entry / "gitdir").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
 
 
 def tool_folders(path: str, home: Path) -> list[Path]:
@@ -212,6 +223,9 @@ class Seatbelt:
             "HOME": self._home,
             "TMP": self._tmp,
             "GIT": self._git,
+            # The person's git settings, which may be links into a folder of theirs.
+            "GITCONFIG0": real_path(self._home / ".gitconfig"),
+            "GITCONFIG1": real_path(self._home / ".config/git/config"),
             **{f"TOOLS{n}": tools[n] if n < len(tools) else self._root for n in range(4)},
         }
         params = (part for key, value in given.items() for part in ("-D", f"{key}={value}"))
