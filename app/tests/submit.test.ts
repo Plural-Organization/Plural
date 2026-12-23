@@ -6,11 +6,12 @@ import { useSubmit } from "../src/session/useSubmit.ts";
 
 vi.mock("~/i18n", () => ({ t: (text: string) => text }));
 
-function room(role: "host" | "viewer") {
+function room(role: "host" | "viewer", mcp: object[] = []) {
   const projection = new Projection();
   projection.meId = "p_me";
   projection.state = {
     ...projection.state,
+    mcp,
     participants: {
       p_me: { id: "p_me", name: "Me", role, connected: true },
       p_bob: { id: "p_bob", name: "Bob", role: "participant", connected: true, sealed: false },
@@ -43,6 +44,12 @@ test("a private message with nothing after the name is refused and stays in the 
   expect(notes).toEqual(["write something after @Bob"]);
   expect(submit("@Bob see this").clear).toBe(true);
   expect(sent[0]).toMatchObject({ type: "chat.send", to: "p_bob", text: "see this" });
+});
+
+test("/mcp on turns on the server as it was shown", () => {
+  const { submit, sent } = room("host", [{ name: "docs", digest: "d1" }]);
+  submit("/mcp on docs");
+  expect(sent).toEqual([{ type: "mcp.toggle", name: "docs", enabled: true, digest: "d1" }]);
 });
 
 test("files go with a prompt, and only with a prompt", () => {

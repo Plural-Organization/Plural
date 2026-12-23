@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdsKeys, mcpTarget, shellWords } from "../src/lib/mcpTarget";
+import { holdsKeys, mcpTarget, mcpToggle, shellWords } from "../src/lib/mcpTarget";
 
 describe("shellWords", () => {
   it("keeps a quoted part as one word", () => {
@@ -33,6 +33,12 @@ describe("mcpTarget", () => {
   it("knows when a key was typed with the server", () => {
     const typed = [`https://x/mcp -H "Authorization: Bearer abc"`, "API_KEY=abc npx -y server", `npx -y mcp-remote https://x/mcp --header "Authorization: Bearer abc"`, "https://x/mcp", "npx -y server", "npx 'oops"];
     expect(typed.map((line) => holdsKeys(mcpTarget(line)))).toEqual([true, true, true, false, false, false]);
+  });
+
+  it("turns on what was shown, and nothing to compare where the host does not say", () => {
+    expect(mcpToggle({ name: "docs", digest: "d1" }, true)).toEqual({ type: "mcp.toggle", name: "docs", enabled: true, digest: "d1" });
+    expect(mcpToggle({ name: "docs", digest: "d1" }, false)).toEqual({ type: "mcp.toggle", name: "docs", enabled: false });
+    expect(mcpToggle({ name: "docs", digest: null }, true)).toEqual({ type: "mcp.toggle", name: "docs", enabled: true });
   });
 
   it("names what is wrong instead of sending something broken", () => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
 import { forgetRoom } from "../src/lib/saved.ts";
-import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+import { forgetParked, messageOf, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 import { entered, joined } from "../src/state/joined.ts";
 
 vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
@@ -101,6 +101,12 @@ async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
   await vi.waitFor(() => expect(reasons).toHaveLength(1));
   return reasons[0]!;
 }
+
+test("a server whose configuration changed is refused in words of the app", () => {
+  // The host's own words (`McpHub.toggle`).
+  const said = "docs has changed since it was shown; look at what it runs now and turn it on again";
+  expect(messageOf(new CommandRejected({ code: "invalid", message: said }))).toMatch(/^The configuration of .* has changed since you saw it, so it was not turned on\./);
+});
 
 test("a link that no longer works is explained, and a removed person is told so", async () => {
   expect(await refused("unauthorized")).toContain("expired or the host reset it");

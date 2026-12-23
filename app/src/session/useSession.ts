@@ -544,7 +544,7 @@ function firstReply(room: string): boolean {
   return firstOf(REPLIED, room);
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   // On an open connection: a host from 0.4.15 on renews its token in time; an older one may not.
   if (ranOut(error)) return t("Your sign-in to this session has expired. Open the session again.");
   if (error instanceof CommandRejected) {
@@ -552,6 +552,8 @@ function messageOf(error: unknown): string {
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
       return "The host runs an older Plural that does not have this yet. Run the host from a newer version.";
     }
+    const changed = /^(\S+) has changed since it was shown;/.exec(error.error.message);
+    if (changed) return t("The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.", { name: changed[1]! });
     return error.error.message;
   }
   return error instanceof Error ? error.message : String(error);

@@ -3,6 +3,8 @@
 // without a shell: `--header 'Authorization: Bearer x'` cut at its spaces reaches the server as
 // three broken words, and it stops with nothing but "Connection closed".
 
+import type { Command, McpServerView } from "@plural/client";
+
 export type McpTarget =
   | { ok: true; url: string; headers: Record<string, string> }
   | { ok: true; command: string; args: string[]; env: Record<string, string> }
@@ -49,6 +51,11 @@ export function shellWords(line: string): string[] | null {
 export function holdsKeys(target: McpTarget): boolean {
   if (!target.ok) return false;
   return "url" in target ? Object.keys(target.headers).length > 0 : Object.keys(target.env).length > 0 || target.args.includes("--header");
+}
+
+/** Turns a server on or off. Turning on names the configuration that was shown, so the host can refuse one that is another by now. */
+export function mcpToggle(server: Pick<McpServerView, "name" | "digest">, enabled: boolean): Command {
+  return { type: "mcp.toggle", name: server.name, enabled, ...(enabled && server.digest ? { digest: server.digest } : {}) };
 }
 
 export function mcpTarget(typed: string): McpTarget {

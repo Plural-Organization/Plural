@@ -3,6 +3,7 @@ import { t } from "~/i18n";
 import { copyText } from "../lib/clipboard";
 import { hub } from "../state/hub";
 import { sendToColleague } from "../state/inboxSend";
+import { mcpToggle } from "../lib/mcpTarget";
 import { commandName, helpText, isHostOnly, pluginHints } from "../lib/commands";
 import type { Session } from "./useSession";
 
@@ -275,7 +276,7 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
       if (parsed.type === "show.mcp") {
         const lines = state.mcp.map(
           (server) =>
-            `  ${server.status === "ready" ? "●" : server.status === "failed" ? "✕" : "○"} ${server.name}  ${server.status === "ready" ? `${server.tools} tools` : server.status}${server.error ? `: ${server.error}` : ""}`,
+            `  ${server.status === "ready" ? "●" : server.status === "failed" ? "✕" : "○"} ${server.name}  ${server.status === "ready" ? `${server.tools} tools` : server.status}${server.error ? `: ${server.error}` : ""}${server.launch ? `  ${server.launch}` : ""}`,
         );
         notify("accent", lines.length > 0 ? ["mcp", ...lines].join("\n") : "no MCP servers yet: /mcp import or /mcp add <name> <command|url>");
         return;
@@ -293,7 +294,8 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
         notify("accent", [`built-in rules: ${projection.basePolicy.length}`, ...rules].join("\n"));
         return;
       }
-      send(parsed);
+      const server = parsed.type === "mcp.toggle" ? state.mcp.find((item) => item.name === parsed.name) : undefined;
+      send(parsed.type === "mcp.toggle" && server !== undefined ? mcpToggle(server, parsed.enabled) : parsed);
       if (parsed.type === "context.compact" && state.run !== null) {
         notify("dim", "the agent compacts the context before its next step");
       }

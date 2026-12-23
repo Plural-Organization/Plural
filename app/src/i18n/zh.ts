@@ -859,6 +859,7 @@ export const zh: Record<string, string> = {
   "Tools for the agent": "智能体工具",
   "They belong to a project, and the ones with a key to every session here. Open a session, then MCP in its side panel, to add servers from the store.": "它们属于项目，带密钥的则供这台电脑上的所有会话使用。打开会话，再在侧边栏打开 MCP，即可从商店添加服务器。",
   "The key is kept on this computer and not in the project, so every session here gets this server.": "密钥保存在这台电脑上，而不是项目里，所以这里的每个会话都能使用这个服务器。",
+  "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "{name} 的配置在你查看之后已更改，因此没有开启。请查看它现在运行的内容，然后重新开启。",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "让智能体使用你常用应用中的工具。它们在这台电脑上、在这个项目的会话中运行。",
   "Problem": "出现问题",
   "Not connected": "未连接",

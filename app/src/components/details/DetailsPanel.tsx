@@ -41,7 +41,7 @@ import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
-import { holdsKeys, mcpTarget } from "~/lib/mcpTarget";
+import { holdsKeys, mcpTarget, mcpToggle } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
@@ -147,7 +147,7 @@ function Heading({ title, action }: { title: string; action?: ReactNode }) {
   );
 }
 
-function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title: ReactNode; detail?: ReactNode; badge?: ReactNode; actions?: ReactNode }) {
+function Row({ icon, title, detail, badge, actions, children }: { icon?: ReactNode; title: ReactNode; detail?: ReactNode; badge?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className="group flex items-start gap-2.5 rounded-xl px-2 py-2 hover:bg-accent/60">
       {icon ? <span className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span> : null}
@@ -156,6 +156,7 @@ function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title:
           <span className="truncate">{title}</span> {badge}
         </p>
         {detail ? <p className="line-clamp-2 text-2xs text-muted-foreground">{detail}</p> : null}
+        {children}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">{actions}</div> : null}
     </div>
@@ -498,7 +499,7 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
           actions={
             isHost ? (
               <>
-                <Button size="icon-xs" variant="ghost" title={server.status === "off" ? "Turn on" : "Turn off"} onClick={() => send({ type: "mcp.toggle", name: server.name, enabled: server.status === "off" })}>
+                <Button size="icon-xs" variant="ghost" title={server.status === "off" ? "Turn on" : "Turn off"} onClick={() => send(mcpToggle(server, server.status === "off"))}>
                   <PowerIcon />
                 </Button>
                 <Button size="icon-xs" variant="ghost" title="Restart" onClick={() => send({ type: "mcp.restart", name: server.name })}>
@@ -510,7 +511,10 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
               </>
             ) : undefined
           }
-        />
+        >
+          {/* What the host allows by turning it on, so it is never cut. */}
+          {server.launch ? <p className="font-mono text-2xs break-all text-muted-foreground">{server.launch}</p> : null}
+        </Row>
       ))}
     </>
   );

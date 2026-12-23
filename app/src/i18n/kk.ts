@@ -859,6 +859,7 @@ export const kk: Record<string, string> = {
   "Tools for the agent": "Агент құралдары",
   "They belong to a project, and the ones with a key to every session here. Open a session, then MCP in its side panel, to add servers from the store.": "Олар жобаға тиесілі, ал кілті барлары осы компьютердегі барлық сессияға ортақ. Каталогтан сервер қосу үшін сессияны ашып, бүйір панельдегі MCP бөлімін ашыңыз.",
   "The key is kept on this computer and not in the project, so every session here gets this server.": "Кілт жобада емес, осы компьютерде сақталады, сондықтан сервер мұндағы барлық сессияда болады.",
+  "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "{name} баптаулары сіз көргеннен бері өзгерді, сондықтан ол қосылмады. Енді не іске қосатынын қарап, қайта қосыңыз.",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "Агентке өзіңіз қолданатын қолданбалардың құралдарын беріңіз. Олар осы компьютерде, осы жобаның сессияларында жұмыс істейді.",
   "Problem": "Мәселе",
   "Not connected": "Қосылмаған",
