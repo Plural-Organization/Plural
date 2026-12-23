@@ -90,7 +90,22 @@ class ToolInfo:
 
     @classmethod
     def of(cls, tool: McpTool_) -> ToolInfo:
-        return cls(tool.name, tool.description, dict(tool.input_schema or {}))
+        return cls(tool.name, tool.description, _schema(tool.input_schema))
+
+
+def _schema(raw: object) -> dict[str, Any]:
+    """A tool's arguments as they are read here and by the model's service. Servers in some
+    languages write an empty map or list as null, which neither takes."""
+
+    def without_nulls(value: Any) -> Any:
+        if isinstance(value, dict):
+            entries = cast("dict[str, Any]", value)
+            return {k: without_nulls(v) for k, v in entries.items() if v is not None}
+        if isinstance(value, list):
+            return [without_nulls(item) for item in cast("list[Any]", value)]
+        return value
+
+    return {"type": "object", **(without_nulls(raw) if isinstance(raw, dict) else {})}
 
 
 class ServerSpec(BaseModel):
@@ -164,7 +179,7 @@ def read_tool_cache(path: Path) -> dict[str, list[ToolInfo]]:
             continue
         try:
             found[key] = [
-                ToolInfo(str(e["name"]), e.get("description"), dict(e.get("input_schema") or {}))
+                ToolInfo(str(e["name"]), e.get("description"), _schema(e.get("input_schema")))
                 for e in cast("list[dict[str, Any]]", entries)
             ]
         except (KeyError, TypeError, ValueError):

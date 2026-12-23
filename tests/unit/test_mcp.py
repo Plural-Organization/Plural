@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from mcp.types import Tool
 from tests.system_env import unix_only
 
 from plural.agent.mcp import (
@@ -115,6 +116,28 @@ def test_a_file_that_cannot_be_read_is_never_written_anew(tmp_path: Path, text: 
     with pytest.raises(McpError, match=r"mcp\.json"):
         write_config(path, {"new": ServerSpec(command="n")})
     assert path.read_text(encoding="utf-8") == text
+
+
+def test_nulls_in_a_tools_schema_are_left_out(tmp_path: Path) -> None:
+    sent = {
+        "properties": {
+            "kind": {"type": "string", "enum": ["a", None], "default": None},
+            "where": {"type": "object", "properties": None, "required": None},
+        },
+        "required": None,
+    }
+    clean = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["a", None]},
+            "where": {"type": "object"},
+        },
+    }
+    assert ToolInfo.of(Tool(name="t", input_schema=sent)).input_schema == clean
+    # A list an earlier version saved is read the same way.
+    write_tool_cache(tmp_path / "tools.json", {"k": [ToolInfo("t", None, sent)]})
+    [[saved]] = read_tool_cache(tmp_path / "tools.json").values()
+    assert saved.input_schema == clean
 
 
 def test_import_finds_claude_code_and_cursor_servers(tmp_path: Path) -> None:
