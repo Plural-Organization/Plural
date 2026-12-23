@@ -50,4 +50,10 @@ test("a lasting problem that was closed is told again only after it was over", (
   report("Plural Hub cannot be reached.", { key: "hub", sticky: true });
   expect(snapshot()).toHaveLength(1);
   resolve("hub");
+  // One that goes by itself is told again while it lasts.
+  report("Not allowed.", { key: "inbox:me" });
+  dismiss(snapshot()[0]!.id);
+  report("Not allowed.", { key: "inbox:me" });
+  expect(snapshot()).toHaveLength(1);
+  resolve("inbox:me");
 });

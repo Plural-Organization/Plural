@@ -67,9 +67,10 @@ export function resolve(key: string): void {
 }
 
 export function dismiss(id: number): void {
-  const key = problems.find((problem) => problem.id === id)?.key;
-  if (key) closed.add(key);
-  problems = problems.filter((problem) => problem.id !== id);
+  const problem = problems.find((item) => item.id === id);
+  // One that is not lasting goes by itself, which says nothing about whether it was read.
+  if (problem?.sticky && problem.key !== null) closed.add(problem.key);
+  problems = problems.filter((item) => item.id !== id);
   emit();
 }
 
