@@ -121,7 +121,7 @@ from plural.host.inbox import (
     WindowLearned,
 )
 from plural.host.inbox_text import item_text
-from plural.host.invites import WATCHING, InviteBook, RoomLink
+from plural.host.invites import InviteBook, RoomLink
 from plural.host.jobs import JOB, JOBS_IN_A_ROW, job_text, job_title
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
@@ -362,7 +362,7 @@ from plural.protocol.preview import (
 from plural.security import device_proof
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.imports import IMPORTED_AS_OF, exchange_events, newest
-from plural.storage.sessions import fork_session, read_session, session_path
+from plural.storage.sessions import WATCHING, fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
 

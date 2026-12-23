@@ -23,6 +23,8 @@ ORGANIZATION: Final = "organization"
 RELAY: Final = "relay"
 # "1" when the session was started to stay on this computer: it never goes on the relay again.
 KEPT_HERE: Final = "kept_here"
+# The link anyone may watch with: "<code> <expiry>", or empty once withdrawn.
+WATCHING: Final = "watching_link"
 
 
 class SessionInfo(BaseModel):
@@ -191,10 +193,11 @@ def delete_session(data_dir: Path, room: str) -> bool:
     return removed
 
 
-# Meta a fork leaves behind: its own link, title, start and origin are its own, so a fork of a
+# Meta a fork leaves behind: its own links, title, start and origin are its own, so a fork of a
 # fork names the session it came from. A fork of a shared room starts private (ADR 0023).
 _NOT_FORKED: Final = (
     "room_link",
+    WATCHING,
     "title",
     "created_at",
     "forked_from",

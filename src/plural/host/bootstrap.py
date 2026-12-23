@@ -78,7 +78,7 @@ from plural.host.inbox import (
     SkillsUpdated,
     StepsShown,
 )
-from plural.host.invites import WATCHING, InviteBook, RoomAddress, RoomLink, kept_watching
+from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.open_work import still_open
@@ -116,7 +116,7 @@ from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.checkpoints import checkpoints_dir
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
+from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY, WATCHING
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)

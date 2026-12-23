@@ -8,9 +8,6 @@ from plural.core.errors import Unauthorized
 from plural.core.ports import Clock
 from plural.protocol.models import Role
 
-# Where the host keeps the link anyone may watch with: "<code> <expiry>", or empty once withdrawn.
-WATCHING = "watching_link"
-
 
 def kept_watching(value: str | None) -> tuple[str, datetime] | None:
     code, _, until = (value or "").partition(" ")

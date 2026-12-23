@@ -16,6 +16,7 @@ from plural.protocol.events import ParticipantJoined, PromptAccepted
 from plural.protocol.models import Delivery, Origin, Participant, Provenance, Role
 from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import (
+    WATCHING,
     delete_session,
     fork_session,
     list_sessions,
@@ -215,6 +216,17 @@ def test_a_fork_names_the_prompt_it_was_cut_before_and_can_be_forked_again(data:
         None,
     )
     assert found["r_AAAA1"]["forked_before"] is None
+
+
+def test_a_fork_starts_without_the_links_of_the_session_it_came_from(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    links = {"room_link": "code", WATCHING: f"code {(START + timedelta(days=1)).isoformat()}"}
+    with closing(sqlite3.connect(session_path(data, "r_AAAA1"))) as db, db:
+        db.executemany("INSERT INTO meta VALUES (?, ?)", links.items())
+    fork_session(data, "r_AAAA1", "r_CCCC3", now=START)
+    with closing(sqlite3.connect(session_path(data, "r_CCCC3"))) as db:
+        kept = {key for (key,) in db.execute("SELECT key FROM meta")}
+    assert not links.keys() & kept
 
 
 def test_the_sessions_table_names_the_title_and_the_full_id(data: Path) -> None:
