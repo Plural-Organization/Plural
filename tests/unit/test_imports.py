@@ -1033,3 +1033,93 @@ def test_one_bad_file_does_not_hide_the_other_sessions(tmp_path: Path) -> None:
     item = imports.find_one(tmp_path, "claude-code:abc")
     assert item is not None
     assert conversation(item, Redactor())
+
+
+def prompt(text: str, workspace: Path) -> dict[str, object]:
+    return {"type": "user", "cwd": str(workspace), "message": {"content": text}}
+
+
+def test_unchanged_files_are_not_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude(tmp_path, tmp_path / "app")
+    codex(tmp_path, tmp_path / "app")
+    before = find(tmp_path)
+    assert len(before) == 2
+
+    def unread(path: Path) -> None:
+        raise AssertionError(f"read again: {path}")
+
+    monkeypatch.setattr(imports, "_claude_head", unread)
+    monkeypatch.setattr(imports, "_codex_head", unread)
+    assert find(tmp_path) == before
+
+
+def test_only_what_was_added_to_a_claude_file_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude(tmp_path, tmp_path / "app")
+    path = tmp_path / ".claude/projects/-work-app/abc.jsonl"
+    assert [item.title for item in find(tmp_path)] == ["Login bug"]
+    parsed: list[str] = []
+    whole = imports._parsed  # pyright: ignore[reportPrivateUsage]
+
+    def counted(text: str) -> object:
+        parsed.append(text)
+        return whole(text)
+
+    monkeypatch.setattr(imports, "_parsed", counted)
+    added = json.dumps({"type": "custom-title", "customTitle": "Stale token"}) + "\n"
+    with path.open("a") as file:
+        file.write(added)
+    [item] = find(tmp_path)
+    assert item.title == "Stale token"
+    assert item.workspace == str(tmp_path / "app")
+    assert parsed == [added]
+
+
+def test_a_line_still_being_written_is_read_when_it_is_whole(tmp_path: Path) -> None:
+    claude(tmp_path, tmp_path / "app")
+    path = tmp_path / ".claude/projects/-work-app/abc.jsonl"
+    title = json.dumps({"type": "custom-title", "customTitle": "Stale token"})
+    with path.open("a") as file:
+        file.write(title[:20])
+    assert [item.title for item in find(tmp_path)] == ["Login bug"]
+    with path.open("a") as file:
+        file.write(title[20:])
+    assert [item.title for item in find(tmp_path)] == ["Stale token"]
+    with path.open("a") as file:
+        file.write("\n" + json.dumps({"type": "custom-title", "customTitle": "Token"}) + "\n")
+    assert [item.title for item in find(tmp_path)] == ["Token"]
+
+
+def test_a_claude_file_written_anew_is_read_from_its_start(tmp_path: Path) -> None:
+    claude(tmp_path, tmp_path / "app")
+    path = tmp_path / ".claude/projects/-work-app/abc.jsonl"
+    assert [item.title for item in find(tmp_path)] == ["Login bug"]
+    size = path.stat().st_size
+    lines(path, prompt("add a dark theme " + "x" * size, tmp_path / "other"))
+    [item] = find(tmp_path)
+    assert item.title.startswith("add a dark theme")
+    assert item.workspace == str(tmp_path / "other")
+    lines(path, prompt("short", tmp_path / "app"))
+    assert [item.title for item in find(tmp_path)] == ["short"]
+
+
+def test_plurals_own_run_stays_out_when_it_grows(tmp_path: Path) -> None:
+    path = tmp_path / ".claude/projects/-work-app/own.jsonl"
+    own = prompt("You are the model behind Plural", tmp_path / "app")
+    lines(path, own)
+    assert find(tmp_path) == []
+    lines(path, own, prompt("fix the login bug", tmp_path / "app"))
+    assert find(tmp_path) == []
+
+
+def test_a_deleted_file_is_forgotten(tmp_path: Path) -> None:
+    claude(tmp_path, tmp_path / "app")
+    path = tmp_path / ".claude/projects/-work-app/abc.jsonl"
+    assert len(find(tmp_path)) == 1
+    path.unlink()
+    assert find(tmp_path) == []
+    assert path not in imports._HEADS  # pyright: ignore[reportPrivateUsage]
+    assert path not in imports._CLAUDE_READ  # pyright: ignore[reportPrivateUsage]
