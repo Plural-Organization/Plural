@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -147,6 +148,51 @@ async def test_a_cli_error_names_how_to_sign_in(tmp_path: Path) -> None:
     cli = fake_cli(tmp_path, [{"type": "error", "error": {"name": "AuthError"}}], exit_code=1)
     with pytest.raises(ProviderError, match="opencode auth login"):
         await run(OpencodeCliProvider(workspace=tmp_path, cli=str(cli)))
+
+
+def shell_cli(tmp_path: Path, script: str) -> str:
+    cli = tmp_path / "cli"
+    cli.write_text(f"#!/bin/sh\n{script}\n")
+    cli.chmod(0o755)
+    return str(cli)
+
+
+LONG = LlmRequest(system="s", messages=(LlmMessage(role="user", content="x" * 1_000_000),))
+
+
+@pytest.mark.parametrize("launcher", ["wait", "exit 0"])
+async def test_stop_ends_the_program_a_cli_starts(tmp_path: Path, launcher: str) -> None:
+    started = tmp_path / "started"
+    # As CLIs that start themselves again: the child holds the output.
+    script = f"sleep 30 &\necho $! > {started}.new\nmv {started}.new {started}\n{launcher}"
+    provider = GeminiCliProvider(workspace=tmp_path, cli=shell_cli(tmp_path, script))
+    cancel = asyncio.Event()
+
+    async def answer() -> list[object]:
+        return [event async for event in provider.stream(LONG, cancel=cancel)]
+
+    call = asyncio.create_task(answer())
+    while not started.exists():
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.1)
+    cancel.set()
+    # The prompt it never read is no reason to wait either.
+    await asyncio.wait_for(call, timeout=2)
+    child = int(started.read_text())
+    for _ in range(100):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        pytest.fail("the program goes on")
+
+
+async def test_a_cli_that_ends_without_reading_the_prompt_says_why(tmp_path: Path) -> None:
+    cli = shell_cli(tmp_path, "echo 'unknown option --approval-mode' >&2; exit 1")
+    with pytest.raises(ProviderError, match="unknown option --approval-mode"):
+        await run(GeminiCliProvider(workspace=tmp_path, cli=cli), LONG)
 
 
 async def test_a_tool_plural_does_not_have_goes_back_to_the_model(tmp_path: Path) -> None:

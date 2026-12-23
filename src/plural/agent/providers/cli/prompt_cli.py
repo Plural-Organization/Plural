@@ -10,6 +10,7 @@ output (`parse`); starting, streaming, cancelling and reading the answer are sha
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import tempfile
@@ -34,6 +35,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli.answer import TextFieldStream, parse_answer, tool_call
 from plural.agent.providers.cli.base import CliProvider
+from plural.agent.sandbox.local import kill_tree
 from plural.protocol.models import Usage
 
 INSTRUCTIONS: Final = (
@@ -157,6 +159,15 @@ def int_of(data: dict[str, object] | None, *keys: str) -> int:
     return 0
 
 
+async def _send(process: asyncio.subprocess.Process, prompt: bytes | None) -> None:
+    if process.stdin is None or prompt is None:
+        return
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        process.stdin.write(prompt)
+        await process.stdin.drain()
+    process.stdin.close()
+
+
 class PromptCliProvider(CliProvider):
     """A CLI run once per request in an empty folder, its JSON answer read from its output."""
 
@@ -201,17 +212,17 @@ class PromptCliProvider(CliProvider):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024,
+                # Some start the real program as a child: all of it ends with a Stop.
+                start_new_session=True,
                 env={**os.environ, "NO_COLOR": "1", "CI": "1", **self.environment()},
             )
         except OSError as failure:
             raise ProviderError(f"Could not start {self.label}: {failure}") from failure
         assert process.stdout is not None
         assert process.stderr is not None
-        if call.stdin is not None:
-            assert process.stdin is not None
-            process.stdin.write(call.stdin)
-            await process.stdin.drain()
-            process.stdin.close()
+        # Beside the reading, so a CLI that takes its time over a long prompt can be stopped, and
+        # one that ends without reading it is asked why.
+        writer = asyncio.create_task(_send(process, call.stdin))
         stderr_reader = asyncio.create_task(process.stderr.read())
         stopping = asyncio.create_task(cancel.wait())
         text_stream = TextFieldStream()
@@ -224,6 +235,7 @@ class PromptCliProvider(CliProvider):
         spent: Usage | None = None
         last: Usage | None = None
         error: str | None = None
+        ended = False
         try:
             while True:
                 line_reader = asyncio.create_task(process.stdout.readline())
@@ -273,12 +285,14 @@ class PromptCliProvider(CliProvider):
                     last = event.request
                 error = event.error or error
             await process.wait()
+            ended = True
         finally:
             stopping.cancel()
-            if process.returncode is None:
-                process.kill()
+            writer.cancel()
+            if not ended:
+                kill_tree(process.pid, force=True)
                 await process.wait()
-            await asyncio.gather(stderr_reader, stopping, return_exceptions=True)
+            await asyncio.gather(stderr_reader, stopping, writer, return_exceptions=True)
         if cancel.is_set():
             return
         raw = message if message is not None else deltas or "".join(loose)
