@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 
+from plural.core import joins
 from plural.core.errors import Conflict, NotFound
 from plural.protocol.events import BriefingRequested, BriefingResolved
 from plural.protocol.models import (
@@ -29,9 +30,11 @@ def request(
         raise Conflict("the host does not share briefings of this session")
     if any(ask.participant_id == participant.id for ask in state.briefing_requests.values()):
         raise Conflict("you already asked for a briefing, wait for it")
-    if len(state.briefing_requests) >= limit:
+    if len(state.briefing_requests) >= limit or joins.too_many_watchers_ask(
+        state, participant.id, (ask.participant_id for ask in state.briefing_requests.values())
+    ):
         raise Conflict("too many briefings are waiting, try again in a minute")
-    previous = last_at.get(participant.id)
+    previous = last_at.get(joins.asks_as(state, participant.id))
     if previous is not None and now - previous < COOLDOWN:
         raise Conflict("wait a minute between briefings")
     return BriefingRequested(

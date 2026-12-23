@@ -1498,11 +1498,11 @@ class SessionActor:
                     last_at=self._briefing_at,
                 )
                 await self._emit(asked, actor_id=participant.id)
-                # A briefing runs on the host's model and money: someone from the hub, whatever
-                # their role, waits for the host each time.
+                # A briefing runs on the host's model and money. The setting names the organization:
+                # someone who came by a link is not known to be in it and waits for the host.
                 if (
                     self._state.briefing_sharing is BriefingSharing.ORGANIZATION
-                    and account_of(participant.id) is None
+                    and account_of(participant.id) is not None
                 ):
                     await self._grant_briefing(asked.request, decided_by=None)
             case BriefingDecide():
@@ -1540,7 +1540,8 @@ class SessionActor:
                 if allow:
                     self._remember_writer(command.participant_id, writes=True)
                 else:
-                    self._access_denied[command.participant_id] = self._clock.now()
+                    asker = joins.asks_as(self._state, command.participant_id)
+                    self._access_denied[asker] = self._clock.now()
             case JoinDecide():
                 await self._decide_join(participant, command)
             case LinkRevoke():
@@ -3427,7 +3428,7 @@ class SessionActor:
         self._start_briefing(ask)
 
     def _start_briefing(self, ask: BriefingRequestView) -> None:
-        self._briefing_at[ask.participant_id] = self._clock.now()
+        self._briefing_at[joins.asks_as(self._state, ask.participant_id)] = self._clock.now()
         self._background(self._write_briefing(ask, self._state.last_seq))
 
     async def _write_briefing(self, ask: BriefingRequestView, as_of: int) -> None:

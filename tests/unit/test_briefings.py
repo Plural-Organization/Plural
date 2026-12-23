@@ -4,6 +4,7 @@ import pytest
 
 from plural.core import briefings, visibility
 from plural.core.errors import Conflict, NotFound
+from plural.core.joins import WATCHER_PREFIX, asks_as
 from plural.core.roles import can
 from plural.core.state import reduce
 from plural.protocol.commands import (
@@ -97,6 +98,23 @@ def test_a_person_waits_a_minute_between_briefings() -> None:
     with pytest.raises(Conflict, match="a minute"):
         ask(state(), now=NOW + timedelta(seconds=30), last=last)
     assert ask(state(), now=NOW + timedelta(seconds=61), last=last)
+
+
+def test_those_who_came_by_the_link_to_watch_wait_together() -> None:
+    watchers = [
+        Participant(id=f"{WATCHER_PREFIX}{n}", name=f"W{n}", role=Role.VIEWER) for n in range(3)
+    ]
+    current = SessionState(participants={person.id: person for person in (CLEO, *watchers)})
+    last = {asks_as(current, watchers[0].id): NOW}
+    with pytest.raises(Conflict, match="wait a minute"):
+        ask(current, watchers[1], last=last)
+    ask(current, CLEO, last=last)
+
+    for seq, person in enumerate(watchers[:2], 1):
+        current = reduce(current, record(seq, ask(current, person, request_id=f"b_{seq}")))
+    with pytest.raises(Conflict, match="too many"):
+        ask(current, watchers[2])
+    ask(current, CLEO)
 
 
 def test_answering_resolves_the_request() -> None:

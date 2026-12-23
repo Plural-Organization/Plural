@@ -36,7 +36,6 @@ from plural.protocol.commands import (
 )
 from plural.protocol.envelope import ErrorCode, ErrorInfo
 from plural.protocol.events import (
-    BriefingRequested,
     BriefingResolved,
     PreviewChanged,
     PreviewOpened,
@@ -363,25 +362,22 @@ async def test_the_preview_opens_with_writing_and_closes_with_it(shared: Shared)
     assert await status() == 404
 
 
-async def test_a_briefing_waits_for_the_host_even_when_the_team_gets_them(shared: Shared) -> None:
+async def test_sharing_briefings_with_the_organization_is_for_its_people(shared: Shared) -> None:
     owner = await shared.owner()
-    member = await shared.member()
+    member, guest = await shared.member(), await shared.guest()
     sharing = BriefingSharingSet(mode=BriefingSharing.ORGANIZATION)
     assert await shared.do(owner, sharing) is None
 
-    guest = await shared.guest()
     assert await shared.do(guest, BriefingRequest()) is None
-    await eventually(lambda: owner.first(BriefingResolved))
-
-    to_writer = ParticipantSetRole(participant_id=MEMBER, role=Role.PARTICIPANT)
-    assert await shared.do(owner, to_writer) is None
     assert await shared.do(member, BriefingRequest()) is None
-    waiting = list(shared.host.actor.state.briefing_requests.values())
-    assert [ask.participant_id for ask in waiting] == [MEMBER]
-    assert any(
-        isinstance(event, BriefingRequested) and event.request.participant_id == MEMBER
-        for event in owner.events()
-    )
+    await eventually(lambda: member.first(BriefingResolved))
+    resolved = owner.first(BriefingResolved)
+    assert resolved is not None
+    assert resolved.participant_id == MEMBER
+    # Someone with a link is not known to be in the organization: the host decides.
+    waiting = shared.host.actor.state.briefing_requests.values()
+    assert MEMBER not in [ask.participant_id for ask in waiting]
+    assert len(waiting) == 1
 
 
 async def test_someone_the_host_removed_stays_out(shared: Shared) -> None:

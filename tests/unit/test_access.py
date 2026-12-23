@@ -4,6 +4,7 @@ import pytest
 
 from plural.core import access, visibility
 from plural.core.errors import Conflict, NotFound
+from plural.core.joins import WATCHER_PREFIX, asks_as
 from plural.core.roles import can
 from plural.core.state import reduce
 from plural.protocol.commands import AccessDecide, AccessRequest, PromptSubmit
@@ -155,3 +156,20 @@ def test_who_may_ask_and_who_may_answer() -> None:
     assert not can(Role.PARTICIPANT, AccessDecide(participant_id="p", decision="allow"))
     assert not can(Role.VIEWER, AccessDecide(participant_id="p", decision="allow"))
     assert not can(Role.VIEWER, PromptSubmit(text="x"))
+
+
+def test_those_who_came_by_the_link_to_watch_ask_as_one() -> None:
+    watchers = [
+        Participant(id=f"{WATCHER_PREFIX}{n}", name=f"W{n}", role=Role.VIEWER) for n in range(3)
+    ]
+    state = SessionState(participants={person.id: person for person in (CLEO, *watchers)})
+    denied = {asks_as(state, watchers[0].id): NOW}
+    with pytest.raises(Conflict, match="said no"):
+        ask(state, watchers[1], denied=denied)
+    ask(state, CLEO, denied=denied)
+
+    for seq, person in enumerate(watchers[:2], 1):
+        state = reduce(state, record(seq, ask(state, person)))
+    with pytest.raises(Conflict, match="too many"):
+        ask(state, watchers[2])
+    ask(state, CLEO)

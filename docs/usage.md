@@ -204,7 +204,7 @@ Each person's agent has its own model and its own context, so one agent cannot j
 
 `/brief` still works as the same command.
 
-How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team` for anyone in the room or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
+How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team`, which answers the people of the organization at once, or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
 
 A briefing has two parts. The first is facts from the host, not from the model: the repository, the branch, the commit, how many files are uncommitted, and every file its agent changed this session with `+added −removed`. The second is the model's account: the goal, what was done and why, what was tried and dropped, the state, what is open, and exact names and commands. It is capped at about 450 words and 20,000 characters, secrets are redacted, and file contents are not pasted. `--update` sends the model what you already have and asks only for the difference.
 

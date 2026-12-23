@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 
+from plural.core import joins
 from plural.core.errors import Conflict, NotFound
 from plural.protocol.events import AccessRequested, AccessResolved, ParticipantRoleChanged
 from plural.protocol.models import (
@@ -27,9 +28,11 @@ def request(
         raise Conflict("you can already write")
     if participant.id in state.access_requests:
         raise Conflict("you already asked, the host has not answered yet")
-    if len(state.access_requests) >= limit:
+    if len(state.access_requests) >= limit or joins.too_many_watchers_ask(
+        state, participant.id, state.access_requests
+    ):
         raise Conflict("too many people are asking, try again in a few minutes")
-    refused = denied_at.get(participant.id)
+    refused = denied_at.get(joins.asks_as(state, participant.id))
     if refused is not None and now - refused < COOLDOWN:
         raise Conflict("the host said no a moment ago, try again in a few minutes")
     return AccessRequested(
