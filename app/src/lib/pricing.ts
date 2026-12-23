@@ -62,9 +62,20 @@ function stored(key: string): number | null {
   }
 }
 
-/** A room's own budget, or the default one when it has none. */
+// Kept for a room whose limit was taken away: with nothing kept, the default one would come back.
+const NO_LIMIT = "none";
+
+function hasNoLimit(room: string): boolean {
+  try {
+    return localStorage.getItem(BUDGET_KEY(room)) === NO_LIMIT;
+  } catch {
+    return false;
+  }
+}
+
+/** A room's own budget, none when it was taken away, or the default one when nothing was chosen for it. */
 export function readBudget(room: string): number | null {
-  return stored(BUDGET_KEY(room)) ?? readDefaultBudget();
+  return hasNoLimit(room) ? null : (stored(BUDGET_KEY(room)) ?? readDefaultBudget());
 }
 
 export function readDefaultBudget(): number | null {
@@ -83,8 +94,7 @@ export function writeDefaultBudget(value: number | null): void {
 
 export function writeBudget(room: string, value: number | null): void {
   try {
-    if (value === null) localStorage.removeItem(BUDGET_KEY(room));
-    else localStorage.setItem(BUDGET_KEY(room), String(value));
+    localStorage.setItem(BUDGET_KEY(room), value === null ? NO_LIMIT : String(value));
   } catch {
     // Applies until the window closes.
   }
