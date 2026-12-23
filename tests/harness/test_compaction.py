@@ -233,7 +233,7 @@ async def test_stop_during_a_summary_is_a_stop_and_not_a_failure(
 ) -> None:
     overflow = ContextOverflow("prompt is too long")
     provider = ScriptedProvider([STALL] if asked == "by hand" else [overflow, STALL])
-    loop = build(tmp_path, provider)
+    loop = make_loop(tmp_path, provider, StubGate())
     loop.restore([turn("before"), AssistantTurn(text="ok")])
     cancel = asyncio.Event()
     events: list[AgentEvent] = []

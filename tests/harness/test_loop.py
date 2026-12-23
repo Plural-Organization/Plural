@@ -161,6 +161,16 @@ async def test_truncated_tool_calls_are_not_executed(tmp_path: Path) -> None:
     assert last.reason is RunEndReason.STOP
 
 
+async def test_an_answer_cut_at_the_limit_goes_on(tmp_path: Path) -> None:
+    provider = FakeProvider([[TextDelta(text="One, "), Stop(reason="max_tokens")], reply("two.")])
+    events = await collect(make_loop(tmp_path, provider, StubGate()), turn("count"))
+    assert [e.text for e in events if isinstance(e, MessageEnd)] == ["One, ", "two."]
+    sent = provider.requests[1].messages
+    # A service may refuse a request that ends with the model's own words.
+    assert [message.role for message in sent] == ["user", "assistant", "user"]
+    assert "cut off at the output limit" in sent[-1].content
+
+
 async def test_refusal_ends_run_without_tools(tmp_path: Path) -> None:
     refused = (
         ToolCallReady(call=ToolCallRequest(id="c1", name="bash", args={"command": "ls"})),

@@ -102,6 +102,10 @@ NUDGE = (
     "it. Put each call you need in tool_calls now, with its name and args. If the work is "
     "already done, give your final answer with no tool calls."
 )
+CUT_SHORT = (
+    "Your last answer was cut off at the output limit. Go on from where it stopped, without "
+    "repeating what you wrote."
+)
 # What a run out of turns is asked for, so that it ends on words and not between two calls.
 WRAP_UP = (
     "This run has used all the steps it is allowed, so no more tool calls will run. Give your "
@@ -580,6 +584,10 @@ class AgentLoop:
                     if limit := self._gate.turn_limit(usage=self._usage, provenance=provenance):
                         yield RunEnd(RunEndReason.LIMIT, self._usage, limit)
                         return
+                    if not assistant.tool_calls:
+                        # A model asked again must have something to answer: some refuse a request
+                        # that ends with their own words.
+                        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CUT_SHORT))
                     continue
                 ended: list[ToolResult] = []
                 circling: list[bool] = []
