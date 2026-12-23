@@ -248,7 +248,8 @@ desktop, which is the v2 line; v1 desktop releases still come from the `plural-c
   process's `plural:pick-folder` now shows the dialog **and** registers the path with the daemon
   (`POST /v1/folders`, which only it may call), so the page holds ids it cannot invent. Starting a new session
   in a folder the engine has not named since the daemon started (a remembered folder with no session in it)
-  answers "Choose the folder again."; picking it again fixes it.
+  answers "Choose the folder again.", and the app opens the folder dialog at once and starts in the folder
+  picked there.
 - **The daemon gained `local` on `POST /v1/rooms`** (the socket only; a page gets `403 local_only`): a room
   with no relay and no team, on a port of its own, for what lending the agent needs, which was an unshared
   local session before. A room a terminal hosts is listed (`external`) and can be opened, not ended, from the
