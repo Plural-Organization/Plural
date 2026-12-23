@@ -15,6 +15,7 @@ from plural.agent.tools.base import FileLocks, ToolCtx
 from plural.agent.tools.core.edit import EditArgs, EditTool
 from plural.agent.tools.core.read import ReadArgs, ReadTool
 from plural.agent.tools.core.write import WriteArgs, WriteTool
+from plural.core.errors import Conflict
 from plural.host.undo import FileUndo, Undone
 from plural.storage import checkpoints
 from plural.storage.checkpoints import Checkpoints, digest
@@ -24,11 +25,15 @@ class Agent:
     """The file tools on a folder, and what undo keeps of what they do there."""
 
     def __init__(self, base: Path) -> None:
-        self.root = (base / "work").resolve()
+        self.base, self.root = base, (base / "work").resolve()
         self.root.mkdir()
         self.prompt = "p1"
+        self.reopen()
+
+    def reopen(self) -> None:
+        """As a new start of the host does."""
         locks, workspace = FileLocks(), Workspace.at(self.root)
-        self.undo = FileUndo(base / "kept", workspace=workspace, locks=locks)
+        self.undo = FileUndo(self.base / "kept", workspace=workspace, locks=locks)
         self._ctx = ToolCtx(
             workspace=workspace, backend=LocalBackend(), locks=locks, keep=self.undo.keep
         )
@@ -192,3 +197,89 @@ async def test_a_change_the_agent_was_stopped_in_goes_back(tmp_path: Path) -> No
     assert file.read_text() == "two\n"
     assert await agent.back("p1") == Undone(restored=("a.txt",), left=())
     assert file.read_text() == "one\n"
+
+
+async def test_what_a_crash_cut_stops_neither_edits_nor_undo(tmp_path: Path) -> None:
+    agent = Agent(tmp_path)
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (agent.root / name).write_text("one\n")
+    await agent.edit("a.txt", "one", "two")
+    # A line cut inside a letter of two bytes, with no end.
+    with (tmp_path / "kept" / "changes.jsonl").open("ab") as file:
+        file.write('\n{"prompt_id": "p1", "path": "/з'.encode()[:-1])
+    agent.reopen()
+    await agent.edit("b.txt", "one", "two")
+    agent.reopen()
+    assert await agent.back("p1") == Undone(restored=("a.txt", "b.txt"), left=())
+    # Contents cut short are not put in a file's place, and are kept anew when met again.
+    await agent.edit("c.txt", "one", "two")
+    kept = tmp_path / "kept" / "contents" / str(digest(b"one\n"))
+    kept.write_bytes(b"")
+    assert await agent.back("p1") == Undone(restored=(), left=("c.txt",))
+    assert (agent.root / "c.txt").read_text() == "two\n"
+    agent.prompt = "p2"
+    await agent.edit("a.txt", "one", "two")
+    assert kept.read_bytes() == b"one\n"
+
+
+async def test_a_message_older_than_what_is_kept_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(checkpoints, "PROMPTS_KEPT", 2)
+    agent = Agent(tmp_path)
+    for number in range(1, 5):
+        agent.prompt = f"p{number}"
+        await agent.write("a.txt", str(number))
+    for _ in range(2):
+        agent.reopen()
+        with pytest.raises(Conflict, match="too far back"):
+            await agent.back("p2", "p3", "p4")
+    assert await agent.back("p3", "p4") == Undone(restored=("a.txt",), left=())
+    assert (agent.root / "a.txt").read_text() == "2"
+
+
+def test_a_session_that_kept_nothing_so_far_knows_since_when_it_does(tmp_path: Path) -> None:
+    # A branch, or a session of an older version: prompts, and no folder.
+    assert Checkpoints.open(tmp_path / "branch", "p3").gone == "p3"
+    assert Checkpoints.open(tmp_path / "branch", "p5").gone == "p3"
+    # A new session in which nothing was changed yet.
+    assert Checkpoints.open(tmp_path / "new", None).gone is None
+    assert Checkpoints.open(tmp_path / "new", "p2").gone is None
+
+
+@unix_only
+async def test_a_change_the_disk_had_no_room_to_keep_is_left_and_named(tmp_path: Path) -> None:
+    agent = Agent(tmp_path)
+    file = agent.root / "a.txt"
+    file.write_text("x" * 5000)
+    with full_disk():
+        await agent.write("a.txt", "one")
+    agent.prompt = "p2"
+    await agent.write("a.txt", "two")
+    assert await agent.back("p1", "p2") == Undone(restored=(), left=("a.txt",))
+    assert file.read_text() == "two"
+
+
+async def test_a_message_keeps_a_file_once_however_often_it_changes_it(tmp_path: Path) -> None:
+    agent = Agent(tmp_path)
+    (agent.root / "a.txt").write_text("0")
+    for number in range(1, 10):
+        await agent.write("a.txt", str(number))
+    assert len(list((tmp_path / "kept" / "contents").iterdir())) == 1
+    assert await agent.back("p1") == Undone(restored=("a.txt",), left=())
+    assert (agent.root / "a.txt").read_text() == "0"
+
+
+@unix_only
+async def test_a_script_brought_back_can_still_be_run(tmp_path: Path) -> None:
+    agent = Agent(tmp_path)
+    script = agent.root / "run.sh"
+    await agent.write("run.sh", "echo 1\n")
+    script.chmod(0o755)
+    agent.prompt = "p2"
+    await agent.edit("run.sh", "1", "2")
+    await agent.back("p1", "p2")
+    assert not script.exists()
+    agent.reopen()
+    await agent.back("p2")
+    assert (script.read_text(), script.stat().st_mode & 0o777) == ("echo 1\n", 0o755)

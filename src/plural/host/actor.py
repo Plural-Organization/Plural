@@ -635,6 +635,8 @@ class SessionActor:
             with suppress(ValueError, TypeError):
                 off = json.loads(await self._store.meta("agents_off") or "[]")
                 self._agents.set_off({str(name) for name in off})
+        if self._undo is not None:
+            await self._undo.open(records)
         await self._take_the_seat()
         if self._state.preview is not None:
             await self._emit(PreviewChanged(preview=None))
@@ -1115,6 +1117,11 @@ class SessionActor:
             self._publisher.ack(connection, envelope.id, info)
         except (DomainError, ProtocolError) as error:
             self._publisher.ack(connection, envelope.id, error.info())
+        except Exception:
+            # Whoever asked is not left waiting; `run` logs what went wrong.
+            info = ErrorInfo(code=ErrorCode.INTERNAL, message="something went wrong on the host")
+            self._publisher.ack(connection, envelope.id, info)
+            raise
         else:
             self._publisher.ack(connection, envelope.id)
 

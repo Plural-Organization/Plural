@@ -8,8 +8,9 @@ from plural.client.connection import CommandRejected
 from plural.protocol.commands import ApprovalRespond, FilesRestore, PromptSubmit
 from plural.protocol.events import ApprovalRequested, FilesRestored, PromptAccepted, RunEnded
 from plural.protocol.models import ApprovalDecision, ApprovalView, Delivery
+from plural.storage.checkpoints import Checkpoints, drop_checkpoints
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import Watcher, running_session
+from tests.e2e.support import ROOM, Watcher, running_session
 
 
 async def ask(owner: Watcher, text: str, delivery: Delivery = Delivery.STEER) -> str:
@@ -147,5 +148,39 @@ async def test_a_message_that_waited_goes_back_without_those_answered_before_it(
         await allow(owner)
         await owner.next(RunEnded)
         assert await back(owner, last) == (("c.txt",), ())
+        assert await back(owner, second) == (("b.txt",), ())
+        assert (tmp_path / "ws" / "a.txt").exists()
+
+
+async def test_a_store_that_cannot_be_read_still_gets_an_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider([use_tool("write", "c1", path="a.txt", content="a"), reply("Done.")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        first = await work(owner, "write", 1)
+
+        def broken(*_: object) -> None:
+            raise RuntimeError("private detail")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(Checkpoints, "back_before", broken)
+            with pytest.raises(CommandRejected, match="went wrong on the host"):
+                await owner.client.send(FilesRestore(before_prompt_id=first))
+        assert await back(owner, first) == (("a.txt",), ())
+
+
+async def test_a_message_from_before_the_session_kept_versions_is_refused(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("write", "c1", path="a.txt", content="a"), reply("Done.")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        first = await work(await session.owner(), "write", 1)
+    # As a branch, or a session of an older version, comes: its log, and nothing kept.
+    drop_checkpoints(tmp_path / "data", ROOM)
+    provider = FakeProvider([use_tool("write", "c2", path="b.txt", content="b"), reply("Done.")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        second = await work(owner, "write another", 1)
+        with pytest.raises(CommandRejected, match="too far back"):
+            await owner.client.send(FilesRestore(before_prompt_id=first))
         assert await back(owner, second) == (("b.txt",), ())
         assert (tmp_path / "ws" / "a.txt").exists()

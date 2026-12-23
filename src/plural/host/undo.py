@@ -1,6 +1,7 @@
 """Puts the files the agent changed back to how they were before a prompt (ADR 0050)."""
 
 import asyncio
+import stat
 from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from functools import partial
@@ -11,6 +12,7 @@ import structlog
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.files import write_file
 from plural.agent.tools.base import FileLocks
+from plural.core.errors import Conflict
 from plural.protocol.events import EventRecord, PromptDequeued, RunStarted
 from plural.protocol.models import DequeueReason
 from plural.storage.checkpoints import Checkpoints, PutBack, digest
@@ -51,6 +53,11 @@ class FileUndo:
         # The list and its file are written by one at a time: calls of a turn run side by side.
         self._one = asyncio.Lock()
 
+    async def open(self, records: Iterable[EventRecord]) -> None:
+        """When the session starts, with its log so far."""
+        last = next(reversed(given(records)), None)
+        self._kept = await asyncio.to_thread(Checkpoints.open, self._folder, last)
+
     async def _with_kept[T](self, work: Callable[[Checkpoints], T]) -> T:
         async with self._one:
             if self._kept is None:
@@ -72,16 +79,20 @@ class FileUndo:
             return
         if before is not None:
             try:
-                await self._with_kept(lambda kept: kept.store(before))
+                await self._with_kept(
+                    lambda kept: kept.changed(prompt_id, path) or kept.store(before)
+                )
             except OSError as error:
                 log.warning("undo.not_kept", path=str(path), error=str(error))
         await write()
-        try:
-            await self._with_kept(lambda kept: kept.note(prompt_id, path, before, after))
-        except OSError as error:
-            log.warning("undo.not_noted", path=str(path), error=str(error))
+        await self._with_kept(lambda kept: kept.note(prompt_id, path, before, after))
 
     async def back_before(self, prompts: Collection[str], prompt_id: str) -> Undone:
+        if await self._with_kept(lambda kept: kept.gone) in prompts:
+            raise Conflict(
+                "that message is too far back: earlier versions of files are kept only since a "
+                "later one"
+            )
         restored: list[str] = []
         left: list[str] = []
         for item in await self._with_kept(lambda kept: kept.back_before(prompts)):
@@ -109,12 +120,16 @@ def _put_back(kept: Checkpoints, item: PutBack, prompt_id: str) -> bool | None:
             return False
         if now is not None and not kept.store(now):
             return False  # It would be gone for good.
+        mode = None
         if target is None:
+            mode = stat.S_IMODE(path.stat().st_mode)
             path.unlink()
         else:
             write_file(path, target)
+            if now is None and item.mode is not None:
+                path.chmod(item.mode)
         # A change like any other: a later undo starts from it.
-        kept.note(prompt_id, path, now, target)
+        kept.note(prompt_id, path, now, target, mode)
     except OSError as error:
         log.warning("undo.failed", path=str(path), error=str(error))
         return False

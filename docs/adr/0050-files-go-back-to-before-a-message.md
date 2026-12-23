@@ -16,11 +16,13 @@ An agent that went the wrong way leaves changes in many files. Git can discard t
 - **A link in the file's place, and a file above 5 MB**, which is not kept, are left alone too.
 - **Going back is itself a change that is kept**, so a later one starts from what is really there.
 - **The conversation stays, and the agent is told** which files went back, also after a restart. To leave the conversation behind too there is "Branch from here".
-- **A hundred messages with changes are kept.** Older ones go when the session is opened again, all of them when it is deleted.
+- **A hundred messages with changes are kept.** Older ones go when the session is opened again, all of them when it is deleted. Going back to a message older than the oldest kept is refused, not done halfway.
+- **A message keeps each file once**, as it was before the message's first change of it: nothing goes back to between two changes of one message. So what a message keeps does not grow with how often it edits a file.
+- **What is damaged is not trusted.** A line cut when the computer went down is skipped, and contents that no longer have their hash count as not kept.
 
 ## What this does not do
 
 - Changes made by shell commands are not seen. The dialog says so.
-- A branch of a session, and a session handed to another computer, start without earlier versions.
-- A failure to keep a version does not stop the agent; that file is then left as it is.
+- A branch of a session, and a session handed to another computer, start without earlier versions, and know it: a message from before that is refused.
+- A failure to keep a version does not stop the agent; that file is then left as it is and named.
 - The button stands where the app sees a file tool among the calls. Files written only by a sub-agent or by code in `run_code` go back with the rest, but do not bring the button by themselves.
