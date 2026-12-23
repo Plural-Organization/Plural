@@ -11,7 +11,16 @@ import time
 from http.client import HTTPConnection, HTTPSConnection
 from typing import Any
 from urllib.parse import urlsplit
-from urllib.request import HTTPHandler, HTTPSHandler, OpenerDirector, Request, build_opener
+from urllib.request import (
+    BaseHandler,
+    HTTPHandler,
+    HTTPSHandler,
+    OpenerDirector,
+    Request,
+    build_opener,
+)
+
+from plural.security.service_time import heard
 
 CONNECT_BUDGET_S = 6.0
 ATTEMPT_S = 3.0
@@ -75,7 +84,17 @@ class _HttpsHandler(HTTPSHandler):
         return self.do_open(_Https, req, context=self._tls)
 
 
-_OPENER: OpenerDirector = build_opener(_HttpHandler, _HttpsHandler)
+class _Time(BaseHandler):
+    """A server tells its time in every answer, a refusal too."""
+
+    def http_response(self, request: Request, response: Any) -> Any:
+        heard(request.full_url, response.headers.get("date"))
+        return response
+
+    https_response = http_response
+
+
+_OPENER: OpenerDirector = build_opener(_HttpHandler, _HttpsHandler, _Time)
 
 
 def urlopen(request: Request, *, timeout: float) -> Any:

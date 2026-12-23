@@ -3,7 +3,7 @@ import json
 import os
 import socket
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -19,6 +19,7 @@ from plural.protocol.models import Model
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import Identity
 from plural.security.keys import load_or_create_host_key
+from plural.security.service_time import service_now
 from plural.security.tokens import TokenSigner, b64decode
 
 log = structlog.get_logger(__name__)
@@ -129,7 +130,7 @@ class AccountStore:
             return None
         if current is None:
             return None
-        if current.expires_at - datetime.now(UTC) < RENEW_WITHIN:
+        if current.expires_at - service_now(current.accounts) < RENEW_WITHIN:
             try:
                 current = await asyncio.wait_for(renew(self, current), RENEW_TIMEOUT_S)
             except (AccountError, TimeoutError) as error:
@@ -169,13 +170,22 @@ async def claim(store: AccountStore, code: str, accounts_url: str) -> Entitlemen
 async def renew(store: AccountStore, current: Entitlement) -> Entitlement:
     signer = store.signer()
     key = signer.verifier.public_b64()
-    stamp = int(datetime.now(UTC).timestamp())
-    body = {
-        "key": key,
-        "ts": stamp,
-        "signature": signer.prove(f"plural-renew:{key}:{stamp}".encode()),
-    }
-    reply = await asyncio.to_thread(_post, current.accounts, "/machines/renew", body)
+
+    async def ask() -> dict[str, Any]:
+        stamp = int(service_now(current.accounts).timestamp())
+        body = {
+            "key": key,
+            "ts": stamp,
+            "signature": signer.prove(f"plural-renew:{key}:{stamp}".encode()),
+        }
+        return await asyncio.to_thread(_post, current.accounts, "/machines/renew", body)
+
+    try:
+        reply = await ask()
+    except AccountError as error:
+        if error.code != "bad_clock":
+            raise
+        reply = await ask()  # the refusal told the service's time
     renewed = _entitlement(current.accounts, reply)
     store.save(renewed)
     return renewed

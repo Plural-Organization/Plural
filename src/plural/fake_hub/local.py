@@ -97,7 +97,7 @@ class _Page:
     async def _ticket(self, request: Request, account: str) -> JSONResponse:
         raw = await request.body()
         asked: dict[str, Any] = json.loads(raw) if raw else {}
-        now = datetime.now(UTC)
+        now = self._app.state.hub.clock()
         claims = TicketClaims(
             aud=asked.get("aud", "daemon"),
             account=account,

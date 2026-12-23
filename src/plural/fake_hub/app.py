@@ -79,6 +79,8 @@ from plural.security.tokens import b64encode
 
 Clock = Callable[[], datetime]
 PASS_TTL = timedelta(seconds=60)
+# How far from the hub's clock a computer may sign a request, in seconds.
+PROOF_SKEW_S = 60
 Body = TypeVar("Body", bound=BaseModel)
 Item = TypeVar("Item")
 IdempotencyToken = tuple[tuple[str, str, str], bytes]
@@ -187,8 +189,7 @@ class FakeHub:
             self.idempotency[identity] = (body, model, status)
         return self._json(model, status)
 
-    @staticmethod
-    async def _machine(request: Request) -> tuple[str, str, str]:
+    async def _machine(self, request: Request) -> tuple[str, str, str]:
         """A host's signed request (ADR 0024). The fake checks that the machine holds the key its
         certificate names, but not who signed the certificate, which a real hub must."""
         refused = FakeHubError(
@@ -196,6 +197,10 @@ class FakeHub:
         )
         try:
             signed = parse_authorization(request.headers.get("authorization"))
+            if abs(int(self.clock().timestamp()) - signed.timestamp) > PROOF_SKEW_S:
+                raise FakeHubError(
+                    401, "signed_out", "this computer's clock is off by more than a minute"
+                )
             claims = EntitlementClaims.model_validate_json(
                 b64decode(signed.certificate.split(".")[0])
             )

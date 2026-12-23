@@ -1,5 +1,5 @@
 export { daemonHubTransport } from "./daemon";
-export { freshNonce, hubProof, nowSeconds, roomJoinMessage, type Stamp } from "./join";
+export { freshNonce, hubProof, roomJoinMessage, type Stamp } from "./join";
 export {
   createHub,
   type ChannelChange,

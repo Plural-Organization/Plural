@@ -7,7 +7,6 @@ says it needs an account and this computer has none, stops with what to do.
 
 import asyncio
 import json
-from datetime import UTC, datetime
 from http.client import HTTPException
 from typing import cast
 from urllib.error import URLError
@@ -17,6 +16,7 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
 from plural.host.relay_http import http_base, urlopen
 from plural.protocol.relay import USER_AGENT
+from plural.security.service_time import service_now
 
 ASK_TIMEOUT_S = 3.0
 SIGN_IN = "this relay needs an account: sign in to Plural (plural login), then try again"
@@ -65,5 +65,5 @@ async def ensure_signed_in(settings: HostSettings) -> None:
         held = store.load()
     except AccountError as error:
         raise AccountRequired(SIGN_IN) from error
-    if held is None or held.expires_at <= datetime.now(UTC):
+    if held is None or held.expires_at <= service_now(held.accounts):
         raise AccountRequired(EXPIRED)

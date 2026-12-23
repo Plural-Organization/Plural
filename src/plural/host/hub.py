@@ -14,6 +14,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from http.client import HTTPException
 from typing import Protocol
 from urllib.error import HTTPError
@@ -31,6 +32,7 @@ from plural.protocol.commands import HubProof
 from plural.protocol.hub import (
     HubProblem,
     RoomPass,
+    RoomPassClaims,
     RoomPassRequest,
     RoomStatus,
     RoomUrl,
@@ -40,6 +42,8 @@ from plural.protocol.hub import (
 from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization, build_hub_proof
+from plural.security.service_time import ahead, service_now
+from plural.security.tokens import b64decode
 from plural.storage.sessions import HUB_CHANNEL, UNTITLED, read_session, session_path
 
 log = structlog.get_logger(__name__)
@@ -58,6 +62,9 @@ GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "c
 UNLISTED = frozenset({"not_found", "room_archived", "channel_archived"})
 # A hub id, as a session remembers its channel: anything else never goes into a path.
 HUB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# The hub takes a request signed within a minute of its own time. A refusal that shows this
+# computer was further off than this may be about the time, and the request is signed again.
+CLOCK_OFF = timedelta(seconds=30)
 
 Card = dict[str, str | int | None]
 Send = Callable[..., tuple[int, bytes]]
@@ -141,13 +148,15 @@ class HubClient:
             ) from None
 
     def join_proof(self, room_pass: str, url: str, room: str) -> HubProof:
-        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for."""
+        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for
+        and for the moment the hub gave it: the host checks that by the hub's clock."""
+        claims = RoomPassClaims.model_validate_json(b64decode(room_pass.split(".")[0]))
         return build_hub_proof(
             self._account.identity(),
             room_pass,
             url,
             room,
-            timestamp=int(time.time()),
+            timestamp=int(claims.iat.timestamp()),
             nonce=secrets.token_hex(8),
         )
 
@@ -169,29 +178,32 @@ class HubClient:
             raise HubRefused(401, "signed_out", str(error)) from error
         if certificate is None or held is None:
             raise HubRefused(401, "signed_out", "sign this computer in with plural login")
-        proof = authorization(
-            self._account.identity(),
-            certificate,
-            method,
-            path,
-            data,
-            timestamp=int(time.time()),
-            nonce=secrets.token_hex(8),
-        )
-        headers = {
-            "authorization": proof,
-            "content-type": "application/json",
-            "user-agent": USER_AGENT,
-        }
-        if idempotency_key is not None:
-            headers["idempotency-key"] = idempotency_key
         url = f"{held.accounts}{path}?{query}" if query else f"{held.accounts}{path}"
-        sent = (
-            (method, url, data, headers)
-            if timeout is None
-            else (method, url, data, headers, timeout)
-        )
-        status, reply = await asyncio.to_thread(self._send, *sent)
+        extra = () if timeout is None else (timeout,)
+
+        async def ask() -> tuple[int, bytes]:
+            proof = authorization(
+                self._account.identity(),
+                certificate,
+                method,
+                path,
+                data,
+                timestamp=int(service_now(url).timestamp()),
+                nonce=secrets.token_hex(8),
+            )
+            headers = {
+                "authorization": proof,
+                "content-type": "application/json",
+                "user-agent": USER_AGENT,
+            }
+            if idempotency_key is not None:
+                headers["idempotency-key"] = idempotency_key
+            return await asyncio.to_thread(self._send, method, url, data, headers, *extra)
+
+        known = ahead(url)
+        status, reply = await ask()
+        if status == 401 and abs(ahead(url) - known) > CLOCK_OFF:
+            status, reply = await ask()  # the refusal told the hub's time
         if status < 300:
             return reply
         try:

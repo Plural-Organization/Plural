@@ -91,6 +91,10 @@ Joining a shared room (ADR 0025; no app offers it yet):
   device key, and signs the join with that key. A browser asks the hub with its session; the desktop
   app asks through the daemon (below). In `client/`, `hubProof` builds `session.hello.hub` and
   `SessionOptions.hub` sends it.
+- Time is the hub's. A join is signed for the moment the hub gave the pass (`ts` is its `iat`), and
+  the host checks both by the hub's clock. A computer signs its requests by that clock too: the hub
+  refuses one more than a minute off (`401 signed_out`), and a computer's own clock may be. It
+  learns the difference from the `Date` of every answer and makes a request refused for it again.
 
 How the desktop app reaches the hub:
 

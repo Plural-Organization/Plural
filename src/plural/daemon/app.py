@@ -182,8 +182,6 @@ class Daemon:
         terminal: Terminal,
         bridges: BridgeService,
         github: GitHub,
-        *,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._operations = operations
         self._bridges = bridges
@@ -193,7 +191,6 @@ class Daemon:
         self._key = key
         self._folders = folders
         self._github = github
-        self._clock = clock
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
@@ -211,11 +208,12 @@ class Daemon:
         verifier = self._key.verifier
         if verifier is None:
             raise Problem(503, "key_unavailable", "the accounts key has not been read yet")
-        now = self._clock()
+        now = self._key.now()
         try:
             claims = verifier.ticket(ticket, now=now, audience="daemon")
         except InvalidEntitlement as error:
-            if error.reason == "forged":
+            if error.reason in ("forged", "expired"):
+                # A new key of the accounts service, or this computer's clock was set since.
                 self._key.suspect()
             raise Problem(
                 401, "bad_ticket", f"the ticket is {error.reason}", reason=error.reason
@@ -649,7 +647,6 @@ def create_app(
         terminal or SystemTerminal(),
         bridges,
         github or GitHub(),
-        clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
     with suppress(RemoteStoreError):

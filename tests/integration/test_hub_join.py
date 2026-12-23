@@ -5,8 +5,8 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import AsyncIterator
-from contextlib import suppress
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -172,9 +172,9 @@ class Shared:
         return set(self.host.actor.state.participants)
 
 
-@pytest.fixture
-async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
-    with serving(relays=(RELAY,)) as hub:
+@asynccontextmanager
+async def sharing(tmp_path: Path, ahead: timedelta = timedelta(0)) -> AsyncGenerator[Shared]:
+    with serving(relays=(RELAY,), ahead=ahead) as hub:
         sign_in(tmp_path / "data", hub.url)
         invite = hub.direct.post(
             f"/v1/orgs/{hub.org}/invites", headers=OWNER, json={"max_uses": 10}
@@ -192,6 +192,12 @@ async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
             yield room
         finally:
             await room.stop()
+
+
+@pytest.fixture
+async def shared(tmp_path: Path) -> AsyncIterator[Shared]:
+    async with sharing(tmp_path) as room:
+        yield room
 
 
 async def test_a_member_comes_in_as_a_viewer_without_waiting(shared: Shared) -> None:

@@ -272,7 +272,12 @@ class UnixConnection(http.client.HTTPConnection):
 
 @asynccontextmanager
 async def running_daemon(
-    tmp_path: Path, *, linked: bool = True, limit: int = 5, local_socket: bool = False
+    tmp_path: Path,
+    *,
+    linked: bool = True,
+    limit: int = 5,
+    local_socket: bool = False,
+    key: AccountsKey | None = None,
 ) -> AsyncGenerator[Daemon]:
     accounts = Ed25519PrivateKey.generate()
     now = datetime.now(UTC)
@@ -295,7 +300,7 @@ async def running_daemon(
     picker = Picker()
     agent = AgentSetup(tmp_path / "state", environ={})
     terminal = Terminal()
-    key = AccountsKey(
+    key = key or AccountsKey(
         "https://accounts.example", fetch=lambda _: EntitlementVerifier(accounts.public_key())
     )
     port = free_port()

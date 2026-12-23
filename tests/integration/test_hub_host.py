@@ -9,7 +9,8 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import uvicorn
 from pydantic import BaseModel
 from starlette.testclient import TestClient
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 from tests.system_env import BARE_ENV
 
 from plural.fake_hub import create_app
@@ -44,10 +45,15 @@ OWNER = {"x-plural-fake-account": "a_dev", "idempotency-key": "setup-request"}
 
 
 class Hub:
-    """The fake hub on a real port, with the requests that reached it over the network."""
+    """The fake hub on a real port, with the requests that reached it over the network.
 
-    def __init__(self, relays: tuple[str, ...] = ()) -> None:
-        self.app = create_app(relays=relays)
+    `ahead` is how far its clock is from this computer's: a computer whose own clock is wrong by
+    as much the other way sees the same.
+    """
+
+    def __init__(self, relays: tuple[str, ...] = (), ahead: timedelta = timedelta(0)) -> None:
+        self.ahead = ahead
+        self.app = create_app(clock=self.now, relays=relays)
         self.seen: list[tuple[str, str]] = []
         self.url = ""
         self.direct = TestClient(self.app)
@@ -58,10 +64,20 @@ class Hub:
         )
         self.channel: str = channel.json()["id"]
 
+    def now(self) -> datetime:
+        return datetime.now(UTC) + self.ahead
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             self.seen.append((scope["method"], scope["path"]))
-        await self.app(scope, receive, send)
+
+        async def dated(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                date = (b"date", format_datetime(self.now(), usegmt=True).encode())
+                message = {**message, "headers": [*message["headers"], date]}
+            await send(message)
+
+        await self.app(scope, receive, dated)
 
     def rooms(self) -> list[dict[str, Any]]:
         reply = self.direct.get(f"/v1/channels/{self.channel}/rooms", headers=OWNER)
@@ -69,12 +85,13 @@ class Hub:
 
 
 @contextmanager
-def serving(relays: tuple[str, ...] = (RELAY,)) -> Generator[Hub]:
-    hub = Hub(relays)
+def serving(relays: tuple[str, ...] = (RELAY,), ahead: timedelta = timedelta(0)) -> Generator[Hub]:
+    hub = Hub(relays, ahead)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     hub.url = f"http://127.0.0.1:{listener.getsockname()[1]}"
-    server = uvicorn.Server(uvicorn.Config(hub, log_level="warning", lifespan="off"))
+    config = uvicorn.Config(hub, log_level="warning", lifespan="off", date_header=False)
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     try:
@@ -184,7 +201,10 @@ def test_the_fake_hub_refuses_a_request_the_key_did_not_sign(tmp_path: Path) -> 
         assert held is not None
         other = Identity.load_or_create(tmp_path / "other_key")
         path = "/v1/orgs"
-        proof = authorization(other, held.certificate, "GET", path, b"", timestamp=1, nonce="n1")
+        stamp = int(time.time())
+        proof = authorization(
+            other, held.certificate, "GET", path, b"", timestamp=stamp, nonce="n1"
+        )
         assert hub.direct.get(path, headers={"authorization": proof}).status_code == 401
 
 

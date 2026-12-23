@@ -166,7 +166,7 @@ class HubAdmission:
 
     def admit(self, proof: HubProof) -> HubMember:
         """Everything that can be checked without asking the hub."""
-        now = self._clock.now()
+        now = self._key.now()
         channel = self._channel()
         if channel is None:
             raise Forbidden("this session is no longer shared on the hub")
@@ -193,8 +193,9 @@ class HubAdmission:
         try:
             return verifier.room_pass(room_pass, now=now)
         except InvalidEntitlement as error:
-            if error.reason == "forged":
-                # The accounts service may have a new key since it was last read.
+            if error.reason in ("forged", "expired"):
+                # The accounts service may have a new key since it was last read, or this
+                # computer's clock was set and its difference from the service's is another now.
                 self._key.suspect()
             raise Unauthorized(f"your pass into this room is not valid: {error.reason}") from error
 
