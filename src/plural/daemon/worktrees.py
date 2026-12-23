@@ -13,15 +13,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
+from plural.security import git as safe_git
 from plural.security.paths import real_path
 from plural.security.private import owner_only
 
 ROOT: Final = "worktrees"
 BRANCH_PREFIX: Final = "plural/"
 GIT_TIMEOUT_S: Final = 60.0
-# The agent's work is committed for the merge without the repository's hooks: they are the
-# person's programs, and run when the person commits, not when the daemon does.
-QUIET: Final = ("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false")
 
 
 class WorktreeError(Exception):
@@ -61,29 +59,30 @@ class Standing:
 
 
 async def git(folder: Path | str, *args: str) -> tuple[int, str, str]:
+    """Without the repository's hooks: they are the person's programs, and run when the person
+    commits, not when the daemon does."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            "git",
-            "-C",
-            str(folder),
-            *args,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        status, out, err = await safe_git.git(folder, *args, timeout=GIT_TIMEOUT_S)
+    except TimeoutError:
+        raise WorktreeError("git_timeout", f"git {args[0]} took too long") from None
     except OSError as error:
         raise WorktreeError("no_git", "git is not installed on this computer") from error
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), GIT_TIMEOUT_S)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise WorktreeError("git_timeout", f"git {args[0]} took too long") from None
-    return process.returncode or 0, out.decode(errors="replace").strip(), _last_line(err)
+    return status, out, _last_line(err)
 
 
-def _last_line(err: bytes) -> str:
-    lines = [line for line in err.decode(errors="replace").splitlines() if line.strip()]
+async def _refuse_programs(repo: Path | str) -> None:
+    """Files are written and merged here through the filters and drivers the repository's config
+    names, and a project may have come from somebody else with that config."""
+    found = await safe_git.programs(repo, timeout=GIT_TIMEOUT_S)
+    if found:
+        raise WorktreeError(
+            "runs_programs",
+            f"this repository's config runs programs ({', '.join(found)}); use it in a terminal",
+        )
+
+
+def _last_line(err: str) -> str:
+    lines = [line for line in err.splitlines() if line.strip()]
     return lines[-1].strip() if lines else ""
 
 
@@ -121,6 +120,7 @@ async def create(state: Path, folder: Path) -> Worktree:
     status, head, _ = await git(repo, "rev-parse", "--verify", "--quiet", "HEAD")
     if status != 0:
         raise WorktreeError("no_commits", "the repository has no commit to branch from yet")
+    await _refuse_programs(repo)
     _, base, _ = await git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
     tag = secrets.token_hex(4)
     path = state / ROOT / f"{repo.name}-{tag}"
@@ -170,11 +170,10 @@ async def merge(worktree: Worktree, message: str) -> int:
     """Bring the session's work into the branch it was cut from: what is not committed yet is
     committed on the session's branch first. Returns how many commits went in. A merge that
     does not go through leaves the repository as it was."""
+    await _refuse_programs(worktree.repo)
     if await git(worktree.path, "status", "--porcelain") != (0, "", ""):
         await _must(worktree.path, "commit_failed", "add", "-A")
-        await _must(
-            worktree.path, "commit_failed", *QUIET, "commit", "-m", message or "Session work"
-        )
+        await _must(worktree.path, "commit_failed", "commit", "-m", message or "Session work")
     ahead = (await standing(worktree)).ahead
     if ahead == 0:
         raise WorktreeError("nothing_to_merge", "the session changed nothing yet")
@@ -184,7 +183,7 @@ async def merge(worktree: Worktree, message: str) -> int:
             "other_branch",
             f"the repository is on {current or 'no branch'}: switch it to {worktree.base} first",
         )
-    status, _, err = await git(worktree.repo, *QUIET, "merge", "--no-edit", worktree.branch)
+    status, _, err = await git(worktree.repo, "merge", "--no-edit", worktree.branch)
     if status != 0:
         # Nothing is left half merged: the person's folder is as it was.
         await git(worktree.repo, "merge", "--abort")

@@ -1,7 +1,11 @@
-import asyncio
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 from urllib.parse import urlsplit
+
+from plural.security.git import git, programs
+
+TIMEOUT_S: Final = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,27 +18,10 @@ class RepoFacts:
 
 async def _git(root: Path, *args: str) -> str | None:
     try:
-        process = await asyncio.create_subprocess_exec(
-            "git",
-            "-C",
-            str(root),
-            *args,
-            # Never the host's own input: that is its control channel, and on Windows a child
-            # cannot even be started with it while the host waits to read from it.
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+        status, out, _ = await git(root, *args, timeout=TIMEOUT_S)
     except OSError:
         return None
-    try:
-        output, _ = await asyncio.wait_for(process.communicate(), 5)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        return None
-    text = output.decode(errors="replace").strip()
-    return text if process.returncode == 0 and text else None
+    return out if status == 0 and out else None
 
 
 async def git_head(root: Path) -> str | None:
@@ -42,7 +29,13 @@ async def git_head(root: Path) -> str | None:
 
 
 async def git_dirty(root: Path) -> int | None:
-    status = await _git(root, "status", "--porcelain")
+    try:
+        if await programs(root, timeout=TIMEOUT_S):
+            return None
+    except OSError:
+        return None
+    # A submodule has a config of its own, so git does not look at the files in one.
+    status = await _git(root, "status", "--porcelain", "--ignore-submodules=dirty")
     if status is None:
         return None
     return len([line for line in status.splitlines() if line.strip()])
