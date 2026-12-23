@@ -73,7 +73,7 @@ test("the details hold what went wrong since the start, closed or not, newest fi
 test("only a report that is one is sent, and the answer says whether it arrived", async () => {
   const by = { id: "i", at: "2026-01-01T00:00:00Z", version: "0.4.15", platform: "desktop" as const };
   const good = { text: "It broke", details: "", contact: null };
-  expect(reportEvent(good, by)).toMatchObject({ event: "bug_report", distinct_id: "i", properties: { text: "It broke", $process_person_profile: false } });
+  expect(reportEvent(good, by)).toMatchObject({ event: "bug_report", distinct_id: "i", properties: { text: "It broke", $process_person_profile: false, $geoip_disable: true } });
   expect(reportEvent(good, by)!.properties).not.toHaveProperty("contact");
   for (const bad of [null, "x", { ...good, text: " " }, { ...good, text: "x".repeat(TEXT_MAX + 1) }, { ...good, contact: "someone" }, { ...good, details: 1 }]) expect(reportEvent(bad, by)).toBeNull();
   const asked: string[] = [];
