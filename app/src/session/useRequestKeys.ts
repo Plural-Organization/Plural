@@ -2,6 +2,7 @@
 // e to edit a proposed prompt, t for the trace and typing into the box when nothing waits.
 import { approvalDecisionFor, type Command, type InboxRequest, type ProposalView } from "@plural/client";
 import { useEffect, useRef, type RefObject } from "react";
+import { isStray, requestKey } from "./shownRequest";
 
 /** The command a key gives this request, or null when the key is not one of its answers. */
 export function requestCommand(request: InboxRequest, key: string, approver: boolean): Command | null {
@@ -48,12 +49,17 @@ interface RequestKeys {
 export function useRequestKeys(keys: RequestKeys) {
   const latest = useRef(keys);
   latest.current = keys;
+  const shown = typeof keys.first === "object" ? requestKey(keys.first) : null;
+  const since = useRef(0);
+  useEffect(() => {
+    since.current = performance.now();
+  }, [shown]);
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       const { root, first, approver, send, onEdit, onType, onTrace } = latest.current;
       if (!bareKey(event, root.current)) return;
       const request = typeof first === "object" ? first : null;
-      const command = request === null ? null : requestCommand(request, event.key, approver);
+      const command = request === null || isStray(1, performance.now() - since.current) ? null : requestCommand(request, event.key, approver);
       if (command !== null) send(command);
       else if (request?.kind === "proposal" && event.key === "e") onEdit(request.proposal);
       else if (first === undefined && event.key === "t") onTrace();

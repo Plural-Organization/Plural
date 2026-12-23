@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { emptyState, type ApprovalView, type SessionState } from "@plural/client";
-import { Requests } from "../src/components/chat/Requests.tsx";
+import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
 import { MissionControl } from "../src/components/MissionControl.tsx";
 import { attachLive, missionCards, setTargets, type LiveSource } from "../src/state/mission.ts";
 import { waitingItems } from "../src/state/missionBridge.ts";
@@ -49,7 +49,7 @@ function shown(item: ApprovalView) {
   new PluralTray(noop, noop, noop).update({ items: waitingItems(missionCards()), strings: { allow: "Allow once", allowRead: "Allow reading", reject: "Reject", open: "Open the session", openPlural: "", mission: "", quick: "", nothing: "", waiting: "", quit: "" } });
   const tray = electron.menu.find((entry) => entry.submenu !== undefined)!;
   return {
-    session: text(renderToStaticMarkup(<Requests state={state} isHost meId="p_me" asks={[]} send={noop} answer={noop} />)),
+    session: text(renderToStaticMarkup(<Requests state={state} requests={waitingRequests(state, true, false, "p_me")} meId="p_me" asks={[]} send={noop} answer={noop} />)),
     mission: text(renderToStaticMarkup(<MissionControl mac onClose={noop} onOpen={noop} onOpenFolder={noop} onClone={noop} onJoin={noop} onQuickPrompt={noop} />)),
     tray: tray.label!,
     offers: tray.submenu!.map((entry) => entry.label).filter((label) => label !== undefined),

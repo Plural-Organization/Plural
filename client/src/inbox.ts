@@ -11,14 +11,15 @@ export type InboxRequest =
   | { kind: "handover"; id: string; offer: HandoverView }
   | { kind: "peer"; id: string; request: PeerRequestView };
 
-/** Everything in the session that waits for the host, in the order both clients show it. */
+/** Everything in the session that waits for the host, in the order it is shown: approvals first, for the agent
+ * stands still until they are answered and they end by themselves. */
 export function inboxRequests(state: SessionState): InboxRequest[] {
   return [
+    ...Object.values(state.approvals).map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval })),
     ...Object.values(state.join_requests).map((request): InboxRequest => ({ kind: "join", id: request.id, request })),
     ...Object.values(state.access_requests).map((request): InboxRequest => ({ kind: "access", id: request.participant_id, request })),
     ...Object.values(state.briefing_requests).map((request): InboxRequest => ({ kind: "briefing", id: request.id, request })),
     ...Object.values(state.peer_requests ?? {}).map((request): InboxRequest => ({ kind: "peer", id: request.id, request })),
-    ...Object.values(state.approvals).map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval })),
     ...Object.values(state.proposals).map((proposal): InboxRequest => ({ kind: "proposal", id: proposal.id, proposal })),
   ];
 }

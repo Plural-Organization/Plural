@@ -4,7 +4,7 @@ import { approvalChoices, approvalDecisionFor, defaultApprovalChoice, emptyState
 const call = { id: "ap1", folder: null, suggested_patterns: ["npm run*"] } as unknown as ApprovalView;
 const folder = { id: "ap2", folder: { folder: "/srv", write: false, broad: false } } as unknown as ApprovalView;
 
-test("requests come in one order: joins, access, briefings, approvals, proposals", () => {
+test("requests come in one order: approvals, joins, access, briefings, proposals", () => {
   const state = {
     ...emptyState(),
     proposals: { pr1: { id: "pr1" } },
@@ -13,9 +13,9 @@ test("requests come in one order: joins, access, briefings, approvals, proposals
     access_requests: { p_cleo: { participant_id: "p_cleo" } },
   } as unknown as SessionState;
   expect(inboxRequests(state).map((item) => [item.kind, item.id])).toEqual([
+    ["approval", "ap1"],
     ["join", "j1"],
     ["access", "p_cleo"],
-    ["approval", "ap1"],
     ["proposal", "pr1"],
   ]);
 });

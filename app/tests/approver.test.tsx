@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { SessionState } from "@plural/client";
-import { Requests } from "../src/components/chat/Requests.tsx";
+import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
 import { HandoverBanner } from "../src/components/chat/HandoverBanner.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
@@ -33,7 +33,7 @@ const state = {
 } as unknown as SessionState;
 
 const render = (over: { isHost?: boolean; approver?: boolean }) =>
-  renderToStaticMarkup(<Requests state={state} isHost={over.isHost ?? false} approver={over.approver ?? false} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
+  renderToStaticMarkup(<Requests state={state} requests={waitingRequests(state, over.isHost ?? false, over.approver ?? false, "p_me")} approver={over.approver ?? false} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
 
 test("an approver may allow once or refuse somebody else's call, and nothing that lasts", () => {
   const html = render({ approver: true });

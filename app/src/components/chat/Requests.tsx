@@ -7,6 +7,7 @@ import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon,
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
+import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
@@ -28,6 +29,7 @@ const Waiting = createContext(0);
  * the end of the card with the one that goes ahead last. */
 function Card({ icon, tone = "neutral", title, detail, actions, children }: { icon: ReactNode; tone?: "neutral" | "warning"; title: ReactNode; detail?: ReactNode; actions: ReactNode; children?: ReactNode }) {
   const waiting = useContext(Waiting);
+  const stray = useStrayClicks();
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root density="spacious" className="ask-banner">
@@ -43,7 +45,7 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
             {waiting > 1 ? <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs text-muted-foreground tabular-nums">{t("1 of {n}", { n: waiting })}</span> : null}
           </div>
           {children ? <div className="flex min-w-0 flex-col gap-2 ps-7.5">{children}</div> : null}
-          <div className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
+          <div onClickCapture={stray} className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
         </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
@@ -148,7 +150,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
   );
 }
 
-/** What waits for this person's answer, in the order it is shown and the keys answer it. */
+/** What waits for this person's answer. The session keeps the one on screen first (useKeepShown). */
 export function waitingRequests(state: SessionState, isHost: boolean, approver: boolean, meId: string | null): InboxRequest[] {
   return isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
 }
@@ -294,8 +296,7 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, isHost, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; isHost: boolean; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
-  const requests = waitingRequests(state, isHost, approver, meId);
+export function Requests({ state, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -317,7 +318,7 @@ export function Requests({ state, isHost, approver = false, meId = null, asks, s
           stack a card each and push the composer off the screen. The next one rises in its place. */}
       {requests.length > 0 ? (
         <Waiting.Provider value={requests.length}>
-          <Request key={`${requests[0].kind}:${requests[0].id}`} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+          <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
         </Waiting.Provider>
       ) : null}
     </>

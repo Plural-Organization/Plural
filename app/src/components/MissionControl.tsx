@@ -9,6 +9,7 @@ import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
 import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
+import { useStrayClicks } from "~/session/shownRequest";
 import { useShortcutKeys } from "~/state/shortcuts";
 import { agoPhrase, shell } from "~/platform";
 import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type CardApproval, type Status } from "~/state/mission";
@@ -444,6 +445,7 @@ function Failed({ text }: { text: string | null }) {
 
 function ApprovalBlock({ room, approval, more }: { room: string; approval: CardApproval; more: number }) {
   const { busy, failed, answer } = useAnswer();
+  const stray = useStrayClicks();
   // The whole command, never a clipped line: this is what the person allows.
   const subject = approval.folder ? approval.folder.folder : callText(approval.call).trim();
   return (
@@ -462,7 +464,7 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
           {warning}
         </p>
       ))}
-      <div className="flex items-center gap-1.5">
+      <div onClickCapture={stray} className="flex items-center gap-1.5">
         <Button size="xs" disabled={busy} onClick={() => answer(() => respond(room, approval.id, approval.folder ? "read" : "once"))}>
           {busy ? <Spinner size="xs" /> : null}
           {approval.folder ? t("Allow reading") : t("Allow once")}
@@ -498,6 +500,7 @@ function QuestionBlock({ question, more, onOpen }: { question: QuestionView; mor
 
 function JoinBlock({ room, request, more }: { room: string; request: JoinRequestView; more: number }) {
   const { busy, failed, answer } = useAnswer();
+  const stray = useStrayClicks();
   return (
     <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
       <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
@@ -505,7 +508,7 @@ function JoinBlock({ room, request, more }: { room: string; request: JoinRequest
         <span className="min-w-0 break-words">{t("{name} wants to join", { name: request.name })}</span>
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
       </p>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div onClickCapture={stray} className="flex flex-wrap items-center gap-1.5">
         <Button size="xs" disabled={busy} onClick={() => answer(() => decideJoin(room, request.id, "allow"))}>
           {busy ? <Spinner size="xs" /> : null}
           {t("Let in")}

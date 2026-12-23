@@ -47,6 +47,7 @@ import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
 import { answersItself, questionPrompt } from "~/session/questions";
 import { useSetupContext } from "~/state/context";
 import { TaskBanner, type TaskRun } from "./chat/AgentAsks";
+import { useKeepShown } from "~/session/shownRequest";
 import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
 import { useAttachments } from "~/session/useAttachments";
@@ -805,7 +806,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     terminal: (event) => toggleTerminal !== null && !event.repeat && onScreen() && root.current?.closest("[inert]") === null && toggleTerminal(),
   });
 
-  const requests = waitingRequests(state, isHost, approver, projection.meId);
+  const requests = useKeepShown(waitingRequests(state, isHost, approver, projection.meId));
   const questioned = questionsFor(state, projection.meId).length > 0 || session.asks.length > 0;
   const editProposal = (proposal: ProposalView) => setEditingProposalId(proposal.id);
   useRequestKeys({
@@ -889,7 +890,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           quote={quote}
           reply={reply}
           restore={restore}
-          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
+          banner={<Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
