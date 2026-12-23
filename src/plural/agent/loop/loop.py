@@ -246,6 +246,7 @@ class AgentLoop:
         # Whether somebody said so: the host's settings or the provider. Otherwise it is assumed.
         self._window_known = self._window is not None
         self._compact_requested = False
+        self._compacting = False
         self._compaction_failed = False
         self._verify_compaction = False
         self._runner = ToolRunner(
@@ -335,7 +336,9 @@ class AgentLoop:
         return limit if isinstance(limit, int) else None
 
     def request_compaction(self) -> None:
-        self._compact_requested = True
+        # One that is being made now is what they asked for.
+        if not self._compacting:
+            self._compact_requested = True
 
     @property
     def cache_ttl_s(self) -> float | None:
@@ -826,6 +829,15 @@ class AgentLoop:
     ) -> Compacted:
         """Summarize the older part of the conversation and keep the newest part as it is."""
         self._compact_requested = False
+        self._compacting = True
+        try:
+            return await self._compact_now(prompt, cancel, reason)
+        finally:
+            self._compacting = False
+
+    async def _compact_now(
+        self, prompt: UserTurn | None, cancel: asyncio.Event, reason: str
+    ) -> Compacted:
         first = self._conversation[0] if self._conversation else None
         previous = first.text if isinstance(first, SummaryTurn) else None
         start = 1 if previous is not None else 0

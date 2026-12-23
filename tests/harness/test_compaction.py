@@ -175,6 +175,23 @@ async def test_requested_compaction_applies_to_the_next_run(tmp_path: Path) -> N
     assert "two" in provider.requests[2].messages[1].content
 
 
+async def test_a_second_request_while_it_summarizes_is_the_same_one(tmp_path: Path) -> None:
+    provider = FakeProvider([reply("a"), reply("<summary>S</summary>"), reply("b")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(context_window=100_000))
+    await collect(loop, turn("one"))
+
+    class Pressed(NoHooks):
+        async def summary(self, history: Sequence[Message], previous: str | None) -> str | None:
+            loop.request_compaction()
+            return None
+
+    loop._hooks = Pressed()  # pyright: ignore[reportPrivateUsage]
+    loop.request_compaction()
+    assert len(compacted(await collect(loop, turn("two")))) == 1
+    provider.enqueue(reply("<summary>T</summary>"), reply("c"))
+    assert compacted(await collect(loop, turn("three"))) == []
+
+
 async def test_nothing_to_summarize_on_a_fresh_conversation(tmp_path: Path) -> None:
     provider = FakeProvider([reply("a")])
     loop = build(tmp_path, provider)
