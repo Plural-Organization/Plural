@@ -595,12 +595,7 @@ async def _assemble(
     code_mode = await _code_mode(tools)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     locks = FileLocks()
-    undo = FileUndo(
-        checkpoints_dir(state_dir, room),
-        workspace=workspace,
-        locks=locks,
-        prompt_id=lambda: None if (run := actor.state.run) is None else run.prompt_id,
-    )
+    undo = FileUndo(checkpoints_dir(state_dir, room), workspace=workspace, locks=locks)
     tool_ctx = ToolCtx(
         workspace=workspace,
         backend=LocalBackend(),

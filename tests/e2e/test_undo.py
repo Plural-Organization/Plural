@@ -7,21 +7,35 @@ import pytest
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import ApprovalRespond, FilesRestore, PromptSubmit
 from plural.protocol.events import ApprovalRequested, FilesRestored, PromptAccepted, RunEnded
-from plural.protocol.models import ApprovalDecision
+from plural.protocol.models import ApprovalDecision, ApprovalView, Delivery
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 
 
+async def ask(owner: Watcher, text: str, delivery: Delivery = Delivery.STEER) -> str:
+    await owner.client.send(PromptSubmit(text=text, delivery=delivery))
+    return (await owner.next(PromptAccepted)).prompt_id
+
+
+async def allow(owner: Watcher, asked: ApprovalView | None = None) -> None:
+    approval = asked or (await owner.next(ApprovalRequested)).approval
+    await owner.client.send(
+        ApprovalRespond(approval_id=approval.id, decision=ApprovalDecision.ONCE)
+    )
+
+
 async def work(owner: Watcher, text: str, approvals: int) -> str:
-    await owner.client.send(PromptSubmit(text=text))
-    prompt = (await owner.next(PromptAccepted)).prompt_id
+    prompt = await ask(owner, text)
     for _ in range(approvals):
-        approval = (await owner.next(ApprovalRequested)).approval
-        await owner.client.send(
-            ApprovalRespond(approval_id=approval.id, decision=ApprovalDecision.ONCE)
-        )
+        await allow(owner)
     await owner.next(RunEnded)
     return prompt
+
+
+async def back(owner: Watcher, prompt: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    await owner.client.send(FilesRestore(before_prompt_id=prompt))
+    event = await owner.next(FilesRestored)
+    return event.restored, event.left
 
 
 async def test_files_go_back_and_what_others_changed_stays(tmp_path: Path) -> None:
@@ -78,3 +92,60 @@ async def test_a_file_someone_changed_since_is_left_alone(tmp_path: Path) -> Non
         assert (event.restored, event.left) == (("b.txt",), ("a.txt",))
         assert (root / "a.txt").read_text() == "a teammate's\n"
         assert not (root / "b.txt").exists()
+
+
+async def test_a_message_sent_into_a_run_has_changes_of_its_own(tmp_path: Path) -> None:
+    code = """
+await edit(path="a.txt", old="one", new="two")
+await write(path="b.txt", content="new")
+"""
+    provider = FakeProvider(
+        [
+            use_tool("write", "c1", path="a.txt", content="one\n"),
+            use_tool("run_code", "c2", code=code),
+            reply("Done."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        root = tmp_path / "ws"
+        first = await ask(owner, "write it")
+        waiting = (await owner.next(ApprovalRequested)).approval
+        second = await ask(owner, "now change it")
+        await allow(owner, waiting)
+        await allow(owner)
+        await allow(owner)
+        await owner.next(RunEnded)
+        assert (root / "a.txt").read_text() == "two\n"
+        assert await back(owner, second) == (("a.txt", "b.txt"), ())
+        assert (root / "a.txt").read_text() == "one\n"
+        assert not (root / "b.txt").exists()
+        assert await back(owner, first) == (("a.txt",), ())
+        assert not (root / "a.txt").exists()
+
+
+async def test_a_message_that_waited_goes_back_without_those_answered_before_it(
+    tmp_path: Path,
+) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("write", "c1", path="a.txt", content="a"),
+            use_tool("write", "c2", path="b.txt", content="b"),
+            reply("Done."),
+            use_tool("write", "c3", path="c.txt", content="c"),
+            reply("Done."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await ask(owner, "write a")
+        waiting = (await owner.next(ApprovalRequested)).approval
+        last = await ask(owner, "write c when you are done", Delivery.FOLLOW_UP)
+        second = await ask(owner, "write b now")
+        await allow(owner, waiting)
+        await allow(owner)
+        await allow(owner)
+        await owner.next(RunEnded)
+        assert await back(owner, last) == (("c.txt",), ())
+        assert await back(owner, second) == (("b.txt",), ())
+        assert (tmp_path / "ws" / "a.txt").exists()

@@ -139,7 +139,7 @@ from plural.host.publisher import Publisher
 from plural.host.room_questions import PLURAL_PEER, RoomQuestions
 from plural.host.system import wait_until
 from plural.host.transport.base import Connection
-from plural.host.undo import FileUndo
+from plural.host.undo import FileUndo, given
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
@@ -2678,11 +2678,7 @@ class SessionActor:
             raise Conflict("this host keeps no earlier versions of files")
         if self._state.run is not None or self._state.queue:
             raise Conflict("stop the agent first: it may be changing these files now")
-        prompts = [
-            record.event.prompt_id
-            for record in await self._store.read()
-            if isinstance(record.event, PromptAccepted)
-        ]
+        prompts = given(await self._store.read())
         if before not in prompts:
             raise NotFound(f"no prompt {before} in this session")
         undone = await self._undo.back_before(set(prompts[prompts.index(before) :]), before)

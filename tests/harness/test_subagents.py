@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from tests.doubles import FakeProvider, reply, use_tool
@@ -41,6 +42,7 @@ def build(
     fast: FakeProvider | None,
     gate: StubGate,
     shells: Shells | None = None,
+    tool_ctx: ToolCtx | None = None,
 ) -> AgentLoop:
     (tmp_path / "a.txt").write_text("alpha\n")
     (tmp_path / "secrets.md").write_text("nope\n")
@@ -62,7 +64,7 @@ def build(
         tools=tools,
         gate=gate,
         context=ContextBuilder(agents=library),
-        tool_ctx=ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend()),
+        tool_ctx=tool_ctx or ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend()),
         ids=UlidGenerator(),
     )
     tool.attach(lambda: loop)
@@ -220,3 +222,40 @@ async def test_one_is_asked_more_with_what_it_knows(tmp_path: Path) -> None:
     said = [message.content for message in fast.requests[1].messages]
     assert "alpha is at a.txt:1" in said
     assert "no longer kept" in third.content
+
+
+async def test_what_one_changes_is_kept_under_the_prompt_it_was_asked_for(tmp_path: Path) -> None:
+    folder = tmp_path / ".agents" / "agents"
+    folder.mkdir(parents=True)
+    (folder / "writer.md").write_text(
+        "---\nname: writer\ndescription: Writes.\ntools: Write\n---\n\nYou write.\n"
+    )
+    kept: list[tuple[str | None, str]] = []
+
+    async def keep(
+        prompt_id: str | None,
+        path: Path,
+        before: bytes | None,
+        after: bytes,
+        write: Callable[[], Awaitable[None]],
+    ) -> None:
+        kept.append((prompt_id, path.name))
+        await write()
+
+    main = FakeProvider(
+        [
+            ask(agent="writer", task="write b"),
+            use_tool("write", "w1", path="b.txt", content="b"),
+            reply("wrote b"),
+            reply("ok"),
+            ask(agent="writer", task="and c", resume="ag_1"),
+            use_tool("write", "w2", path="c.txt", content="c"),
+            reply("wrote c"),
+            reply("ok"),
+        ]
+    )
+    ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend(), keep=keep)
+    loop = build(tmp_path, main, None, StubGate(), tool_ctx=ctx)
+    await collect(loop, turn("first"))
+    await collect(loop, turn("second"))
+    assert kept == [("pm_first", "b.txt"), ("pm_second", "c.txt")]

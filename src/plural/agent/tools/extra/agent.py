@@ -314,7 +314,8 @@ class AgentTool:
         spec, child, model = kept.spec, kept.loop, kept.model
         provenance = ctx.provenance or direct("p_host", Role.HOST)
         turn = UserTurn(
-            id=self._ids.new("pm_"),
+            # What it changes is part of the work on the room's prompt.
+            id=ctx.prompt_id or self._ids.new("pm_"),
             author=Actor(id=provenance.initiator_id, kind=ActorKind.AGENT, name="main agent"),
             provenance=provenance,
             text=task,

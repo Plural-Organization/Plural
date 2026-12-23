@@ -99,8 +99,26 @@ async def no_problems(_path: Path, _before: str, _after: str) -> str:
     return ""
 
 
+class Keep(Protocol):
+    """Does each writing of a file it is given, told what the file holds and what it will, and
+    for which prompt: the host keeps the first around it."""
+
+    async def __call__(
+        self,
+        prompt_id: str | None,
+        path: Path,
+        before: bytes | None,
+        after: bytes,
+        write: Callable[[], Awaitable[None]],
+    ) -> None: ...
+
+
 async def _only_write(
-    _path: Path, _before: bytes | None, _after: bytes, write: Callable[[], Awaitable[None]]
+    prompt_id: str | None,
+    path: Path,
+    before: bytes | None,
+    after: bytes,
+    write: Callable[[], Awaitable[None]],
 ) -> None:
     await write()
 
@@ -117,14 +135,12 @@ class ToolCtx:
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
     emit: Callable[[str], None] = _discard
-    # Does each writing of a file it is given, told what the file holds and what it will: the host
-    # keeps the first around it.
-    keep: Callable[[Path, bytes | None, bytes, Callable[[], Awaitable[None]]], Awaitable[None]] = (
-        _only_write
-    )
+    keep: Keep = _only_write
     # Told of each file after it is written, from what to what: says which problems that brought.
     problems: Callable[[Path, str, str], Awaitable[str]] = no_problems
     provenance: Provenance | None = None
+    # The prompt this call is part of the work on: the last one the agent was given.
+    prompt_id: str | None = None
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.
     span: Span | None = None
@@ -134,7 +150,13 @@ class ToolCtx:
     async def write_file(self, path: Path, before: bytes | None, after: bytes) -> None:
         """Changes a file, under its lock, from what it was found to hold."""
         work = asyncio.ensure_future(
-            self.keep(path, before, after, lambda: self.backend.write_file(path, after))
+            self.keep(
+                self.prompt_id,
+                path,
+                before,
+                after,
+                lambda: self.backend.write_file(path, after),
+            )
         )
         try:
             await asyncio.shield(work)

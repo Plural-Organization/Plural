@@ -8,7 +8,7 @@ An agent that went the wrong way leaves changes in many files. Git can discard t
 
 ## Decision
 
-- **What a file held is kept before the agent writes it**, by the file tools (`edit`, `multi_edit`, `write`) and under the prompt being worked on. Contents are stored once by their hash in `checkpoints/<room>` of the host's data folder, readable by the host's user only. They are never sent to the room.
+- **What a file held is kept before the agent writes it**, by the file tools (`edit`, `multi_edit`, `write`) and under the prompt being worked on: the last one the agent was given, so a message sent into a run has changes of its own. Contents are stored once by their hash in `checkpoints/<room>` of the host's data folder, readable by the host's user only. They are never sent to the room.
 - **Going back is per message and for the host only**, and not while the agent works.
 - **A change is noted once it is made.** What the file holds is kept, the file is written, then the change is noted with what it found and what it left. A write that fails leaves no note; if the computer goes down in between, the old contents are there and the file is left alone. A stop waits for the write it comes in.
 - **A file someone else changed is left alone and named.** Several people work in one folder: a file goes back only when it holds exactly what the agent last wrote, and only when nobody else wrote it between two changes of the agent. A change that found something other than what the last one left says somebody did. Their text is in every version since, so the file stays whole as it is, unless they had themselves put back what it would go back to. Going back to a message after their change still works.

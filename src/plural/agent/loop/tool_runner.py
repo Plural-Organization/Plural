@@ -44,6 +44,8 @@ class ToolRunner:
         self._timeout_s = timeout_s
         # The span tool calls open under: the run's, while one is going.
         self.span: Span | None = None
+        # The prompt they are part of the work on: the last one the model was given.
+        self.prompt_id: str | None = None
         self._nested_calls = 0
 
     def groups(self, calls: Sequence[ToolCallRequest]) -> list[list[ToolCallRequest]]:
@@ -192,6 +194,7 @@ class ToolRunner:
                             boxed=verdict.boxed,
                             emit=queue.put_nowait,
                             provenance=provenance,
+                            prompt_id=self.prompt_id,
                             cancel=cancel,
                             span=span,
                             call=partial(

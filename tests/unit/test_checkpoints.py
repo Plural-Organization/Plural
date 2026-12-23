@@ -28,12 +28,17 @@ class Agent:
         self.root.mkdir()
         self.prompt = "p1"
         locks, workspace = FileLocks(), Workspace.at(self.root)
-        self.undo = FileUndo(
-            base / "kept", workspace=workspace, locks=locks, prompt_id=lambda: self.prompt
-        )
-        self.ctx = ToolCtx(
+        self.undo = FileUndo(base / "kept", workspace=workspace, locks=locks)
+        self._ctx = ToolCtx(
             workspace=workspace, backend=LocalBackend(), locks=locks, keep=self.undo.keep
         )
+
+    def on(self, disk: LocalBackend) -> None:
+        self._ctx = replace(self._ctx, backend=disk)
+
+    @property
+    def ctx(self) -> ToolCtx:
+        return replace(self._ctx, prompt_id=self.prompt)
 
     async def write(self, path: str, content: str) -> None:
         await WriteTool().run(WriteArgs(path=path, content=content), self.ctx)
@@ -134,10 +139,9 @@ async def test_a_write_that_failed_is_no_change(tmp_path: Path) -> None:
     file = agent.root / "a.txt"
     file.write_text("one\n")
     await agent.edit("a.txt", "one", "two")
-    working, agent.ctx = agent.ctx, replace(agent.ctx, backend=FullDisk())
+    agent.on(FullDisk())
     with pytest.raises(OSError, match="No space left"):
         await agent.edit("a.txt", "two", "three")
-    agent.ctx = working
     assert await agent.back("p1") == Undone(restored=("a.txt",), left=())
     assert file.read_text() == "one\n"
 
@@ -176,7 +180,7 @@ async def test_a_change_the_agent_was_stopped_in_goes_back(tmp_path: Path) -> No
     file = agent.root / "a.txt"
     file.write_text("one\n")
     disk = SlowDisk()
-    agent.ctx = replace(agent.ctx, backend=disk)
+    agent.on(disk)
     change = asyncio.create_task(agent.edit("a.txt", "one", "two"))
     await asyncio.to_thread(disk.writing.wait, 10)
     change.cancel()

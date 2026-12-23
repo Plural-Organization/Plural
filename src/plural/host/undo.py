@@ -1,7 +1,7 @@
 """Puts the files the agent changed back to how they were before a prompt (ADR 0050)."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -11,6 +11,8 @@ import structlog
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.files import write_file
 from plural.agent.tools.base import FileLocks
+from plural.protocol.events import EventRecord, PromptDequeued, RunStarted
+from plural.protocol.models import DequeueReason
 from plural.storage.checkpoints import Checkpoints, PutBack, digest
 
 log = structlog.get_logger(__name__)
@@ -24,19 +26,27 @@ class Undone:
     left: tuple[str, ...]
 
 
+def given(records: Iterable[EventRecord]) -> list[str]:
+    """The prompts in the order the agent was given them, which is how its changes follow each
+    other: one sent into a run waits its turn."""
+    prompts: dict[str, None] = {}
+    for record in records:
+        match record.event:
+            case (
+                RunStarted(prompt_id=prompt_id)
+                | PromptDequeued(prompt_id=prompt_id, reason=DequeueReason.DELIVERED)
+            ) if prompt_id:  # A compaction is a run without one.
+                prompts[prompt_id] = None
+            case _:
+                pass
+    return list(prompts)
+
+
 class FileUndo:
-    def __init__(
-        self,
-        folder: Path,
-        *,
-        workspace: Workspace,
-        locks: FileLocks,
-        prompt_id: Callable[[], str | None],
-    ) -> None:
+    def __init__(self, folder: Path, *, workspace: Workspace, locks: FileLocks) -> None:
         self._folder = folder
         self._workspace = workspace
         self._locks = locks
-        self._prompt_id = prompt_id
         self._kept: Checkpoints | None = None
         # The list and its file are written by one at a time: calls of a turn run side by side.
         self._one = asyncio.Lock()
@@ -49,6 +59,7 @@ class FileUndo:
 
     async def keep(
         self,
+        prompt_id: str | None,
         path: Path,
         before: bytes | None,
         after: bytes,
@@ -56,7 +67,6 @@ class FileUndo:
     ) -> None:
         """Around the agent's writing of a file. What it held is kept first and the change noted
         last, so a write that fails leaves no note. A disk that refuses must not stop the work."""
-        prompt_id = self._prompt_id()
         if prompt_id is None or before == after:
             await write()
             return

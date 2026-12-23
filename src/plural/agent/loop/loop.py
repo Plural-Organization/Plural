@@ -489,6 +489,7 @@ class AgentLoop:
         self._conversation.extend(self._notes)
         self._notes.clear()
         self._append_prompt(prompt)
+        self._runner.prompt_id = prompt.id
         self._usage = Usage()
         self.spend("main", "", Usage(), uses=1)
         self._gate.begin_run()
@@ -613,6 +614,7 @@ class AgentLoop:
                 for message in queued:
                     provenance = merge(provenance, message.provenance)
                     self._append_prompt(message)
+                    self._runner.prompt_id = message.id
                 if queued:
                     # A guest's prompt that joined the run makes it a guest's from here on.
                     self._prompt = (self._sections(provenance), self._prompt[1])
