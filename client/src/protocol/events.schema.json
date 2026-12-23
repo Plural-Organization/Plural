@@ -1628,13 +1628,18 @@
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
+        "expired": {
+          "default": false,
+          "type": "boolean"
+        },
         "message": {
           "type": "string"
         }
       },
       "required": [
         "code",
-        "message"
+        "message",
+        "expired"
       ],
       "type": "object"
     },

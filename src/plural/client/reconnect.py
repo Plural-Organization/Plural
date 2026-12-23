@@ -54,6 +54,13 @@ class JoinLink:
         )
 
 
+def ran_out(error: ErrorInfo) -> bool:
+    """The token only ran out. A host from before 0.4.15 says so in words alone."""
+    return error.expired or (
+        error.code is ErrorCode.UNAUTHORIZED and error.message == "token expired"
+    )
+
+
 class SessionClient:
     def __init__(
         self,
@@ -98,7 +105,9 @@ class SessionClient:
                         if event is not None:
                             yield event
             except CommandRejected as error:
-                if error.error.code in FATAL:
+                if self._token is not None and ran_out(error.error) and self._goes_on():
+                    self._token = None
+                elif error.error.code in FATAL:
                     raise
             except (OSError, TimeoutError, WebSocketException):
                 pass
@@ -107,12 +116,18 @@ class SessionClient:
             await asyncio.sleep(delay)
             delay = min(delay * 2, MAX_DELAY_S)
 
+    def _goes_on(self) -> bool:
+        """Whether the room's link or a pass from the hub lets this person in without a token. A
+        one-time invite does not: it was spent the first time."""
+        return self._link.join is not None or self._hub is not None
+
     def _hello(self) -> SessionHello:
         return SessionHello(
             client=self._client,
             name=self._name,
             invite=None if self._token else self._link.invite,
-            join=None if self._token else self._link.join,
+            # Beside a token too: when that ran out, it lets the same person into an open room.
+            join=self._link.join,
             hub=self._hub(self._link.room, self._link.url)
             if self._hub and not self._token
             else None,

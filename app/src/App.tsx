@@ -259,13 +259,16 @@ export function App() {
     setChatAt(null);
     setActive(room);
   };
+  const unmount = (room: string) => {
+    setMounted((current) => current.filter((item) => item !== room));
+    if (active === room) setActive(null);
+  };
   const leave = (room: string) => {
     leaveJoined(room);
     // Gone from here: Ctrl+Tab and the recent rooms in ⌘K no longer offer it.
     forgetVisit(room);
     forgetParked(room);
-    setMounted((current) => current.filter((item) => item !== room));
-    if (active === room) setActive(null);
+    unmount(room);
   };
 
   // The host's seat of a joined room was taken over on this computer: the same room carries on, now hosted from here.
@@ -1353,7 +1356,9 @@ export function App() {
                       onHost={(host) => updateJoined(room, { host, seenAt: Date.now() })}
                       onOpenSettings={() => setSettings("ai")}
                       onClosed={(text) => {
-                        leave(room);
+                        // The room goes only with its pass. While that is kept, opening the room again asks to be let in.
+                        if (savedRooms().some((saved) => saved.room === room)) unmount(room);
+                        else leave(room);
                         setProblem(text);
                       }}
                       active={shown}

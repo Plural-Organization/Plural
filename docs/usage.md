@@ -59,7 +59,7 @@ plural rm <id>            # delete one
 
 A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
 
-The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the link you were given is still valid (a token lasts 24 hours) and the host is running.
+The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the host is running. After more than 24 hours away you wait at the door first: the host is asked to let you in again, and you come back as the same person.
 
 ### Fork a session
 
@@ -145,7 +145,7 @@ Anyone who opens it waits on a screen that says the host has to let them in. You
 | `v` | let them in as a viewer |
 | `n` | refuse |
 
-Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people, ten of them through the relay. After you let someone in they come back on their own for 24 hours without asking again.
+Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people, ten of them through the relay. After you let someone in they come back on their own for 24 hours without asking again. After a longer time away they ask once more, and your yes lets them back in as the same person.
 
 | Command | Does |
 |---|---|

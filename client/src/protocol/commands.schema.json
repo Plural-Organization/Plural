@@ -2157,6 +2157,10 @@
           ],
           "default": null
         },
+        "knock": {
+          "default": false,
+          "type": "boolean"
+        },
         "name": {
           "anyOf": [
             {

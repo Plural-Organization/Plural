@@ -1,11 +1,13 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from plural.core import joins, visibility
-from plural.core.errors import Conflict, NotFound, Unauthorized
+from plural.core.errors import Conflict, NotFound, TokenExpired, Unauthorized
 from plural.core.state import reduce
 from plural.host.gateway import Admission, Gateway, NeedsApproval
+from plural.host.hub_admission import participant_id_of
 from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.system import wait_until
 from plural.protocol.commands import ClientInfo, SessionHello
@@ -123,26 +125,34 @@ def test_the_room_link_names_its_code_and_can_be_replaced() -> None:
     assert len(link.code) >= 20
 
 
-def gateway(clock: Clock | None = None) -> Gateway:
+def signer() -> TokenSigner:
+    return TokenSigner(Ed25519PrivateKey.generate())
+
+
+def gateway(
+    clock: Clock | None = None,
+    *,
+    key: TokenSigner | None = None,
+    previous: dict[str, str] | None = None,
+) -> Gateway:
     ids = Ids()
     return Gateway(
         room="r_1",
-        signer=TokenSigner(
-            __import__(
-                "cryptography.hazmat.primitives.asymmetric.ed25519", fromlist=["x"]
-            ).Ed25519PrivateKey.generate()
-        ),
+        signer=key or signer(),
         invites=InviteBook(clock=Clock(), address=ADDRESS),
         link=RoomLink(code="CODE-1", address=ADDRESS),
         ids=ids,
         clock=clock or Clock(),
         token_ttl_s=3600,
+        previous_hosts=previous,
     )
 
 
-def hello(*, join: str | None = None, token: str | None = None) -> SessionHello:
+def hello(
+    *, join: str | None = None, token: str | None = None, knock: bool = False
+) -> SessionHello:
     client = ClientInfo(kind="tui", version="0.2.2")
-    return SessionHello(client=client, name="Dana", join=join, token=token)
+    return SessionHello(client=client, name="Dana", join=join, token=token, knock=knock)
 
 
 def test_the_room_link_asks_for_approval_by_default() -> None:
@@ -266,6 +276,73 @@ def test_a_token_that_ran_out_still_works_on_the_connection_it_let_in() -> None:
         doors.identify(token, SessionState(), bound="p_alia")
     with pytest.raises(Unauthorized, match="forged"):
         gateway(clock).identify(token, state, bound="p_alia")
+
+
+ALIA = Participant(id="p_alia", name="Alia", role=Role.VIEWER)
+
+
+def came_back_late(person: Participant = ALIA) -> tuple[Gateway, str, SessionState]:
+    clock = Clock()
+    doors = gateway(clock)
+    token = doors.issue(person)
+    clock.at = NOW + timedelta(days=2)
+    return doors, token, SessionState(participants={person.id: person})
+
+
+def test_someone_whose_token_ran_out_knocks_as_the_person_they_were() -> None:
+    doors, token, state = came_back_late()
+    asked = doors.admit(hello(token=token, join="CODE-1", knock=True), state)
+    # The name is the room's word, not the one the client says.
+    assert asked == NeedsApproval(name="Alia", client="tui 0.2.2", person=ALIA)
+    # Their link was replaced since: they were not removed, so the host is asked all the same.
+    assert doors.admit(hello(token=token, join="old", knock=True), state) == asked
+
+
+def test_a_client_nobody_looks_at_does_not_knock_with_a_token_that_ran_out() -> None:
+    doors, token, state = came_back_late()
+    with pytest.raises(TokenExpired) as refused:
+        doors.admit(hello(token=token), state)
+    info = refused.value.info()
+    assert (info.code, info.message, info.expired) == ("unauthorized", "token expired", True)
+
+
+def test_an_open_room_takes_them_back_at_once_by_its_link() -> None:
+    doors, token, state = came_back_late()
+    state = state.model_copy(update={"admission": AdmissionMode.OPEN})
+    back = doors.admit(hello(token=token, join="CODE-1"), state)
+    assert isinstance(back, Admission)
+    assert back.participant == ALIA
+    assert doors.identify(back.token, state) == ALIA
+    # A link that was withdrawn opens nothing.
+    assert isinstance(doors.admit(hello(token=token, join="old", knock=True), state), NeedsApproval)
+
+
+def test_a_token_that_ran_out_lets_no_removed_person_knock() -> None:
+    doors, token, _ = came_back_late()
+    with pytest.raises(Unauthorized, match="access revoked") as refused:
+        doors.admit(hello(token=token, join="CODE-1", knock=True), SessionState())
+    assert not refused.value.info().expired
+
+
+@pytest.mark.parametrize("person", [HOST_PARTICIPANT_ID, participant_id_of("acc_1")])
+def test_the_host_and_people_from_the_hub_come_back_another_way(person: str) -> None:
+    doors, token, state = came_back_late(Participant(id=person, name="Bek", role=Role.HOST))
+    with pytest.raises(TokenExpired):
+        doors.admit(hello(token=token, join="CODE-1", knock=True), state)
+
+
+def test_an_earlier_hosts_token_that_ran_out_is_no_proof_of_who_knocks() -> None:
+    clock, old = Clock(), signer()
+    token = gateway(clock, key=old).issue(ALIA)
+    state = SessionState(participants={ALIA.id: ALIA})
+    now = gateway(clock, previous={old.verifier.public_b64(): "p_was_host"})
+    with pytest.raises(Unauthorized, match="forged"):
+        now.admit(hello(token=token), state)
+    clock.at = NOW + timedelta(days=2)
+    with pytest.raises(TokenExpired):
+        now.admit(hello(token=token, join="CODE-1", knock=True), state)
+    with pytest.raises(Unauthorized, match="access revoked"):
+        now.admit(hello(token=token, join="CODE-1", knock=True), SessionState())
 
 
 async def test_a_wait_ends_by_the_clock_though_the_computer_slept(

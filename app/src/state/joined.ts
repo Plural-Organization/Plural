@@ -22,6 +22,8 @@ export interface Joined {
 
 const KEY = "plural.desktop.joined";
 const LIMIT = 12;
+/** A host gives a pass for a day at most. */
+const PASS_LIFE_MS = 86_400_000;
 
 function load(): Joined[] {
   try {
@@ -61,6 +63,8 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   const known = knownKey(link.room) ?? before?.link.key ?? null;
   const key = link.key !== null && (pass || known === null) ? link.key : known;
   if (pass && link.key !== null) trustKey(link.room, link.key);
+  // A pass that ran out would only knock at the host's door, and a new invite lets this person in at once.
+  if (link.invite !== null && savedRooms().some((item) => item.room === link.room && now - item.savedAt >= PASS_LIFE_MS)) forgetRoom(link.room);
   const entry: Joined = { room: link.room, link: { ...(keep ? before.link : link), key }, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
   // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
   const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);

@@ -341,6 +341,7 @@ export interface Envelope {
  */
 export interface ErrorInfo {
   code: ErrorCode;
+  expired: boolean;
   message: string;
 }
 /**

@@ -111,7 +111,8 @@ interface SessionViewProps {
   onRestart: () => Promise<void>;
   onDelete: () => void;
   onOpenSettings: () => void;
-  onClosed: (reason: string) => void;
+  /** The view has nothing more to show: why, or null when the person stopped waiting at the door. */
+  onClosed: (reason: string | null) => void;
   /** A hosted session: it was opened to people on other computers or closed to them, and its links are these now. */
   onReach?: (hosted: Hosted) => void;
   /** A hosted session: shown in a hub channel, which needs the relay. */
@@ -1172,7 +1173,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           )}
         </div>
       ) : null}
-      {waiting ? <Knocking host={hostName} room={link.room} pairing={projection.pairing} onLeave={onLeave} /> : null}
+      {waiting ? <Knocking host={hostName} room={link.room} pairing={projection.pairing} onLeave={onLeave ? () => closed.current(null) : undefined} /> : null}
       {hosted === null && onTakenOver !== undefined && !isHost && projection.ready && state.handover !== null && state.handover.participant_id === projection.meId ? (
         <TakeOverDialog offer={state.handover} state={state} address={session.address} send={send} onTakenOver={onTakenOver} {...(onSetup === undefined ? {} : { onSetup })} />
       ) : null}

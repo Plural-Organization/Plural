@@ -74,6 +74,9 @@ class SessionHello(Model):
     hub: HubProof | None = None
     device: DeviceProof | None = None
     token: str | None = None
+    # Someone is at the door: when their token ran out, the host is asked to let them in again. A
+    # client that only looks after its rooms leaves this out and is refused, so it never rings.
+    knock: bool = False
     since: int | None = Field(default=None, ge=0)
     # How many times the client saw the host's seat change hands: `since` counts in that host's log.
     handovers: int = Field(default=0, ge=0)

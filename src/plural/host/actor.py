@@ -45,6 +45,7 @@ from plural.core.errors import (
     Forbidden,
     Invalid,
     NotFound,
+    TryLater,
     Unauthorized,
 )
 from plural.core.ports import Clock, EventStore, IdGenerator
@@ -440,7 +441,7 @@ def _check_points(kind: BoardShape, points: tuple[float, ...]) -> None:
 class Knock:
     request_id: str
     connection: Connection
-    name: str
+    need: NeedsApproval
     timer: asyncio.TimerHandle
 
 
@@ -1588,6 +1589,10 @@ class SessionActor:
         ):
             self._hold(HubArrival(connection, envelope_id, hello, account, None))
             return True
+        fresh = isinstance(admission, NeedsApproval) or admission.token != hello.token
+        if fresh and self._desk is not None and self._desk.packed:
+            # A token given out now would be unknown to the successor.
+            raise Conflict(HANDING_OVER)
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
             return False
@@ -1806,13 +1811,13 @@ class SessionActor:
                 limit=self._max_pending_joins,
             )
         except Conflict as error:
-            raise Forbidden(str(error)) from error
+            raise TryLater(str(error)) from error
         await self._emit(asked)
         request_id = asked.request.id
         timer = asyncio.get_running_loop().call_later(
             self._join_timeout_s, self._inbox.put, JoinExpired(request_id)
         )
-        self._knocking[connection.id] = Knock(request_id, connection, need.name, timer)
+        self._knocking[connection.id] = Knock(request_id, connection, need, timer)
         self._publisher.deliver(connection, JoinPending(waiting=len(self._knocking)))
 
     def _take_knock(self, request_id: str) -> Knock | None:
@@ -1837,10 +1842,20 @@ class SessionActor:
             self._refuse(knock.connection, "the host did not let you in")
             return
         role = Role.VIEWER if decision is JoinDecision.VIEWER else Role.PARTICIPANT
-        try:
-            await self._welcome(
-                knock.connection, self._gateway.admit_approved(knock.name, role), since=None
+        person = knock.need.person
+        back = None if person is None else self._state.participants.get(person.id)
+        if back is not None and back.role is not role:
+            await self._emit(
+                ParticipantRoleChanged(participant_id=back.id, role=role), actor_id=host.id
             )
+            back = self._state.participants[back.id]
+        admission = (
+            Admission(back, self._gateway.issue(back))
+            if back is not None
+            else self._gateway.admit_approved(knock.need.name, role)
+        )
+        try:
+            await self._welcome(knock.connection, admission, since=None)
         except DomainError as error:
             self._refuse(knock.connection, str(error))
 

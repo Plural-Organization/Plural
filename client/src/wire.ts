@@ -12,9 +12,14 @@ const PAIRING_TIMEOUT_MS = 150_000;
 const MAX_PLAIN_BYTES = 3_100_000;
 
 export class CommandRejected extends Error {
-  constructor(readonly error: ErrorInfo) {
+  constructor(readonly error: Omit<ErrorInfo, "expired"> & Partial<ErrorInfo>) {
     super(`${error.code}: ${error.message}`);
   }
+}
+
+/** The pass into the room only ran out: its holder still belongs there. A host from before 0.4.15 says so in words alone. */
+export function ranOut(error: unknown): boolean {
+  return error instanceof CommandRejected && (error.error.expired === true || (error.error.code === "unauthorized" && error.error.message === "token expired"));
 }
 
 /** The host answered a knock with no: its reason is meant for the person, as it is. */

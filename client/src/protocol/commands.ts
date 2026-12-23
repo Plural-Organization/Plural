@@ -181,6 +181,7 @@ export interface SessionHello {
   hub?: HubProof | null;
   invite?: string | null;
   join?: string | null;
+  knock?: boolean;
   name?: string | null;
   since?: number | null;
   token?: string | null;

@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.core.bash import sandbox_env
-from plural.client.connection import CommandRejected
+from plural.client.connection import CommandRejected, Wire
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
@@ -32,6 +32,7 @@ from plural.protocol.commands import (
     HostHandoverReady,
     PermissionModeSet,
     PromptSubmit,
+    SessionHello,
 )
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import (
@@ -271,6 +272,38 @@ async def test_what_ended_during_a_handover_that_fell_through_is_told(room: Room
     while woken.via != "job":
         woken = await owner.next(PromptAccepted)
     assert "built" in woken.text
+
+
+async def test_a_packed_session_gives_out_no_token_the_successor_would_not_know(room: Room) -> None:
+    owner, alia, cleo = await offered(room)
+    await owner.client.send(AdmissionSet(mode=AdmissionMode.OPEN))
+    key = await asyncio.to_thread(load_or_create_host_key, room.tmp / "data_Bob" / "host_key")
+    now = datetime.now(UTC)
+    ran_out = TokenSigner(key).sign(
+        CapabilityClaims(
+            room=ROOM,
+            participant=person(cleo),
+            role=Role.PARTICIPANT,
+            iat=now - timedelta(days=2),
+            exp=now - timedelta(days=1),
+            jti="t_old",
+        )
+    )
+    link = JoinLink.parse(room.host.room_link.link)
+
+    async def back(join: str | None) -> None:
+        hello = SessionHello(client=CLIENT, name="Cleo", token=ran_out, join=join, knock=True)
+        async with await Wire.open(link.url, room=link.room, key=link.key) as wire:
+            await wire.request(hello, token=None)
+
+    await back(link.join)
+    await alia.client.send(
+        HostHandoverAnswer(accept=True, seal_key=SealKey().public_b64, host_key="k" * 43)
+    )
+    await alia.client.send(HostHandoverFetch(part=0))
+    # By the open room's link, or by the host's yes: either would be a new token.
+    assert await rejected(back(link.join)) is ErrorCode.CONFLICT
+    assert await rejected(back(None)) is ErrorCode.CONFLICT
 
 
 async def test_after_a_handover_the_old_key_vouches_for_nobody_new(room: Room) -> None:

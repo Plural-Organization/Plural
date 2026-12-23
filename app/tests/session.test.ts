@@ -1,16 +1,19 @@
 // What the page's session store does with the events a host sends: who it alerts, what it keeps across a
 // closed view, and what it refuses. The connection is faked at the client's event stream.
-import { CommandRejected, parseLink, SessionClient, type Event, type Role } from "@plural/client";
+import { CommandRejected, JoinRefused, parseLink, SessionClient, type Event, type Role } from "@plural/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
+import { forgetRoom } from "../src/lib/saved.ts";
 import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+import { joined } from "../src/state/joined.ts";
 
 vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
 vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
+vi.mock("../src/state/joined", () => ({ joined: vi.fn(() => []) }));
 vi.mock("../src/platform", () => ({ clientInfo: () => ({ kind: "desktop", version: "0.0.0" }) }));
 
 beforeEach(() => vi.stubGlobal("window", { location: { origin: "app://plural" } }));
@@ -102,6 +105,41 @@ async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
 test("a link that no longer works is explained, and a removed person is told so", async () => {
   expect(await refused("unauthorized")).toContain("expired or the host reset it");
   expect(await refused("forbidden")).toBe("The host removed you from this room.");
+});
+
+test("a pass that ran out is kept, also when nobody answered the knock; a removal takes it", async () => {
+  const end = async (error: Error, { waiting = false, link = "wss://relay.plrl.host/r_1?token=pass" } = {}) => {
+    vi.clearAllMocks();
+    vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+      yield* [] as never[];
+      this.projection.waiting = waiting;
+      throw error;
+    });
+    const over = vi.fn();
+    new SessionStore(parseLink(link), "Me", over).start();
+    await vi.waitFor(() => expect(over).toHaveBeenCalledOnce());
+    return { said: over.mock.calls[0]![0] as string, kept: vi.mocked(forgetRoom).mock.calls.length === 0 };
+  };
+  expect(await end(new CommandRejected({ code: "unauthorized", message: "token expired", expired: true }))).toMatchObject({ kept: true });
+  const unanswered = new JoinRefused("the host did not answer in time, ask them again");
+  expect(await end(unanswered, { waiting: true })).toEqual({ said: "The host did not answer in time, ask them again.", kept: true });
+  // Someone who was never in has no pass to keep, and neither has a device the computer turned away.
+  expect(await end(unanswered, { waiting: true, link: "wss://relay.plrl.host/r_1?join=code" })).toMatchObject({ kept: false });
+  expect(await end(new JoinRefused("this device has no host rights"))).toMatchObject({ kept: false });
+  expect(await end(new CommandRejected({ code: "unauthorized", message: "access revoked" }))).toMatchObject({ kept: false });
+});
+
+test("an opened room comes back by the link it was joined with, beside its pass", async () => {
+  const link = parseLink("wss://relay.plrl.host/r_1?join=code");
+  vi.mocked(joined).mockReturnValue([{ room: "r_1", link, host: null, name: "Me", joinedAt: 1, seenAt: 1 }]);
+  let hello: unknown;
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+    yield* [] as never[];
+    hello = await this["hello"]({ transcript: null, hostKey: null });
+  });
+  new SessionStore({ ...link, join: null, token: "pass" }, "Me", vi.fn()).start();
+  await vi.waitFor(() => expect(hello).toMatchObject({ token: "pass", join: "code", knock: true }));
+  vi.mocked(joined).mockReturnValue([]);
 });
 
 function offline() {

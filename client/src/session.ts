@@ -4,7 +4,7 @@ import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
 import { type DeviceKey, proveDevice } from "./device-proof";
-import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, ranOut, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
@@ -21,6 +21,8 @@ export interface SessionOptions {
   hub?: (room: string, url: string) => Promise<HubProof>;
   /** This device's key when the computer with `hostKey` gave it host rights (ADR 0039), or null. */
   device?: (hostKey: string) => Promise<DeviceKey | null>;
+  /** Somebody waits for this room to open: when their pass ran out, the host is asked to let them in again. A connection nobody looks at leaves this out, or it would ring at the host's door. */
+  knock?: boolean;
   /** What an earlier connection to this room knew: the client continues from its last event instead of replaying the history. */
   projection?: Projection;
 }
@@ -112,6 +114,8 @@ export class SessionClient implements Session {
             this.key = wire.hostKey;
             this.proven = true;
           }
+          // Whether this connection waits at the door is what the host says to its hello.
+          this.projection.waiting = false;
           const hello = await this.hello(wire);
           // Closed while connecting: saying hello would let in a person nobody is there to be, spending an invite.
           if (this.closed) return;
@@ -125,6 +129,11 @@ export class SessionClient implements Session {
               // A link with nothing else to come in with (one from remote control): the host's words are the answer.
               if (!this.link.invite && !this.link.join && !this.options.hub) throw new JoinRefused(error.error.message);
               throw new ConnectionClosed(error.error.message);
+            }
+            // A one-time invite was spent the first time; the room's link and a pass from the hub let this person in again.
+            if (ranOut(error) && this.token !== null && (this.link.join !== null || this.options.hub)) {
+              this.token = null;
+              throw new ConnectionClosed("token expired");
             }
             // Set before the status changes, so a status listener reads it.
             if (error instanceof CommandRejected) this.refused = error.error.message;
@@ -173,11 +182,13 @@ export class SessionClient implements Session {
       client: this.options.client,
       name: this.options.name,
       invite: this.token === null ? this.link.invite : null,
-      join: this.token === null ? this.link.join : null,
+      // Beside a token too: when that ran out, it lets the same person into an open room.
+      join: this.link.join,
       // Sent only when there is one: a host from before ADR 0025 refuses a field it does not know.
       ...(hub === null ? {} : { hub }),
       ...(device === null ? {} : { device }),
       token: this.token,
+      ...(this.token !== null && this.options.knock ? { knock: true } : {}),
       since: this.projection.ready ? this.projection.state.last_seq : null,
       handovers: this.projection.state.handovers,
     };

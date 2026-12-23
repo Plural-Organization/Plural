@@ -6,6 +6,7 @@ import {
   label,
   mentionsMe,
   JoinRefused,
+  ranOut,
   Projection,
   SessionClient,
   UnexpectedHost,
@@ -172,15 +173,17 @@ export class SessionStore {
   readonly snapshot = (): SessionView => this.view;
 
   start(): () => void {
-    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null };
+    const entry = joined().find((item) => item.room === this.link.room);
+    // The room's own link stays beside the pass, which runs out within a day of being away.
+    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null, join: this.link.join ?? entry?.link.join ?? null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
-    const channel = joined().find((item) => item.room === this.link.room)?.channel;
+    const channel = entry?.channel;
     this.viaChannel = channel !== undefined;
     // Through the hub a browser always offers its key: the host's own computer may pair it from the room (ADR 0039).
     const device = channel !== undefined && shell().kind === "browser" ? offeredDevice : hostDevice;
-    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device, knock: true, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
     this.client = client;
     if (before) this.replied = before.replied;
     this.update({
@@ -358,7 +361,7 @@ export class SessionStore {
       .catch((error: unknown) => {
         const text = messageOf(error);
         // Every command is refused from then on: said once, at the end, with no count.
-        if (isExpired(error)) this.update({ feed: { ...this.view.feed, items: this.view.feed.items.filter((item) => item.kind !== "notice" || item.text !== text) } });
+        if (ranOut(error)) this.update({ feed: { ...this.view.feed, items: this.view.feed.items.filter((item) => item.kind !== "notice" || item.text !== text) } });
         this.notify("danger", text);
       });
   };
@@ -477,7 +480,9 @@ export class SessionStore {
       this.update({ stranger: error.key });
       return;
     }
-    if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
+    // The pass is kept when it only ran out, also when the knock that followed brought nothing: it says who comes back.
+    const back = ranOut(error) || (error instanceof JoinRefused && this.token !== null && this.view.projection.waiting);
+    if (!back && error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
     this.onFatal(error instanceof CommandRejected ? describe(error, this.viaChannel) : messageOf(error));
@@ -544,11 +549,9 @@ function firstReply(room: string): boolean {
   return firstOf(REPLIED, room);
 }
 
-/** The host no longer takes this connection's token. A host from 0.4.15 on renews it in time; an older one may not. */
-const isExpired = (error: unknown): boolean => error instanceof CommandRejected && error.error.code === "unauthorized" && error.error.message === "token expired";
-
 function messageOf(error: unknown): string {
-  if (isExpired(error)) return t("Your sign-in to this session has expired. Open the session again.");
+  // On an open connection: a host from 0.4.15 on renews its token in time; an older one may not.
+  if (ranOut(error)) return t("Your sign-in to this session has expired. Open the session again.");
   if (error instanceof CommandRejected) {
     // An older host does not know a newer command and answers with its validation dump.
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
