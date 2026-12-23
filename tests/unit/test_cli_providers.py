@@ -158,6 +158,20 @@ async def test_a_tool_plural_does_not_have_goes_back_to_the_model(tmp_path: Path
     assert call.name == "shell"
 
 
+async def test_opencode_is_started_with_its_own_tools_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the person has set for their own use of it does not count here.
+    monkeypatch.setenv("OPENCODE_PERMISSION", '{"*":"allow"}')
+    seen = tmp_path / "seen"
+    cli = tmp_path / "opencode"
+    cli.write_text(f'#!/bin/sh\nprintf %s "$OPENCODE_PERMISSION" > {seen}\n')
+    cli.chmod(0o755)
+    with pytest.raises(ProviderError):
+        await run(OpencodeCliProvider(workspace=tmp_path, cli=str(cli)))
+    assert json.loads(seen.read_text()) == {"*": "deny"}
+
+
 def test_opencode_counts_the_cached_prompt_apart() -> None:
     provider = OpencodeCliProvider(workspace=Path(), cli=sys.executable)
     event = provider.parse(

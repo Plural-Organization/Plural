@@ -32,6 +32,10 @@ class OpencodeCliProvider(PromptCliProvider):
             ]
         )
 
+    def environment(self) -> dict[str, str]:
+        # It allows its own shell and file tools by default, and those pass no approval of Plural's.
+        return {"OPENCODE_PERMISSION": '{"*":"deny"}'}
+
     def parse(self, event: dict[str, object]) -> Event | None:
         kind = event.get("type")
         part = as_dict(event.get("part")) or {}
