@@ -9,9 +9,11 @@ import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
 import {
   approvalAskedBy,
+  approverRequests,
   compactionPoint,
   contextShare,
   displayName,
+  isApprover,
   kindOf,
   Projection,
   questionsFor,
@@ -64,9 +66,9 @@ export interface Card {
   /** What the agent does right now, as an English template ("Editing {thing}") and its value. Null when it is not running. */
   doing: Doing | null;
   people: Participant[];
-  /** Approvals this person may answer: all of them for the host, none for a guest. */
+  /** Approvals this person may answer: all of them for the host, those of others for a named approver, none for a guest. */
   approvals: CardApproval[];
-  /** Approvals waiting for someone else (the host), shown for a guest. */
+  /** Approvals waiting for someone else, the host as a rule. */
   waitingOnHost: number;
   questions: QuestionView[];
   /** People knocking to be let in; only the host is told of them. */
@@ -288,7 +290,8 @@ function cardOf(target: Target): Card {
   const state = projection.state;
   const isHost = projection.me?.role === "host";
   const all = Object.values(state.approvals);
-  const approvals = (isHost ? all : []).map((approval): CardApproval => ({ ...approval, askedBy: approvalAskedBy(state, approval) }));
+  const mine = isHost ? all : isApprover(state, projection.meId) ? approverRequests(state, projection.meId).flatMap((request) => (request.kind === "approval" ? [request.approval] : [])) : [];
+  const approvals = mine.map((approval): CardApproval => ({ ...approval, askedBy: approvalAskedBy(state, approval) }));
   const questions = questionsFor(state, projection.meId);
   const joins = Object.values(state.join_requests);
   const tool = borrowed ? runningTool(borrowed.feed) : (watcher?.tool ?? null);
@@ -301,7 +304,7 @@ function cardOf(target: Target): Card {
     doing: running ? doing(projection, tool, all.length > 0) : null,
     people: Object.values(state.participants).filter((person) => person.role !== "viewer" || person.connected),
     approvals,
-    waitingOnHost: isHost ? 0 : all.length,
+    waitingOnHost: all.length - approvals.length,
     questions,
     joins,
     isHost,

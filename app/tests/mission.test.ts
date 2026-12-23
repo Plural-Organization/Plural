@@ -3,7 +3,7 @@ vi.mock("~/platform", () => ({ clientInfo: () => ({}) }));
 vi.mock("~/lib/saved", () => ({ rememberRoom: vi.fn() }));
 vi.mock("~/lib/analytics", () => ({ trackCommand: vi.fn() }));
 
-import { SessionClient } from "@plural/client";
+import { emptyFeed, Projection, SessionClient } from "@plural/client";
 import { rememberRoom } from "~/lib/saved";
 import { attachLive, keepPlaces, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
 
@@ -29,6 +29,31 @@ describe("mission store", () => {
   afterEach(() => {
     setTargets([]);
     vi.useRealTimers();
+  });
+
+  it("shows a named approver the calls they may answer, and a guest how many wait for others", () => {
+    vi.useFakeTimers();
+    setTargets([{ room: "named", kind: "joined", link: () => null, name: "me", title: "t", place: "", updatedAt: 0 }]);
+    const projection = new Projection();
+    projection.ready = true;
+    projection.meId = "p_me";
+    const person = (id: string, role: string) => ({ id, name: id, role, connected: true });
+    const approval = (id: string, by: string) => ({ id, provenance: { initiator_id: by }, warnings: [], folder: null, host_only: false });
+    projection.state = {
+      ...projection.state,
+      participants: { p_me: person("p_me", "participant"), p_host: person("p_host", "host") },
+      approvers: ["p_me"],
+      approvals: { a1: approval("a1", "p_host"), a2: approval("a2", "p_me") },
+    } as unknown as typeof projection.state;
+    const source = { subscribe: () => () => undefined, snapshot: () => ({ projection, feed: emptyFeed(), connection: "online" }) } as unknown as LiveSource;
+    const detach = attachLive("named", source);
+    vi.advanceTimersByTime(200);
+    expect(missionCards()[0]).toMatchObject({ status: "approval", waitingOnHost: 1, approvals: [{ id: "a1" }] });
+    projection.state = { ...projection.state, approvers: [] };
+    setTargets([{ room: "named", kind: "joined", link: () => null, name: "me", title: "t", place: "", updatedAt: 0 }]);
+    vi.advanceTimersByTime(200);
+    expect(missionCards()[0]).toMatchObject({ approvals: [], waitingOnHost: 2 });
+    detach();
   });
 
   it("works the cards out a few times a second however fast a session's events come", () => {
