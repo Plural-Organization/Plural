@@ -797,6 +797,13 @@ class SessionActor:
                     await self._handle(message)
                 except Exception:
                     log.exception("actor.message_failed", message=type(message).__name__)
+                    if isinstance(message, Incoming):
+                        # Whoever asked would wait for an answer that never comes.
+                        failed = ErrorInfo(
+                            code=ErrorCode.INTERNAL,
+                            message="the host could not do this: its log says why",
+                        )
+                        self._publisher.ack(message.connection, message.envelope.id, failed)
         finally:
             for sweeper in sweepers:
                 sweeper.cancel()

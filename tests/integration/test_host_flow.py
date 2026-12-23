@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import sqlite3
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -128,6 +129,30 @@ def send(host: Host, connection: MemoryConnection, command: Command) -> str:
     envelope = connection.command(command)
     host.inbox.put(Incoming(connection, envelope))
     return envelope.id
+
+
+async def test_a_command_that_fails_in_the_host_is_answered(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+
+    async def full(*_: object, **__: object) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host.store, "append", full)
+        lost = send(host, owner, PromptSubmit(text="check the notes"))
+        await eventually(lambda: owner.ack_for(lost))
+    answer = owner.ack_for(lost)
+    assert answer is not None
+    assert answer.error is not None
+    assert answer.error.code is ErrorCode.INTERNAL
+    again = send(host, owner, PromptSubmit(text="check the notes"))
+    await eventually(lambda: owner.ack_for(again))
+    taken = owner.ack_for(again)
+    assert taken is not None
+    assert taken.error is None
 
 
 async def test_guest_proposal_to_approved_tool_call(host: Host) -> None:
