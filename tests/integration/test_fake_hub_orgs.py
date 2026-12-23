@@ -359,6 +359,7 @@ def test_a_hub_without_payments_says_which_limits_apply_and_sells_nothing() -> N
     found = hub.send("a_own", "GET", path).json()
     assert (found["available"], found["subscription"]) == (False, None)
     assert found["source"] in ("free", "trial")
+    assert found["rooms"] == 0
     assert hub.send("a_mem", "GET", path).status_code == 403
     reply = hub.send("a_own", "POST", f"{path}/checkout", {"interval": "month"})
     assert (reply.status_code, reply.json()["error"]["code"]) == (503, "billing_off")

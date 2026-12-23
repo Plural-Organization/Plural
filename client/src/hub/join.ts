@@ -16,8 +16,9 @@ export function freshNonce(): string {
 
 /** When the hub gave the pass, in seconds. The host checks a join by the hub's clock, and this computer's may be wrong. */
 function givenAt(roomPass: string): number {
-  const claims = JSON.parse(new TextDecoder().decode(fromBase64url(roomPass.split(".")[0]))) as { iat: string };
-  return Math.floor(Date.parse(claims.iat) / 1000);
+  const [claims = ""] = roomPass.split(".");
+  const { iat } = JSON.parse(new TextDecoder().decode(fromBase64url(claims))) as { iat: string };
+  return Math.floor(Date.parse(iat) / 1000);
 }
 
 export function roomJoinMessage(url: string, room: string, timestamp: number, nonce: string): string {

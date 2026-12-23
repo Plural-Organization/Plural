@@ -2041,6 +2041,7 @@ export interface OrgAssistantUpdate {
 export interface OrgBilling {
   available: boolean;
   contributors: number;
+  rooms: number | null;
   source: AccessSource;
   subscription: OrgSubscription | null;
   until: string | null;
@@ -2055,6 +2056,7 @@ export interface OrgSubscription {
   interval: BillingInterval;
   status: SubscriptionStatus;
   units: number;
+  yours: boolean | null;
 }
 /**
  * How a person shows in one organization. Only the fields sent change; all but `name`

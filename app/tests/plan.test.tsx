@@ -9,10 +9,10 @@ vi.mock("~/state/hub", () => ({ hub: vi.fn(), useBilling: vi.fn() }));
 vi.mock("~/i18n", async () => ({ lang: () => "en", ...(await import("./i18nMock.ts")) }));
 
 const END = "2027-01-15T12:00:00Z";
-const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscription", until: END, subscription: { status: "active", interval: "year", units: 4, current_period_end: END, cancel_at_period_end: false, ...over } });
+const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscription", until: END, subscription: { status: "active", interval: "year", units: 4, current_period_end: END, cancel_at_period_end: false, yours: true, ...over } });
 
 function render(billing: Partial<OrgBilling> = {}, props: Partial<PlanCardProps> = {}) {
-  const full: OrgBilling = { available: true, source: "free", until: null, contributors: 4, subscription: null, ...billing };
+  const full: OrgBilling = { available: true, source: "free", until: null, contributors: 4, rooms: null, subscription: null, ...billing };
   return renderToStaticMarkup(<PlanCard billing={full} plan="team_free" owner busy={false} onPay={() => undefined} onManage={() => undefined} {...props} />);
 }
 

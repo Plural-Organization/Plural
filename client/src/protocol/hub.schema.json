@@ -3455,6 +3455,18 @@
           "minimum": 0,
           "type": "integer"
         },
+        "rooms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "source": {
           "$ref": "#/$defs/AccessSource"
         },
@@ -3487,6 +3499,7 @@
         "source",
         "until",
         "contributors",
+        "rooms",
         "subscription"
       ],
       "type": "object"
@@ -3780,6 +3793,17 @@
         "units": {
           "minimum": 1,
           "type": "integer"
+        },
+        "yours": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -3787,7 +3811,8 @@
         "interval",
         "units",
         "current_period_end",
-        "cancel_at_period_end"
+        "cancel_at_period_end",
+        "yours"
       ],
       "type": "object"
     },

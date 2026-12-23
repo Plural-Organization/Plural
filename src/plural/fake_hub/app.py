@@ -317,7 +317,7 @@ class FakeHub:
     def _open_channels(self, organization_id: str) -> int:
         return sum(c.archived_at is None for c in self._channels(organization_id))
 
-    def _active_rooms(self, organization_id: str, other_than: str) -> int:
+    def _active_rooms(self, organization_id: str, other_than: str | None = None) -> int:
         channels = {c.id for c in self._channels(organization_id)}
         return sum(
             room.channel_id in channels
@@ -432,6 +432,7 @@ class FakeHub:
                 source=source,
                 until=ends if source == AccessSource.TRIAL else None,
                 contributors=self._contributors(organization_id),
+                rooms=self._active_rooms(organization_id),
             )
         )
 

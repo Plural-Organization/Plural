@@ -18,10 +18,14 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `PATCH /v1/orgs/{organization}` — rename or set the logo (owner). Only the fields sent change and
   `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
   characters, returned in the organization record;
-- `GET /v1/orgs/{organization}/billing` — which limits apply, why and until when, and the subscription
-  (owner or admin); `POST …/billing/checkout` and `POST …/billing/portal` answer with a page of the
-  payment provider to open (owner, ADR 0042). `409 subscribed` when there is a subscription already,
-  `409 not_subscribed` when there is none to manage, `503 billing_off` on a hub that takes no payments.
+- `GET /v1/orgs/{organization}/billing` — which limits apply, why and until when, the shared sessions
+  they count (`rooms`), and the subscription (owner or admin). `subscription.yours` says whether the
+  person asking is the one who pays: a new owner is not, until they subscribe themselves. A hub that
+  does not say yet leaves both `null`;
+- `POST …/billing/checkout` (owner) and `POST …/billing/portal` (whoever pays, also once they are no
+  longer the owner or a member) answer with a page of the payment provider to open (ADR 0042).
+  `409 subscribed` when there is a subscription already, `409 not_subscribed` when there is none of
+  theirs to manage, `503 billing_off` on a hub that takes no payments.
   An organization whose subscription would renew cannot be deleted: `409 subscription_active`;
 - `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
   list, change a role or billing role, remove or leave; `agent_writes_context` lets that member's
