@@ -300,7 +300,8 @@ class McpServerView(Model):
     status: McpStatus
     tools: int = 0
     error: str | None = None
-    # What it runs or reaches: the command and its arguments, or the url. Never env or headers.
+    # What a server of the workspace runs or reaches: the command and its arguments, or the url,
+    # with the secrets in it masked. Never env or headers, and empty for the host's own servers.
     launch: str = ""
 
 

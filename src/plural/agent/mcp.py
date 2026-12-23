@@ -32,6 +32,7 @@ from plural.agent.tools.truncation import truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
 from plural.security.locks import lock as take_lock
 from plural.security.private import owner_only
+from plural.security.secrets import MASK, MIN_SECRET_LENGTH, SECRET_ENV_NAME
 
 if TYPE_CHECKING:
     from mcp import Client
@@ -51,6 +52,21 @@ STDERR_TAIL: Final = 4096
 # What the SDK says for any refusal over HTTP that carries no JSON-RPC error of its own.
 HTTP_REFUSED: Final = "Server returned an error response"
 UNSAFE: Final = re.compile(r"[^A-Za-z0-9_-]")
+# The names of options, variables, headers and query fields whose value is a secret.
+_SECRET_NAME: Final = rf"(?:{SECRET_ENV_NAME.pattern}|AUTH|PASS|PWD|(?<![A-Z])PAT(?![A-Z]))"
+SECRET_OPTION: Final = re.compile(rf"(?=[\w.-]*?{_SECRET_NAME})-[\w.-]++", re.IGNORECASE)
+AUTH_SCHEME: Final = r"(?:Bearer|Basic|Token)\s+"
+# `--api-key=x`, `API_KEY=x`, `?apiKey=x`, `"apiKey": "x"`, `Authorization: Bearer x`. The value
+# ends where a shell would go on to another command: what a server runs is never masked with it.
+NAMED_SECRET: Final = re.compile(
+    rf"""(?<![\w.-])(?=[\w.-]*?{_SECRET_NAME})([\w.-]++["']?\s*+[:=]\s*+["']?(?:{AUTH_SCHEME})?)"""
+    r"""([^\s"'`;|&<>()]+)""",
+    re.IGNORECASE,
+)
+# The password of an address, or the token that stands in its place.
+LOGIN: Final = re.compile(r"(://(?:[^\s/?#@:]*:)?)([^\s/?#]+)(?=@)")
+ORIGIN: Final = re.compile(r"(\w+://)?(?:[^/?#]*@)?([^/?#]*).*", re.DOTALL)
+LAUNCH_SHOWN: Final = 500
 BROWSER_SERVER: Final = "playwright"
 PLAYWRIGHT_MCP: Final = "@playwright/mcp@0.0.83"
 BUILTINS_OFF: Final = "disabledBuiltins"
@@ -95,17 +111,43 @@ class ServerSpec(BaseModel):
 
     @property
     def secrets(self) -> tuple[str, ...]:
-        return tuple(
-            value for value in (*self.env.values(), *self.headers.values()) if len(value) >= 8
-        )
+        """What the room must never see: the values of env and headers, and what the command line
+        or the address holds of that kind. A token goes without the `Bearer` before it."""
+        given = (*self.env.values(), *self.headers.values(), *_masked(self._launch())[1])
+        bare = (re.sub(f"^{AUTH_SCHEME}", "", value, flags=re.IGNORECASE) for value in given)
+        return tuple(value for value in bare if len(value) >= MIN_SECRET_LENGTH)
+
+    def _launch(self) -> list[str]:
+        return [self.url] if self.url else [self.command or "", *self.args]
 
     def where(self) -> str:
-        return self.url or " ".join([self.command or "", *self.args]).strip()
+        """What it runs or reaches, with the secrets in it masked."""
+        return " ".join(_masked(self._launch())[0]).strip()
 
     def digest(self) -> str:
         """Names this exact configuration: a saved tool list is only good for the same one."""
         launch = self.model_dump(exclude={"disabled"}, exclude_defaults=True)
         return hashlib.sha256(json.dumps(launch, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _masked(launch: Iterable[str]) -> tuple[list[str], list[str]]:
+    """A command line, or an address, without its secrets, and the secrets."""
+    shown, secrets = list[str](), list[str]()
+
+    def mask(found: re.Match[str]) -> str:
+        secrets.append(found[2])
+        return found[1] + MASK
+
+    expected = False
+    for part in launch:
+        if expected and not part.startswith("--"):
+            secrets.append(part)
+            shown.append(MASK)
+            expected = False
+        else:
+            shown.append(LOGIN.sub(mask, NAMED_SECRET.sub(mask, part)))
+            expected = SECRET_OPTION.fullmatch(part) is not None
+    return shown, secrets
 
 
 def read_tool_cache(path: Path) -> dict[str, list[ToolInfo]]:
@@ -301,6 +343,9 @@ class _Server:
     nap: asyncio.Task[None] | None = None
 
     def view(self) -> McpServerView:
+        # Everybody in the room gets this, so what a server runs is said only of the workspace's
+        # own, which the host has to judge before enabling them.
+        launch = self.spec.where() if self.scope is SkillScope.PROJECT else ""
         return McpServerView(
             name=self.name,
             transport=self.spec.transport,
@@ -308,7 +353,7 @@ class _Server:
             status=self.status,
             tools=len(self.tools),
             error=self.error,
-            launch=self.spec.where()[:500],
+            launch=launch if len(launch) <= LAUNCH_SHOWN else f"{launch[: LAUNCH_SHOWN - 1]}…",
         )
 
 
@@ -804,8 +849,12 @@ def _describe(failure: BaseException, *, url: str | None = None, said: str | Non
     if said:
         # "Connection closed" alone says nothing: the server's own last line says what broke.
         text = f"{text}: {said}"
-    elif url and text == HTTP_REFUSED:
-        text = f"{url} did not answer as an MCP server; check the address and the token"
+    elif url:
+        # Its path and query stay out: either may hold the token.
+        origin = ORIGIN.sub(r"\1\2", url, count=1)
+        text = text.replace(url, origin)
+        if text == HTTP_REFUSED:
+            text = f"{origin} did not answer as an MCP server; check the address and the token"
     return text[:300]
 
 

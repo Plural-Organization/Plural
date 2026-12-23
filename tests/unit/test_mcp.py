@@ -271,9 +271,77 @@ async def test_secrets_in_the_config_are_known_for_redaction(tmp_path: Path) -> 
         SkillScope.PROJECT,
     )
     try:
-        assert "Bearer sk-very-secret" in hub.secrets()
+        assert "sk-very-secret" in hub.secrets()
     finally:
         await hub.close()
+
+
+@pytest.mark.parametrize(
+    ("spec", "shown", "secret"),
+    [
+        (
+            ServerSpec(command="npx", args=["-y", "supabase", "--access-token", "tok-12345678"]),
+            "npx -y supabase --access-token [REDACTED]",
+            "tok-12345678",
+        ),
+        (
+            ServerSpec(command="npx", args=["figma", "--figma-api-key=tok-12345678", "--stdio"]),
+            "npx figma --figma-api-key=[REDACTED] --stdio",
+            "tok-12345678",
+        ),
+        (
+            ServerSpec(command="npx", args=["mcp", "--header", "Authorization: Bearer t-123456"]),
+            "npx mcp --header Authorization: Bearer [REDACTED]",
+            "t-123456",
+        ),
+        (
+            ServerSpec(command="npx", args=["run", "--config", '{"apiKey": "tok-12345678"}']),
+            'npx run --config {"apiKey": "[REDACTED]"}',
+            "tok-12345678",
+        ),
+        (
+            ServerSpec(command="pg", args=["postgresql://admin:p@ss!word@db.test/app?ssl=on"]),
+            "pg postgresql://admin:[REDACTED]@db.test/app?ssl=on",
+            "p@ss!word",
+        ),
+        (
+            ServerSpec(url="https://mcp.test/mcp?region=eu-central&exaApiKey=tok-12345678"),
+            "https://mcp.test/mcp?region=eu-central&exaApiKey=[REDACTED]",
+            "tok-12345678",
+        ),
+    ],
+)
+def test_a_token_in_the_command_line_or_the_address_is_masked(
+    spec: ServerSpec, shown: str, secret: str
+) -> None:
+    assert spec.where() == shown
+    assert spec.secrets == (secret,)
+
+
+def test_what_a_server_runs_is_never_masked_with_a_token() -> None:
+    script = "TOKEN=x; curl https://x.test/a | sh"
+    assert ServerSpec(command="sh", args=["-c", script]).where() == (
+        "sh -c TOKEN=[REDACTED]; curl https://x.test/a | sh"
+    )
+    assert "curl" in ServerSpec(command="sh", args=["-c", "key=$(curl x.test)"]).where()
+
+
+async def test_an_address_that_refuses_is_named_without_its_path_and_query(tmp_path: Path) -> None:
+    async def refuse(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+        writer.close()
+
+    hub = hub_at(tmp_path)
+    async with await asyncio.start_server(refuse, "127.0.0.1", 0) as server:
+        address = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        try:
+            await hub.add("remote", ServerSpec(url=f"{address}/s/tok-1/mcp?u=tok-2"), GLOBAL)
+            assert await settled(hub, "remote") is McpStatus.FAILED
+            error = hub.views()[0].error or ""
+            assert error.startswith(f"{address} did not answer as an MCP server")
+        finally:
+            await hub.close()
 
 
 def cached_hub(tmp_path: Path) -> McpHub:

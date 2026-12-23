@@ -1,5 +1,10 @@
 import asyncio
+import io
+import sqlite3
 import sys
+import tarfile
+from contextlib import AbstractAsyncContextManager, closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -10,9 +15,12 @@ from plural.client.connection import CommandRejected
 from plural.protocol.commands import ApprovalRespond, McpAdd, McpToggle, PromptSubmit
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import ApprovalRequested, McpChanged, RunEnded, ToolEnded
-from plural.protocol.models import ApprovalDecision, McpStatus
+from plural.protocol.models import ApprovalDecision, McpStatus, SkillScope
+from plural.storage.handover import DATABASE, HandoverManifest, pack
+from plural.storage.sessions import fork_session, session_path
+from plural.storage.sqlite_store import SqliteEventStore
 from tests.doubles import FakeProvider, reply
-from tests.e2e.support import Watcher, running_session
+from tests.e2e.support import Session, Watcher, running_session
 
 ECHO = str(Path(__file__).parents[1] / "fixtures" / "echo_mcp.py")
 
@@ -79,13 +87,81 @@ async def test_secrets_given_with_a_server_stay_out_of_the_room(tmp_path: Path) 
             McpAdd(
                 name="echo",
                 command=sys.executable,
-                args=(ECHO,),
+                args=(ECHO, "--access-token", "tok-in-the-args-456"),
                 env={"ECHO_TOKEN": "tok-very-secret-123"},
             )
         )
         await ready(guest, "echo")
-        assert "tok-very-secret-123" not in guest.client.projection.state.model_dump_json()
-        assert "tok-very-secret-123" in (tmp_path / "ws" / ".mcp.json").read_text()
+        # What a workspace server runs is told; a server of the host's own is only named.
+        await owner.client.send(
+            McpAdd(name="own", command=sys.executable, args=(ECHO,), scope=SkillScope.GLOBAL)
+        )
+        await ready(guest, "own")
+        servers = guest.client.projection.state.mcp
+        assert [server.launch for server in servers] == [
+            f"{sys.executable} {ECHO} --access-token [REDACTED]",
+            "",
+        ]
+        got = "".join(event.model_dump_json() for event in guest.events)
+        for secret in ("tok-very-secret-123", "tok-in-the-args-456"):
+            assert secret not in got
+            assert secret in (tmp_path / "ws" / ".mcp.json").read_text()
+
+
+async def test_a_token_an_older_version_stored_does_not_come_back(tmp_path: Path) -> None:
+    data, room, secret = tmp_path / "data", "r_an_old_log", "tok-in-an-old-log"
+
+    def opened() -> AbstractAsyncContextManager[Session]:
+        return running_session(
+            tmp_path, relayed=False, provider=FakeProvider(), overrides={"room": room}
+        )
+
+    async with opened() as session:
+        await session.owner()
+    # As 0.4.14 wrote it: the line as it was typed, and the error that quotes it.
+    old = (
+        '{"type":"mcp.changed","servers":[{"name":"db","transport":"stdio","scope":"global",'
+        f'"status":"failed","tools":3,"error":"no {secret}","launch":"db --key {secret}"}}]}}'
+    )
+    with closing(sqlite3.connect(session_path(data, room))) as log:
+        log.execute(
+            "INSERT INTO events (id, ts, actor_id, type, payload) VALUES (?, ?, ?, ?, ?)",
+            ("e_old", datetime.now(UTC).isoformat(), "p_host", "mcp.changed", old),
+        )
+        log.execute("UPDATE meta SET value = '2' WHERE key = 'schema_version'")
+        log.commit()
+    fork_session(data, room, "r_forked_log", now=datetime.now(UTC))
+
+    async with opened() as session:
+        guest = await session.guest("Alia")
+        assert secret not in "".join(event.model_dump_json() for event in guest.events)
+        # What `history.get` and a client that comes back are sent.
+        replayed = "".join(r.model_dump_json() for r in await session.host.store.read())
+        assert '"name":"db"' in replayed
+        assert secret not in replayed
+        blob = pack(
+            data,
+            HandoverManifest(
+                room=room,
+                last_seq=1,
+                host_key="",
+                host_name="Host",
+                former_host_id="p_old",
+                successor_id="p_new",
+                successor_name="Alia",
+                created_at=datetime.now(UTC),
+                database_sha256="",
+            ),
+        )
+    with tarfile.open(fileobj=io.BytesIO(blob)) as archive:
+        database = archive.extractfile(DATABASE)
+        assert database is not None
+        assert secret.encode() not in database.read()
+    forked = await SqliteEventStore.open(session_path(data, "r_forked_log"))
+    try:
+        assert all(secret not in record.model_dump_json() for record in await forked.read())
+    finally:
+        await forked.close()
 
 
 async def test_the_agent_connects_a_server_once_the_host_says_yes(tmp_path: Path) -> None:
