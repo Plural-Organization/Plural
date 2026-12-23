@@ -6,6 +6,7 @@ asked: what the chosen mode does not allow is refused, and named at the end."""
 import asyncio
 import json
 import os
+import signal
 import socket
 import sys
 from contextlib import suppress
@@ -25,6 +26,10 @@ if TYPE_CHECKING:
 
 FAILED: Final = 1
 TIMED_OUT: Final = 124
+# What ends a job or closes a terminal, where the system has it. Ctrl+C is asyncio's own.
+ENDING: Final = tuple(
+    number for name in ("SIGTERM", "SIGHUP") if (number := getattr(signal, name, None)) is not None
+)
 
 
 class Allow(StrEnum):
@@ -77,6 +82,22 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def _end_on_signals(received: list[int]) -> None:
+    """A signal that ends this process stops the task first, so nothing it started outlives it."""
+    loop, task = asyncio.get_running_loop(), asyncio.current_task()
+
+    def stop(number: int) -> None:
+        if task is not None and not received:
+            received.append(number)
+            task.cancel()
+
+    for number in ENDING:
+        # One ignored, as nohup ignores the end of the terminal, stays ignored.
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            with suppress(NotImplementedError):  # Windows
+                loop.add_signal_handler(number, stop, number)
 
 
 def _idle(state: SessionState) -> bool:
@@ -242,12 +263,17 @@ def run(
     settings = HostSettings(**options).model_copy(update={"relay_url": None, "mcp_url": None})
     configure_logging(settings.state_dir / "logs" / "run.log")
 
+    received: list[int] = []
+
     async def within() -> Outcome:
+        _end_on_signals(received)
         async with asyncio.timeout(timeout * 60):
             return await carry_out(with_agent(settings), text, allow)
 
     try:
         outcome = asyncio.run(within())
+    except asyncio.CancelledError:
+        raise typer.Exit(128 + received[0]) from None
     except TimeoutError:
         _say(f"gave up after {timeout:g} minutes")
         raise typer.Exit(TIMED_OUT) from None

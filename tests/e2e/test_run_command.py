@@ -2,7 +2,11 @@
 
 import asyncio
 import json
+import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -125,6 +129,44 @@ async def test_a_session_keeps_its_own_mode_however_the_task_ends(tmp_path: Path
     with pytest.raises(asyncio.CancelledError):
         await task
     assert await mode_of(tmp_path / "data", room) is PermissionMode.DEFAULT
+
+
+def started(tmp_path: Path, *arguments: str) -> "subprocess.Popen[str]":
+    """`plural run` as a script starts it, on the demo agent."""
+    (tmp_path / "ws").mkdir(exist_ok=True)
+    return subprocess.Popen(
+        [
+            *(sys.executable, "-c", "from plural.cli.main import app; app()", "run"),
+            *("--workspace", str(tmp_path / "ws"), *arguments),
+        ],
+        env={**os.environ, "PLURAL_DATA_DIR": str(tmp_path / "data"), "PLURAL_PROVIDER": "fake"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals")
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_a_signal_ends_the_agents_command_too(tmp_path: Path, number: signal.Signals) -> None:
+    left = tmp_path / "ws" / "pid"
+    run = started(tmp_path, "$ echo $$ > pid; exec sleep 60", "--allow", "all")
+    try:
+        deadline = time.monotonic() + 30
+        while not (left.exists() and left.read_text().strip()):
+            assert time.monotonic() < deadline
+            assert run.poll() is None
+            time.sleep(0.05)
+        run.send_signal(number)
+        run.communicate(timeout=20)
+    finally:
+        run.kill()
+    assert run.returncode == 128 + number
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(left.read_text()), 0)
+    (session,) = (tmp_path / "data" / "sessions").glob("*.db")
+    assert asyncio.run(mode_of(tmp_path / "data", session.stem)) is PermissionMode.DEFAULT
 
 
 def not_installed(*_: object, **__: object) -> None:
