@@ -70,7 +70,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { mark: "sidebar", at: "home", side: "right", title: "Projects and sessions", text: "Each task lives in a session of its own, under the folder of its project." },
       { mark: "mission", at: "home", side: "right", title: "Mission control", text: "All agents at once: what each one is doing and which one is waiting for you." },
-      { mark: "activity", at: "home", side: "bottom", title: "Notifications", text: "Messages from people and questions from agents. Yellow means an agent is waiting for you." },
+      { mark: "activity", at: "home", side: "bottom", title: "Notifications", text: "Messages from people and questions from agents. A number means an agent is waiting for you." },
       { mark: "settings", at: "home", side: "right", title: "Settings", text: "Your agent, your plans and all these lessons are here." },
     ],
   },

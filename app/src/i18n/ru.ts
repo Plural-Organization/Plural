@@ -2064,7 +2064,7 @@ export const ru: Record<string, string> = {
   "Links to sessions and organizations": "Ссылки на сессии и организации",
   "Members are paid for, guests are always free.": "Платят за участников, гости всегда бесплатно.",
   "Members are paid for, guests are free. Here you change who is who.": "Платят за участников, гости бесплатно. Здесь можно поменять, кто есть кто.",
-  "Messages from people and questions from agents. Yellow means an agent is waiting for you.": "Сообщения от людей и вопросы от агентов. Жёлтый значит, что агент ждёт вас.",
+  "Messages from people and questions from agents. A number means an agent is waiting for you.": "Сообщения от людей и вопросы от агентов. Число значит, что агент ждёт вас.",
   "One link is enough": "Достаточно одной ссылки",
   "One link opens the right place in Plural, or in the browser where Plural is not installed.": "Одна ссылка открывает нужное место в Plural, а где он не установлен, в браузере.",
   "One link, nothing to install": "Одна ссылка, ставить ничего не надо",

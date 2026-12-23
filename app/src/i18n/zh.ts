@@ -2051,7 +2051,7 @@ export const zh: Record<string, string> = {
   "Links to sessions and organizations": "会话和组织的链接",
   "Members are paid for, guests are always free.": "按成员付费，访客始终免费。",
   "Members are paid for, guests are free. Here you change who is who.": "按成员付费，访客免费。在这里更改各人的身份。",
-  "Messages from people and questions from agents. Yellow means an agent is waiting for you.": "来自他人的消息和智能体的提问。黄色表示有智能体在等你。",
+  "Messages from people and questions from agents. A number means an agent is waiting for you.": "来自他人的消息和智能体的提问。出现数字表示有智能体在等你。",
   "One link is enough": "一个链接就够了",
   "One link opens the right place in Plural, or in the browser where Plural is not installed.": "一个链接即可在 Plural 中打开对应位置；未安装时则在浏览器中打开。",
   "One link, nothing to install": "一个链接，无需安装",

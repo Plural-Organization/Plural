@@ -2040,7 +2040,7 @@ export const kk: Record<string, string> = {
   "Links to sessions and organizations": "Сессиялар мен ұйымдарға сілтемелер",
   "Members are paid for, guests are always free.": "Қатысушылар үшін төленеді, қонақтар әрқашан тегін.",
   "Members are paid for, guests are free. Here you change who is who.": "Қатысушылар үшін төленеді, қонақтар тегін. Кімнің кім екенін осында өзгертесіз.",
-  "Messages from people and questions from agents. Yellow means an agent is waiting for you.": "Адамдардың хабарлары мен агенттердің сұрақтары. Сары түс агент сізді күтіп тұрғанын білдіреді.",
+  "Messages from people and questions from agents. A number means an agent is waiting for you.": "Адамдардың хабарлары мен агенттердің сұрақтары. Сан агент сізді күтіп тұрғанын білдіреді.",
   "One link is enough": "Бір сілтеме жеткілікті",
   "One link opens the right place in Plural, or in the browser where Plural is not installed.": "Бір сілтеме Plural-да керек жерді ашады, ал ол орнатылмаса, браузерде ашылады.",
   "One link, nothing to install": "Бір сілтеме, ештеңе орнатудың қажеті жоқ",
