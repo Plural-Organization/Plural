@@ -5,6 +5,7 @@ import { SessionClient, type JoinLink } from "@plural/client";
 import { useSyncExternalStore } from "react";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
+import { onOtherTab } from "~/lib/otherTabs";
 
 const KEY = "plural.desktop.lending";
 
@@ -26,6 +27,10 @@ function load(): Record<string, Lending> {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 export function setLending(room: string, lending: Lending | null): void {
   const next = { ...current };

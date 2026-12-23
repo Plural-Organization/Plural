@@ -2,6 +2,7 @@
 // this computer: another one starts its own. "Seen" is what tells a room that finished while this
 // person was away from one that finished before they ever looked.
 import { useSyncExternalStore } from "react";
+import { onOtherTab } from "~/lib/otherTabs";
 
 const RECENT = "plural.rooms.recent";
 const SEEN = "plural.rooms.seen";
@@ -40,6 +41,10 @@ function read(): Visits {
 
 let visits: Visits = read();
 const listeners = new Set<() => void>();
+onOtherTab([RECENT, SEEN, SINCE, FINISHED], () => {
+  visits = read();
+  listeners.forEach((listener) => listener());
+});
 
 function save(next: Visits): void {
   visits = next;

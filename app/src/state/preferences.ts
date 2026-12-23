@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
 import { handheld } from "~/lib/device";
 import type { Action } from "~/lib/shortcuts";
+import { onOtherTab } from "~/lib/otherTabs";
 
 export type NotifyWhen = "off" | "background" | "always";
 export type SendKey = "enter" | "mod-enter";
@@ -60,6 +61,10 @@ function load(): Preferences {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 export function preferences(): Preferences {
   return current;
