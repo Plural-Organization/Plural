@@ -78,7 +78,7 @@ Shared rooms:
 - A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
   the hosting machine is accepted without a seat and over the limits.
 
-Joining a shared room (ADR 0025; no app offers it yet):
+Joining a shared room (ADR 0025):
 
 - A room's `url` is where clients open it, or `null` when it cannot be joined from outside the host's
   computer. The host sends it in `PUT` or `PATCH`. The hub takes only `<relay>/<room id>` for a relay

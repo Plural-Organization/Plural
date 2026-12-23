@@ -32,6 +32,19 @@ SELFTEST_DATA = (
 )
 
 
+def give_back_library_path() -> None:
+    """On Linux the bundle starts with its own libraries first on this path, and every program
+    started from here (git, node, an agent) would load them instead of the system's. This process
+    has read the path already, so the person's own is put back for the others."""
+    if not getattr(sys, "frozen", False):
+        return
+    before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if before is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = before
+
+
 def trust_bundled_certificates() -> None:
     import certifi
 
@@ -115,6 +128,7 @@ if __name__ == "__main__":
 
         main()
         raise SystemExit(0)
+    give_back_library_path()
     trust_bundled_certificates()
     use_bundled_monty()
     if sys.argv[1:] == ["--frozen-selftest"]:
