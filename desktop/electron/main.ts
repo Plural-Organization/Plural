@@ -656,13 +656,18 @@ app.on("window-all-closed", () => {
 // Stopped from a terminal, the app still stops the hosts it started.
 // Electron sets its own handlers as it starts, over any that were there: these come after them.
 let ending = false;
+// A shutdown can still be called off, by the person or by an app with unsaved work, and nothing says so. The system
+// waits about a minute for the apps, so two minutes on this one is back to asking and updating as it quits.
+const SHUTDOWN_MS = 120_000;
+let shutdownUntil = 0;
+const systemEnds = () => ending || Date.now() < shutdownUntil;
 void app.whenReady().then(() => {
   for (const signal of ["SIGINT", "SIGTERM"] as const)
     process.on(signal, () => {
       ending = true;
       app.quit();
     });
-  powerMonitor.on("shutdown", () => (ending = true));
+  powerMonitor.on("shutdown", () => (shutdownUntil = Date.now() + SHUTDOWN_MS));
 });
 
 // What runs in a terminal ends with the app, so quitting over it is asked first. Not when the system or a signal ends the app.
@@ -684,13 +689,13 @@ let quitting = false;
 app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
-  if (!ending && !endsRunning()) {
+  if (!systemEnds() && !endsRunning()) {
     reopen = false;
     return;
   }
   quitting = true;
   // Not while the computer shuts down: it could cut the swap in half. The next start downloads it again.
-  if (!ending) updater.install(reopen);
+  if (!systemEnds()) updater.install(reopen);
   terminals.closeAll();
   // Ending the rooms this app started gets a few seconds; a part that hangs must not
   // keep the app from quitting.
