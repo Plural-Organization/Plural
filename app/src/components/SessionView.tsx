@@ -1312,7 +1312,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           changes={changes}
           onOpenDiff={openDiff}
           onSessionEnded={onStop}
-          onHandover={setHanding}
+          onHandover={inChannel ? undefined : setHanding}
         />
       ) : null}
       {changes !== null ? <DiscardDialog changes={changes} /> : null}

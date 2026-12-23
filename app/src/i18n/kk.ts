@@ -2203,4 +2203,5 @@ export const kk: Record<string, string> = {
   "The host did not answer in time, ask them again.": "Хост уақытында жауап бермеді, одан қайта сұраңыз.",
   "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "Бұл сілтеме енді жұмыс істемейді: мерзімі өтті немесе хост оны жаңартты. Хосттан жаңасын сұраңыз.",
   "The host removed you from this room.": "Хост сізді бұл бөлмеден шығарды.",
+  "this room is shared in a channel: stop sharing it there first": "Бөлме арнада көрсетіліп тұр: алдымен оны сол жерден алып тастаңыз",
 };

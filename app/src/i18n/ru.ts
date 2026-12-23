@@ -2227,4 +2227,5 @@ export const ru: Record<string, string> = {
   "The host did not answer in time, ask them again.": "Хост не ответил вовремя, попросите его ещё раз.",
   "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "Эта ссылка больше не работает: она истекла или хост её сбросил. Попросите у хоста новую.",
   "The host removed you from this room.": "Хост удалил вас из этой комнаты.",
+  "this room is shared in a channel: stop sharing it there first": "Комната показана в канале: сначала уберите её оттуда",
 };

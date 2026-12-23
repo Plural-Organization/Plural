@@ -25,6 +25,7 @@ from plural.protocol.commands import (
     BriefingRequest,
     BriefingSharingSet,
     ChatSend,
+    HostHandoverOffer,
     HubProof,
     ParticipantRevoke,
     ParticipantSetRole,
@@ -283,6 +284,21 @@ async def test_a_removed_member_does_not_come_back_with_their_token(shared: Shar
     assert error is not None
     assert error.code is ErrorCode.UNAUTHORIZED
     assert again.first(SessionWelcome) is None, "nothing of the room reaches them"
+
+
+async def test_a_room_in_a_channel_is_not_handed_over(shared: Shared) -> None:
+    """The hub knows it by its owner's account: under a new host it would take in nobody."""
+    owner = await shared.owner()
+    alia = await shared.guest()
+    welcome = alia.first(SessionWelcome)
+    assert welcome is not None
+    offer = HostHandoverOffer(participant_id=welcome.participant.id)
+    refused = await shared.do(owner, offer)
+    assert refused is not None
+    assert (refused.code, "stop sharing it there first" in refused.message) == (
+        ErrorCode.CONFLICT,
+        True,
+    )
 
 
 async def test_a_room_made_private_keeps_nobody_who_came_through_the_hub(shared: Shared) -> None:

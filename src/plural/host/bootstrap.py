@@ -63,7 +63,7 @@ from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
 from plural.host.follow import Follower
 from plural.host.gateway import Gateway
-from plural.host.handover import HandedAway, HandoverDesk
+from plural.host.handover import SHARED_IN_CHANNEL, HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission, account_of
 from plural.host.hub_skills import HubSkills
@@ -226,7 +226,7 @@ class Host:
 
     def _require_movable(self) -> None:
         if self.shown is not None and self.shown.channel is not None:
-            raise Conflict("this room is shared in a channel: stop sharing it there first")
+            raise Conflict(SHARED_IN_CHANNEL)
         if self.handover.frozen:
             raise Conflict("this room is being handed over")
 
@@ -691,6 +691,7 @@ async def _assemble(
         ids=ids,
         clock=clock,
         relay=lambda: relay.link and relay.link.url,
+        in_channel=lambda: shown is not None and shown.channel is not None,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     shown = await open_hub_presence(
