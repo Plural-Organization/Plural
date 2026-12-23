@@ -2330,6 +2330,13 @@ class SessionActor:
             await self._emit(McpChanged(servers=servers), actor_id=actor_id or self._host.id)
 
     async def _record_spans(self) -> None:
+        # The trace is about the run: losing a part of it neither stops the run nor its end.
+        try:
+            await self._save_spans()
+        except Exception:
+            log.exception("actor.spans_not_stored")
+
+    async def _save_spans(self) -> None:
         """Store what the run did since the last look, named by this host's run, models and
         people: the loop knows roles and spans, not who prompted or which model a role is."""
         spans = self._agent.take_spans()
@@ -2373,7 +2380,11 @@ class SessionActor:
             for spend in self._agent.take_spending()
         )
         if lines:
-            await self._emit(UsageRecorded(lines=lines))
+            try:
+                await self._emit(UsageRecorded(lines=lines))
+            except Exception:
+                # As with the trace: the run ends all the same.
+                log.exception("actor.usage_not_stored")
 
     async def _learn_window(self) -> None:
         """Asks a service over the network, so the room does not wait for it."""

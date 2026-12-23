@@ -1,9 +1,11 @@
 from pathlib import Path
 
+import pytest
+
 from plural.agent.providers.base import LlmEvent, Stop, ToolCallReady, ToolCallRequest, UsageReport
 from plural.protocol.commands import PromptSubmit, TraceGet
 from plural.protocol.events import RunEnded, TraceFound
-from plural.protocol.models import Span, SpanKind, SpanStatus, Usage
+from plural.protocol.models import RunEndReason, Span, SpanKind, SpanStatus, Usage
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import running_session
 
@@ -19,6 +21,21 @@ def delegate(task: str) -> tuple[LlmEvent, ...]:
 
 def under(spans: tuple[Span, ...], parent: Span) -> list[Span]:
     return [span for span in spans if span.parent_id == parent.id]
+
+
+async def test_a_trace_that_cannot_be_stored_does_not_hold_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full(_: object) -> None:
+        raise OSError("no space left on device")
+
+    provider = FakeProvider([reply("one"), reply("two")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        monkeypatch.setattr(session.host.store, "save_spans", full)
+        owner = await session.owner()
+        for text in ("first", "second"):
+            await owner.client.send(PromptSubmit(text=text))
+            assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
 
 
 async def test_a_guest_sees_what_a_run_did_and_what_each_part_spent(tmp_path: Path) -> None:

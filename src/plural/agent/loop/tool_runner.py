@@ -14,7 +14,7 @@ from plural.agent.loop.events import AgentEvent, ToolEnd, ToolOutput, ToolStart
 from plural.agent.loop.gate import GateResult, PolicyGate
 from plural.agent.loop.hooks import LoopHooks, NoHooks
 from plural.agent.loop.interrupt import Interrupted, TimedOut, interruptible
-from plural.agent.providers.base import ToolCallRequest
+from plural.agent.providers.base import ToolCallRequest, whole
 from plural.agent.sandbox.base import ExecutionBackend, SandboxError, Workspace
 from plural.agent.tools.base import PreparedCall, ToolCtx, ToolError, ToolResult
 from plural.agent.tools.registry import ToolRegistry, UnknownTool
@@ -222,6 +222,8 @@ class ToolRunner:
                 result = ToolResult(f"Denied: {verdict.reason}", is_error=True)
         except Interrupted:
             result = ToolResult(ABORTED, is_error=True)
+        # A file name on Linux need not be UTF-8, and a result with one in it is stored and sent.
+        result = replace(result, content=whole(result.content))
         done = time.monotonic()
         if span is not None:
             status = (

@@ -9,7 +9,15 @@ from tests.doubles import FakeProvider, ScriptedProvider, StallingProvider, repl
 from tests.loop_support import StubGate, collect, make_loop, turn
 
 from plural.agent.context.context import ContextBuilder
-from plural.agent.loop.events import AgentEvent, MessageEnd, RunEnd, ToolEnd, ToolsLoaded, ToolStart
+from plural.agent.loop.events import (
+    AgentEvent,
+    MessageDelta,
+    MessageEnd,
+    RunEnd,
+    ToolEnd,
+    ToolsLoaded,
+    ToolStart,
+)
 from plural.agent.loop.gate import GateResult
 from plural.agent.loop.loop import AgentLoop, LoopLimits
 from plural.agent.loop.messages import AssistantTurn, ToolResultTurn, attribute
@@ -180,6 +188,40 @@ async def test_provider_error_closes_message_and_run(tmp_path: Path) -> None:
     assert isinstance(last, RunEnd)
     assert last.reason is RunEndReason.ERROR
     assert last.error == "anthropic 529: overloaded"
+
+
+async def test_half_of_an_emoji_waits_for_the_other_half(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            [TextDelta(text="done \ud83d"), TextDelta(text="\ude00 ok \ud83d"), Stop()],
+            use_tool("read", path="\ud83d.txt"),
+            reply("no such file"),
+        ]
+    )
+    loop = make_loop(tmp_path, provider, StubGate())
+
+    events = await collect(loop, turn("hello"))
+    pieces = [event.text for event in events if isinstance(event, MessageDelta)]
+    assert pieces == ["done ", "\U0001f600 ok "]
+    assert next(e.text for e in events if isinstance(e, MessageEnd)) == "done \U0001f600 ok "
+    # One that never got its other half is replaced, here in the arguments of a call.
+    events = await collect(loop, turn("read it"))
+    assert next(e.call.args for e in events if isinstance(e, ToolStart)) == {"path": "\ufffd.txt"}
+    for request in provider.requests:
+        request.model_dump_json()
+
+
+async def test_a_file_name_that_is_not_utf8_does_not_break_what_is_sent_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def listing(*_: object) -> ToolResult:
+        return ToolResult("caf\udce9.txt")
+
+    monkeypatch.setattr("plural.agent.tools.core.ls.LsTool.run", listing)
+    provider = FakeProvider([use_tool("ls", path="."), reply("done")])
+    events = await collect(make_loop(tmp_path, provider, StubGate()), turn("what is here?"))
+    assert next(e.result.content for e in events if isinstance(e, ToolEnd)) == "caf\ufffd.txt"
+    assert "caf\ufffd.txt" in provider.requests[1].model_dump_json()
 
 
 async def test_a_run_that_answered_nothing_says_so(tmp_path: Path) -> None:

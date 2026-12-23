@@ -19,7 +19,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS
 from plural.agent.providers.cli import grok as grok_module
-from plural.agent.providers.cli.answer import parse_answer, tool_call
+from plural.agent.providers.cli.answer import TextFieldStream, parse_answer, tool_call
 from plural.agent.providers.cli.copilot import CopilotCliProvider
 from plural.agent.providers.cli.gemini import GeminiCliProvider
 from plural.agent.providers.cli.grok import GrokCliProvider
@@ -79,6 +79,15 @@ def test_an_answer_is_found_in_a_fence_or_after_a_sentence() -> None:
     assert parse_answer(fenced) == ("Reading it.", [("read", {"path": "a"})])
     assert parse_answer("no json here") is None
     assert parse_answer('{"other": 1}') is None
+
+
+def test_an_emoji_cut_in_the_middle_of_its_escape_does_not_stop_the_text() -> None:
+    raw = r'{"text": "hi \ud83d\ude00 there \ud83d, bye"}'
+    for size in range(1, 14):
+        stream = TextFieldStream()
+        pieces = [stream.feed(raw[at : at + size]) for at in range(0, len(raw), size)]
+        assert "".join(pieces) == "hi \U0001f600 there \ud83d, bye"
+        assert not any(piece.endswith("\ud83d") for piece in pieces)
 
 
 async def test_copilot_streams_the_text_and_returns_the_tool_call(tmp_path: Path) -> None:
