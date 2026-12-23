@@ -115,10 +115,14 @@ class Workspace:
     grants: tuple[Grant, ...] = ()
     # Write-protected files the host approved a change to, for one call.
     unlocked: tuple[Path, ...] = ()
+    # The repository the project is a folder of; the project itself when it is not in one.
+    checkout: Path | None = None
 
     @classmethod
     def at(cls, path: Path) -> Self:
-        return cls(real_path(path.expanduser().resolve(strict=True)))
+        root = real_path(path.expanduser().resolve(strict=True))
+        above = (folder for folder in (root, *root.parents) if (folder / ".git").exists())
+        return cls(root, checkout=next(above, root))
 
     def granting(self, folder: Path, *, write: bool) -> Self:
         return replace(self, grants=(*self.grants, Grant(folder, write)))
@@ -148,7 +152,7 @@ class Workspace:
                 raise PathOutsideWorkspace(f"{raw} is outside the workspace")
             if write and not grant.write:
                 raise PathOutsideWorkspace(f"{raw} is open for reading only")
-        if self._protected(candidate):
+        if self.closed(candidate):
             raise PathDenied(f"{raw} is protected")
         if write and candidate not in self.unlocked and is_write_protected(self._judged(candidate)):
             raise PathDenied(f"{raw} makes other programs run things: the host approves changes")
@@ -165,20 +169,25 @@ class Workspace:
         path = real_path(path)
         if not path.is_relative_to(self.root) and self._grant_for(path) is None:
             return True
-        return self._protected(path)
+        return self.closed(path)
+
+    def closed(self, path: Path) -> bool:
+        """Whether nobody may open it, a whole folder or one file, whatever the host says."""
+        # A credential store is judged by where it is: a folder opened above it does not open it.
+        return is_denied_path(self._judged(path)) or is_credential_store(path)
 
     def _grant_for(self, path: Path) -> Grant | None:
         return next((grant for grant in self.grants if path.is_relative_to(grant.root)), None)
 
     def _judged(self, path: Path) -> PurePath:
         """What the rules about names are asked about. The project may itself stand in a folder
-        they close, so in it that is the path from its root. Anywhere else it is the whole path:
+        they close, as a session's own worktree does, so in it that is the path from its root,
+        and in the rest of its repository the path from there. Anywhere else it is the whole path:
         a folder opened there may be a part of what they close, as `.git` is of `.git/config`."""
-        return path.relative_to(self.root) if path.is_relative_to(self.root) else path
-
-    def _protected(self, path: Path) -> bool:
-        # A credential store is judged by where it is: a folder opened above it does not open it.
-        return is_denied_path(self._judged(path)) or is_credential_store(path)
+        for top in (self.root, self.checkout):
+            if top is not None and path.is_relative_to(top):
+                return path.relative_to(top)
+        return path
 
 
 class NoBash(Exception):

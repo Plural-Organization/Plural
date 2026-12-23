@@ -21,7 +21,6 @@ from plural.agent.tools.registry import ToolRegistry, UnknownTool
 from plural.agent.tracing import OUTPUT_CHARS, Span, args_input, clip
 from plural.core.provenance import is_guest_originated
 from plural.protocol.models import Provenance, SpanKind, SpanStatus, ToolCallView, ToolRisk
-from plural.security.secrets import is_credential_store, is_denied_path
 
 log = structlog.get_logger(__name__)
 
@@ -298,7 +297,7 @@ class ToolRunner:
         folder = workspace.outside(reach.path)
         if folder is None:
             return workspace
-        if is_denied_path(folder) or is_credential_store(folder):
+        if workspace.closed(folder):
             return GateResult(allowed=False, reason=f"{folder} is protected")
         if provenance.read_only:
             # A question from someone else's room, put here by this host's own app: its answer

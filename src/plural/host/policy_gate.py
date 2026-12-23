@@ -30,7 +30,6 @@ from plural.protocol.models import (
     Usage,
 )
 from plural.security.paths import real_path
-from plural.security.secrets import is_credential_store, is_denied_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
 
@@ -90,9 +89,7 @@ class HostPolicyGate:
         self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
     ) -> FolderResult:
         """Put a folder outside the workspace to the host. It is asked every time, whoever asks:
-        nothing is remembered, and a protected folder is never offered."""
-        if is_denied_path(folder) or is_credential_store(folder):
-            return FolderResult(False, False, f"{folder} is protected. {FINAL}")
+        nothing is remembered. One that is closed never comes this far (`Workspace.closed`)."""
         approval = ApprovalView(
             id=self._ids.new("ap_"),
             call=call,

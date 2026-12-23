@@ -208,6 +208,26 @@ def test_a_project_in_a_closed_folder_is_open(tmp_path: Path) -> None:
             workspace.resolve(name)
 
 
+def test_the_rest_of_a_worktree_is_no_more_closed_than_the_persons_own_folder(
+    tmp_path: Path,
+) -> None:
+    worktrees = tmp_path / ".plural" / "worktrees"
+    for folder in ("mono-1/web", "mono-1/ui", "mono-1/.ssh", "mono-2/ui"):
+        (worktrees / folder).mkdir(parents=True)
+    # What git leaves in a worktree.
+    (worktrees / "mono-1" / ".git").write_text("gitdir: elsewhere\n")
+    workspace = Workspace.at(worktrees / "mono-1" / "web")
+
+    beside = workspace.outside("../ui/button.ts")
+    assert beside is not None
+    assert beside == real_path(worktrees) / "mono-1" / "ui"
+    assert not workspace.closed(beside)
+    opened = workspace.granting(beside, write=False)
+    assert opened.resolve("../ui/button.ts") == beside / "button.ts"
+    for name in ("../.ssh", "../../mono-2/ui", "../../../sessions"):
+        assert workspace.closed(real_path(workspace.root / name)), name
+
+
 async def test_the_host_run_does_not_read_a_credential_store(tmp_path: Path, home: Path) -> None:
     root = tmp_path / "work"
     root.mkdir()
