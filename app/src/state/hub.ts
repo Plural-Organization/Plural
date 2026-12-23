@@ -26,6 +26,8 @@ export interface Polled<T> {
 
 // The last answer for each thing asked, by `name:key`.
 const answers = new Map<string, unknown>();
+// What was last said of each organization's plan, by its id: apart from the rest, which is also kept on this computer.
+const billings = new Map<string, OrgBilling | null>();
 
 // What is asked without an answer now: the hub is back when all of it has one, not when any other ask gets through.
 const failing = new Set<string>();
@@ -169,7 +171,7 @@ export function useOrganization(id: string | null): Polled<Organized> {
 
 /** The plan of each organization and what is paid for. Null: the hub does not say, as it takes no payments or
  * this person does not run the organization. `undefined`: it has not answered yet. */
-export const knownBillings = (organizations: readonly string[]) => organizations.map((id) => answers.get(`billing:${id}`) as OrgBilling | null | undefined);
+export const knownBillings = (organizations: readonly string[]) => organizations.map((id) => billings.get(id));
 
 /** Asks for all of them, and fails when one had no answer: what was last said of that one stays, and the others are read. */
 export async function loadBillings(found: { billing(organization: string): Promise<OrgBilling> }, organizations: readonly string[]): Promise<void> {
@@ -179,7 +181,7 @@ export async function loadBillings(found: { billing(organization: string): Promi
         if (error.status === 403 || error.status === 404) return null;
         throw error;
       });
-      answers.set(`billing:${id}`, billing);
+      billings.set(id, billing);
     }),
   );
   const failed = asked.find((one) => one.status === "rejected");
