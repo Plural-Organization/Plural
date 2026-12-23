@@ -4,6 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { cacheHit, shortTokens, type Command, type ContextMeter, type SessionState, type UsageLine } from "@plural/client";
 import { useState } from "react";
 import { t } from "~/i18n";
+import { typedMoney } from "~/lib/money";
 import { costOf, dollars, writeBudget } from "~/lib/pricing";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -138,8 +139,7 @@ function Body({ plan, state, isHost, compacting, room, budget, onBudget, send, t
   const context = state.context;
   const hit = cacheHit(totals.sum);
   const save = () => {
-    const value = Number(draft.replace(/[$,\s]/g, ""));
-    const next = draft.trim() === "" || !Number.isFinite(value) || value <= 0 ? null : Math.round(value * 100) / 100;
+    const next = typedMoney(draft);
     writeBudget(room, next);
     onBudget(next);
     setDraft(next === null ? "" : String(next));
