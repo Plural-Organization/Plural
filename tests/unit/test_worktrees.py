@@ -172,7 +172,9 @@ async def test_deleting_a_session_keeps_work_that_is_not_merged(tmp_path: Path, 
 def commit(folder: str | Path, name: str) -> str:
     (Path(folder) / name).write_text(f"{name}\n")
     run(Path(folder), "add", "-A")
-    run(Path(folder), "commit", "-q", "-m", name)
+    # A submodule does not take the name from the repository around it.
+    who = ("-c", "user.name=Dana", "-c", "user.email=dana@example.com")
+    run(Path(folder), *who, "commit", "-q", "-m", name)
     return run(Path(folder), "rev-parse", "HEAD")
 
 
