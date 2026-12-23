@@ -10,7 +10,7 @@ from pathlib import Path
 import structlog
 
 from plural.agent.sandbox.base import Workspace
-from plural.agent.sandbox.files import write_file
+from plural.agent.sandbox.files import read_file, write_file
 from plural.agent.tools.base import FileLocks
 from plural.core.errors import Conflict
 from plural.protocol.events import EventRecord, PromptDequeued, RunStarted
@@ -110,7 +110,7 @@ def _put_back(kept: Checkpoints, item: PutBack, prompt_id: str) -> bool | None:
         # A link that has taken the file's place leads to something the agent never wrote.
         if path.resolve() != path or path.is_dir():
             return False
-        now = path.read_bytes() if path.exists() else None
+        now = read_file(path) if path.exists() else None
         if digest(now) == item.target:
             return None
         if not item.alone or digest(now) != item.expected:

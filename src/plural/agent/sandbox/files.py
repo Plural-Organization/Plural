@@ -1,12 +1,52 @@
-"""How a file of the project is written: by the agent, by undo and by the document editor."""
+"""How a file of the project is read and written: by the agent, by undo and by the document
+editor."""
 
 import errno
 import os
 import secrets
 import shutil
-from contextlib import suppress
+import stat
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from io import FileIO
 from pathlib import Path
+from typing import BinaryIO, Final
+
+# The largest file that is read whole.
+MAX_READ_BYTES: Final = 50_000_000
+# Where a system shows its devices and processes as files; Plural's own open files are among them.
+SYSTEM_FOLDERS: Final = ("/dev", "/proc")
+
+
+_NO_WAIT: Final = getattr(os, "O_NONBLOCK", 0)
+
+
+@contextmanager
+def open_file(path: Path) -> Generator[BinaryIO]:
+    """A file of the project, to read. Not a pipe, which would be waited for, nor a device, which
+    has no end."""
+    real = Path(os.path.realpath(path))
+    if any(real.is_relative_to(folder) for folder in SYSTEM_FOLDERS):
+        raise OSError(errno.EINVAL, "belongs to the system and is not read", str(path))
+    # Without waiting for whoever writes to a pipe.
+    with open(real, "rb", opener=lambda name, flags: os.open(name, flags | _NO_WAIT)) as file:
+        was = os.fstat(file.fileno())
+        if not stat.S_ISREG(was.st_mode):
+            raise OSError(errno.EINVAL, "is not a file with contents", str(path))
+        if was.st_size > MAX_READ_BYTES:
+            raise OSError(
+                errno.EFBIG,
+                f"has {was.st_size:,} bytes, and at most {MAX_READ_BYTES:,} are read at once; "
+                "use a command that takes the part you need",
+                str(path),
+            )
+        yield file
+
+
+def read_file(path: Path) -> bytes:
+    with open_file(path) as file:
+        # Bounded also for a file that grows while it is read.
+        return file.read(MAX_READ_BYTES)
 
 
 def write_file(path: Path, data: bytes) -> None:

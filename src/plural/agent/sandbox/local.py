@@ -19,7 +19,7 @@ from plural.agent.sandbox.base import (
     OutputSink,
     ProcResult,
 )
-from plural.agent.sandbox.files import write_file
+from plural.agent.sandbox.files import read_file, write_file
 
 MAX_CAPTURE_BYTES: Final = 5_000_000
 # No profile or rc file: they could put back what the environment scrub took out. PATH is the
@@ -269,7 +269,7 @@ class LocalBackend:
         )
 
     async def read_file(self, path: Path) -> bytes:
-        return await asyncio.to_thread(path.read_bytes)
+        return await asyncio.to_thread(read_file, path)
 
     async def write_file(self, path: Path, data: bytes) -> None:
         await asyncio.to_thread(write_file, path, data)

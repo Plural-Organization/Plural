@@ -1,4 +1,6 @@
+import asyncio
 from dataclasses import replace
+from pathlib import Path
 from typing import Final
 
 from pydantic import Field
@@ -56,9 +58,13 @@ class ReadTool(TypedTool[ReadArgs]):
                 raise ToolError(f"{args.path} is no longer kept; run the command again")
             return _numbered(text.splitlines(), args)
         path = ctx.workspace.resolve(args.path)
+        relative = ctx.workspace.relative(path)
         data = await ctx.backend.read_file(path)
         ctx.stamps.record(path, data)
-        relative = ctx.workspace.relative(path)
+        # A big file is work, and the room goes on meanwhile.
+        return await asyncio.to_thread(self._shown, args, path, relative, data)
+
+    def _shown(self, args: ReadArgs, path: Path, relative: str, data: bytes) -> ToolResult:
         if (kind := image_type(data)) is not None:
             return _shown("image", relative, data, kind, MAX_IMAGE_BYTES)
         if data.startswith(b"%PDF-"):

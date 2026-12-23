@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import os
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -283,3 +284,12 @@ async def test_a_script_brought_back_can_still_be_run(tmp_path: Path) -> None:
     agent.reopen()
     await agent.back("p2")
     assert (script.read_text(), script.stat().st_mode & 0o777) == ("echo 1\n", 0o755)
+
+
+@unix_only
+async def test_undo_does_not_wait_for_a_pipe_in_a_files_place(tmp_path: Path) -> None:
+    agent = Agent(tmp_path)
+    await agent.write("a.txt", "one")
+    (agent.root / "a.txt").unlink()
+    os.mkfifo(agent.root / "a.txt")
+    assert await asyncio.wait_for(agent.back("p1"), 5) == Undone(restored=(), left=("a.txt",))
