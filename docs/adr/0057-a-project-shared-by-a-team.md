@@ -45,7 +45,21 @@ A task has a title, a text of up to 8,000 characters, a repository, who made it 
 - **They may let a session add to one channel without the card.** That holds only for a run of their own prompt that has read nothing from other people; a colleague's prompt, a page, a chat message or a connector's result brings the card back. Otherwise a text somebody else wrote could fill the team's list in the person's name.
 - **It only adds.** Nothing starts, and no tool opens, takes, edits or closes a task. The link to it comes back to the session, so "take it" is one click.
 - In the chat, `@Plural, make a task of this` gives a `proposed` one with "Open" on it, as nobody saw the text before.
-- The chat gateway (`mcp`) carries only a chat to a session today. The same tool there, for the Claude or ChatGPT app, comes later and needs its own sign-in: its address is a secret, not a person.
+
+### From Claude itself, through Plural's connector
+
+Later than the first release, and wanted: a person works in their own Claude, in the app, on the web or in Claude Code, writes "put a task in Plural, in #checkout", and it is there. From the answer they go on in Plural.
+
+The connector there is today (`mcp`) cannot do this. Its one tool sends a chat to a session, its address holds a secret that stands for a computer and not for a person, and it answers only while that computer is on. What has to change:
+
+- **People sign in with their Plural account.** OAuth, which one remote server can offer to every Claude app and to Claude Code ([Claude's requirements](https://claude.com/docs/connectors/building/authentication.md)). The consent screen names the organization and what is granted: read the names of channels and the tasks, add tasks. Nothing about sessions, code or approvals. A person can end it in Plural's settings. The secret address stays for handing over a chat until that moves to the account too.
+- **It speaks to the hub, not to a computer,** so it works with the person's Mac asleep.
+- **Tools:** `channel_list`, `task_list` and `task_create`, with the arguments of the agent's own. Same limits, same checks, same redaction, done on the hub.
+- **The task is `open`, theirs, and marked "from Claude".** Claude asks before it uses a tool unless the person told it not to, and Plural cannot see which; so here Plural does not claim that the text was read. It runs nowhere until somebody reads and takes it. A daily limit holds, and its author can drop it in one click.
+- **The answer brings the person into Plural:** a link that opens the app at the task, with "Take" on it, or the web page where the app is not installed. `plural://` opens only sessions and organizations today and needs a kind for tasks. The link shows; it never takes.
+- **What the chat knew goes in the text.** Taking the task then starts a session that can go on from there, without the chat itself being copied.
+
+It is the same server for other assistants that take remote MCP servers with OAuth; each has to be tried.
 
 ### Taking a task makes it one's own
 
@@ -117,8 +131,9 @@ A person who took a task may give it to their coordinator of ADR 0056, which spl
 | 4 | the hub in production | the contract test passes against it |
 | 5 | the coordinator on a member's session: seat, ceiling, who may speak to it | it moves to another computer with nothing lost |
 | 6 | `@Plural` as the coordinator | the same evaluation set as slice 5 |
+| 7 | the connector: sign-in, `channel_list`, `task_list`, `task_create`, a link to a task | with the computer off, a task made in the Claude app and in Claude Code is in the channel, and its link opens it in Plural |
 
-Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056.
+Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056; slice 7 needs only 1 and 4, so it may come before the coordinators.
 
 ## Open
 
