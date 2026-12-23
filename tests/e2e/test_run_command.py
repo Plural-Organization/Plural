@@ -65,13 +65,36 @@ def test_a_run_that_failed_says_so() -> None:
     assert Outcome(reason=RunEndReason.LIMIT).code == 1
 
 
+async def test_the_task_goes_on_when_what_it_left_in_the_background_ends(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    provider = FakeProvider(
+        [
+            use_tool("bash", "c1", command="sleep 2; echo 2 failed", timeout_s=1),
+            reply("The tests run in the background."),
+            use_tool("write", "c2", path="fix.txt", content="fixed\n"),
+            reply("Both are fixed."),
+        ]
+    )
+    settings = HostSettings(
+        workspace=workspace, data_dir=tmp_path / "data", port=free_port(), provider="fake"
+    )
+    outcome = await carry_out(settings, "fix the tests", Allow.ALL, provider=provider)
+    assert (outcome.text, outcome.code) == ("Both are fixed.", 0)
+    assert (workspace / "fix.txt").exists()
+
+
+def not_installed(*_: object, **__: object) -> None:
+    return None
+
+
 def test_a_task_runs_on_the_agent_of_this_computer_never_on_the_demo_by_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PLURAL_PROVIDER", "PLURAL_PRESET"):
         monkeypatch.delenv(name, raising=False)
     # No agent app is installed here, whatever this computer has.
-    monkeypatch.setattr("plural.agent_setup.service.find", lambda *_, **__: None)
+    monkeypatch.setattr("plural.agent_setup.service.find", not_installed)
     settings = HostSettings(data_dir=tmp_path, workspace=tmp_path)
     with pytest.raises(ConfigError, match="no agent is set up"):
         with_agent(settings)

@@ -18,7 +18,7 @@ import typer
 
 from plural import __version__
 from plural.host.config import HostSettings
-from plural.protocol.models import ApprovalDecision, PermissionMode, RunEndReason
+from plural.protocol.models import ApprovalDecision, PermissionMode, RunEndReason, SessionState
 
 if TYPE_CHECKING:
     from plural.agent.providers.base import LLMProvider
@@ -79,6 +79,10 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
+def _idle(state: SessionState) -> bool:
+    return state.run is None and not state.queue and not state.background
+
+
 def with_agent(settings: HostSettings) -> HostSettings:
     """The settings with the agent this computer is set up with, when the environment names none.
     The demo agent does no work, so it only answers a task when it was asked for by name."""
@@ -105,6 +109,8 @@ def with_agent(settings: HostSettings) -> HostSettings:
 async def carry_out(
     settings: HostSettings, task: str, allow: Allow, *, provider: "LLMProvider | None" = None
 ) -> Outcome:
+    """Runs the task to its end: a command the agent left in the background wakes it again when it
+    is over, so the end is the run after which nothing is left."""
     from plural.client.reconnect import JoinLink, SessionClient
     from plural.host.bootstrap import build_host
     from plural.protocol.commands import (
@@ -113,9 +119,11 @@ async def carry_out(
         PermissionModeSet,
         PromptSubmit,
         QuestionAnswer,
+        TraceGet,
     )
     from plural.protocol.events import (
         ApprovalRequested,
+        BackgroundChanged,
         MessageEnded,
         PromptAccepted,
         QuestionAsked,
@@ -123,6 +131,7 @@ async def carry_out(
         RunStarted,
         SessionWelcome,
         ToolStarted,
+        TraceFound,
     )
 
     host = await build_host(settings, provider=provider)
@@ -157,7 +166,7 @@ async def carry_out(
                     send(PermissionModeSet(mode=MODES[allow]), PromptSubmit(text=task))
                 case PromptAccepted() if prompt_id is None and asked:
                     prompt_id = event.prompt_id
-                case RunStarted() if event.prompt_id == prompt_id:
+                case RunStarted() if run_id is not None or event.prompt_id == prompt_id:
                     run_id = event.run_id
                 case ToolStarted(call=call) if run_id is not None:
                     _say(f"· {call.name} {call.subject}"[:200])
@@ -170,6 +179,12 @@ async def carry_out(
                     outcome.text = text
                 case RunEnded() if run_id is not None and event.run_id == run_id:
                     outcome.reason, outcome.error = event.reason, event.error
+                    send(TraceGet(run_id=run_id))
+                case BackgroundChanged(commands=()) if run_id is not None:
+                    send(TraceGet(run_id=run_id))
+                # The host answers only once it is done with what it did before, the start of
+                # another run included: a room that is idle by then stays so.
+                case TraceFound() if _idle(client.projection.state):
                     break
                 case _:
                     pass

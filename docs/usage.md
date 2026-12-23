@@ -494,7 +494,7 @@ git diff | plural run - --allow nothing
 plural run "fix the failing tests" --allow all --json
 ```
 
-It runs on the agent the environment names (see [configuration](configuration.md)), else on the one set up on this computer (`plural agent use`); with neither it fails. The answer goes to standard output and the rest to standard error. Nobody is there to be asked, so what `--allow` does not cover is refused and named at the end: `nothing` (the default: the agent reads), `edits` (it changes files too) or `all` (it runs commands too). `--allow all` lets the agent run any command as you: use it where that is fine, such as a CI container. The exit code is 0 when the agent finished, 1 when it failed and 124 when `--timeout` (30 minutes) ran out. The session is saved like any other; `--room <id>` goes on with it.
+It runs on the agent the environment names (see [configuration](configuration.md)), else on the one set up on this computer (`plural agent use`); with neither it fails. The answer goes to standard output and the rest to standard error. Nobody is there to be asked, so what `--allow` does not cover is refused and named at the end: `nothing` (the default: the agent reads), `edits` (it changes files too) or `all` (it runs commands too). `--allow all` lets the agent run any command as you: use it where that is fine, such as a CI container. A command the agent left in the background is waited for, and the agent goes on with what it printed; one that never ends, such as a server, runs until the time limit. The exit code is 0 when the agent finished, 1 when it failed and 124 when `--timeout` (30 minutes) ran out. The session is saved like any other; `--room <id>` goes on with it.
 
 ## Other commands
 
