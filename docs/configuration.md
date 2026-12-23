@@ -7,7 +7,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | Variable | Default | Description |
 |---|---|---|
 | `PLURAL_PRESET` | none | A provider from the catalog, for example `nvidia`, `groq`, `deepseek`, `openrouter` or `ollama`. It sets the provider, endpoint and default model, and reads the key from the preset's own variable (`NVIDIA_API_KEY`, `GROQ_API_KEY`, …) or `PLURAL_API_KEY`, never another vendor's key. The list is in `src/plural/agent/providers/catalog.py` |
-| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent |
+| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent. `plural run` then uses the agent set up on this computer instead, and fails when there is none |
 | `PLURAL_MODEL` | `claude-opus-5-6` for Anthropic API keys; `claude-sonnet-5-6` for Claude Code | Model id, required for `openai` |
 | `PLURAL_API_KEY` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Provider API key |
 | `PLURAL_BASE_URL` | provider default | Custom endpoint, for example a local server |
@@ -73,7 +73,7 @@ PLURAL_MODEL=qwen3:4b PLURAL_BASE_URL=http://127.0.0.1:11434/v1 PLURAL_CONTEXT_W
 PLURAL_PRESET=nvidia NVIDIA_API_KEY=nvapi-… plural host
 ```
 
-Without any of these the host runs a scripted demo agent: any text lists the workspace, and `$ cmd` asks to run `cmd` through `bash`.
+Without any of these `plural host` runs a scripted demo agent: any text lists the workspace, and `$ cmd` asks to run `cmd` through `bash`.
 
 > [!NOTE]
 > Local servers truncate silently when a prompt is longer than their window, and Ollama defaults to 4096 tokens. Start the server with a larger window (`OLLAMA_CONTEXT_LENGTH`) and set `PLURAL_CONTEXT_WINDOW` to the same value so compaction starts in time.

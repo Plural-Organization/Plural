@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from plural.cli.run import Allow, Outcome, carry_out
+from plural.agent_setup import AgentStore, Choice
+from plural.cli.run import Allow, Outcome, carry_out, with_agent
 from plural.host.config import HostSettings
+from plural.host.providers import ConfigError
 from plural.protocol.models import RunEndReason
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import free_port
@@ -61,3 +63,28 @@ async def test_commands_run_in_the_sandbox_and_ask_to_leave_it(tmp_path: Path) -
 
 def test_a_run_that_failed_says_so() -> None:
     assert Outcome(reason=RunEndReason.LIMIT).code == 1
+
+
+def test_a_task_runs_on_the_agent_of_this_computer_never_on_the_demo_by_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PLURAL_PROVIDER", "PLURAL_PRESET"):
+        monkeypatch.delenv(name, raising=False)
+    # No agent app is installed here, whatever this computer has.
+    monkeypatch.setattr("plural.agent_setup.service.find", lambda *_, **__: None)
+    settings = HostSettings(data_dir=tmp_path, workspace=tmp_path)
+    with pytest.raises(ConfigError, match="no agent is set up"):
+        with_agent(settings)
+    named = HostSettings(data_dir=tmp_path, workspace=tmp_path, provider="fake")
+    assert with_agent(named) is named
+
+    store = AgentStore(tmp_path)
+    store.set_key("anthropic", "sk-ant-saved")
+    store.choose(Choice(preset="anthropic", model="claude-x"))
+    found = with_agent(settings)
+    assert (found.provider, found.model) == ("anthropic", "claude-x")
+    assert found.api_key is not None
+    assert found.api_key.get_secret_value() == "sk-ant-saved"
+
+    monkeypatch.setenv("OPENAI_API_KEY", "in-the-environment")
+    assert with_agent(settings) is settings

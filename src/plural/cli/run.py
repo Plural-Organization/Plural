@@ -79,6 +79,29 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
+def with_agent(settings: HostSettings) -> HostSettings:
+    """The settings with the agent this computer is set up with, when the environment names none.
+    The demo agent does no work, so it only answers a task when it was asked for by name."""
+    if settings.resolved_provider() != "fake" or settings.provider is not None:
+        return settings
+    from plural.agent_setup import AgentSetup, AgentSetupError
+    from plural.agent_setup.store import DEFAULT_PRESET
+    from plural.host.control import settings_for
+    from plural.host.providers import ConfigError
+
+    setup = AgentSetup(settings.state_dir)
+    choice = setup.current()
+    if choice.preset == DEFAULT_PRESET and setup.store.chosen() is None:
+        raise ConfigError(
+            "no agent is set up on this computer: pick one with plural agent use <provider> "
+            "(plural agent list shows them), or set a key such as ANTHROPIC_API_KEY"
+        )
+    try:
+        return settings_for(settings, setup.config(choice))
+    except AgentSetupError as error:
+        raise ConfigError(str(error)) from error
+
+
 async def carry_out(
     settings: HostSettings, task: str, allow: Allow, *, provider: "LLMProvider | None" = None
 ) -> Outcome:
@@ -200,7 +223,7 @@ def run(
 
     async def within() -> Outcome:
         async with asyncio.timeout(timeout * 60):
-            return await carry_out(settings, text, allow)
+            return await carry_out(with_agent(settings), text, allow)
 
     try:
         outcome = asyncio.run(within())
