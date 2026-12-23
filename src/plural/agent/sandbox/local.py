@@ -184,8 +184,9 @@ class LocalJob:
             await self._task
 
     def kill_now(self) -> None:
-        # The shell may be gone while a server it left with `&` still prints here.
-        if not self._task.done():
+        # The shell may be gone while a server it left with `&` still prints here, and the reading
+        # may have been cancelled, as at the end of `plural run`, while the shell lives.
+        if self._process.returncode is None or not self._task.done():
             kill_tree(self._process.pid, force=True)
 
 
