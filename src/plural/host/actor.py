@@ -735,6 +735,9 @@ class SessionActor:
         self._background(self._learn_window())
         await self._sync_mcp()
         await self._sync_agents()
+        # Commands of the host that wrote this log ended with it, or run in the session this one
+        # was forked from.
+        await self._sync_background()
         if self._plugins is not None:
             await self._load_plugins(self._plugins)
 

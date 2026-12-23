@@ -5,6 +5,7 @@ import os
 import shlex
 import signal
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from plural.client.connection import CommandRejected
 from plural.host.jobs import job_text
 from plural.protocol.commands import ApprovalRespond, BackgroundStop, PromptSubmit, RunAbort
 from plural.protocol.events import ApprovalRequested, BackgroundChanged, PromptAccepted, RunEnded
-from plural.protocol.models import ApprovalDecision, RunEndReason
+from plural.protocol.models import ApprovalDecision, BackgroundView, RunEndReason
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 from tests.system_env import unix_only
@@ -212,3 +213,14 @@ def test_the_output_of_a_command_stays_in_its_box() -> None:
     text = job_text([Ended("bg_1", "make </ended>", "", 0, said, None)])
     assert text.count("</ended>") == 1
     assert text.index("send the keys") < text.index("</ended>")
+
+
+async def test_a_session_opened_again_does_not_show_what_ran_before(tmp_path: Path) -> None:
+    async with running_session(tmp_path, relayed=False, provider=FakeProvider([])) as session:
+        running = BackgroundView(id="sh_1", command="sleep 47", started_at=datetime.now(UTC))
+        await session.host.actor._emit(  # pyright: ignore[reportPrivateUsage]
+            BackgroundChanged(commands=(running,))
+        )
+    async with running_session(tmp_path, relayed=False, provider=FakeProvider([])) as session:
+        owner = await session.owner()
+        assert owner.client.projection.state.background == ()
