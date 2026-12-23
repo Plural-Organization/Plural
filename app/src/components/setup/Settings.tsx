@@ -6,7 +6,7 @@ import { NumberField } from "@heroui/react";
 import { BugIcon, BotIcon, CableIcon, GraduationCapIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, GaugeIcon, InfoIcon, KeyboardIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
-import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
+import { canNotify, DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
 import { readDefaultBudget, writeDefaultBudget } from "~/lib/pricing";
 import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
@@ -259,21 +259,23 @@ function General() {
         <Row title="Interface language" note="The language of the app. Agents answer in the language you write to them.">
           <Pick value={current} label="Language" options={LANGUAGES.map((item) => ({ value: item.value, label: item.native }))} onChange={(value) => setLang(value as Lang)} />
         </Row>
-        <Row title="Alerts" note="A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.">
-          <Pick
-            label="Alerts"
-            value={prefs.notify}
-            onChange={(notify) => {
-              setPreferences({ notify });
-              if (notify !== "off" && typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
-            }}
-            options={[
-              { value: "off", label: "Off" },
-              { value: "background", label: "In the background" },
-              { value: "always", label: "Always" },
-            ]}
-          />
-        </Row>
+        {canNotify() ? (
+          <Row title="Alerts" note="A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.">
+            <Pick
+              label="Alerts"
+              value={prefs.notify}
+              onChange={(notify) => {
+                setPreferences({ notify });
+                if (notify !== "off" && Notification.permission === "default") void Notification.requestPermission();
+              }}
+              options={[
+                { value: "off", label: "Off" },
+                { value: "background", label: "In the background" },
+                { value: "always", label: "Always" },
+              ]}
+            />
+          </Row>
+        ) : null}
         <Row title="Agent sounds" note="A quiet chime when an agent needs you, another when it is done. Quiet for a short run you started and watch.">
           <Toggle label="Agent sounds" on={prefs.sounds} onChange={(sounds) => setPreferences({ sounds })} />
         </Row>

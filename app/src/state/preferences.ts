@@ -87,14 +87,23 @@ export function usePreferences(): Preferences {
   );
 }
 
+/** Whether the system shows alerts for this page. Browsers on Android have `Notification` and refuse to make one. */
+export const canNotify = (): boolean => typeof Notification !== "undefined" && !/Android/i.test(navigator.userAgent);
+
 /** A system notification, if the person wants one now. Clicking it brings the window forward. `silent`: the caller made its own sound. */
 export function notify(title: string, body: string, onClick?: () => void, silent = false): void {
   const when = current.notify;
   if (when === "off") return;
   if (when === "background" && document.hasFocus()) return;
-  if (typeof Notification === "undefined") return;
+  if (!canNotify()) return;
   const show = () => {
-    const note = new Notification(title, { body, silent });
+    let note: Notification;
+    try {
+      note = new Notification(title, { body, silent });
+    } catch {
+      // Refused all the same: whoever asked for the alert goes on.
+      return;
+    }
     note.onclick = () => {
       window.focus();
       onClick?.();
