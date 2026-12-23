@@ -14,7 +14,7 @@ A conversation is summarized at a size that depends on the model's window (ADR 0
 ## Decision
 
 - **Who knows best is asked first:** the host's own setting; the provider, by its models endpoint or its CLI; then the public list at models.dev. If none knows, 128,000 is assumed (200,000 for Claude Code), `ContextView.window_known` is false, and the app says that it is assumed.
-- **It is asked before the first call,** when a session opens, when its model changes and when a run starts. A long conversation moved to a smaller model is summarized before it is sent.
+- **It is asked before the first call,** when a session opens, when its model changes and when a run starts. A long conversation moved to a smaller model is summarized before it is sent. A run never waits for the answer: one that is slow to come counts from a later step on, and a service that could not be reached is asked again after five minutes.
 - **What a CLI said is kept** in `windows.json`, as Claude Code names the window only with an answer.
 - **models.dev is read in the background** at most every six hours and kept in `models.json`, cut to the vendors Plural has presets for. A model missing from it makes the host look again, at most every ten minutes. Up to six models newer than the ones Plural was made with are offered after the default, which never changes by itself. Those under thirty days old are marked new.
 - **An overflow that Claude Code or Codex reports** is an overflow for Plural too: it summarizes and tries once more. Claude Code's own compaction is off, so nothing else would.
