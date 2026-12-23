@@ -52,12 +52,11 @@ The project's row opens the coordinator. Its threads stand beside the conversati
 
 ## Not in this
 
-In the order they are meant to follow, each with an ADR of its own:
+Working on a project with colleagues is ADR 0057. The rest, in the order it is meant to follow, each with an ADR of its own:
 
 1. **A schedule, and work that goes on after the window is closed.** It needs the daemon to keep the rooms, and to keep the computer awake while there is work.
 2. **A computer that is always on,** the person's own server. The daemon and remote access work without a screen already (ADR 0020); Linux has no sandbox yet, and the host image has no agent CLIs.
-3. **Colleagues' agents as threads,** through the inbox (ADR 0026) and with their yes. This is what a tool for one person cannot do.
-4. **Computers run by us.** ADR 0021 left them out of v2.0. They would put people's code and sign-ins with us, so only if people ask and pay for it.
+3. **Computers run by us.** ADR 0021 left them out of v2.0. They would put people's code and sign-ins with us, so only if people ask and pay for it.
 
 ## Alternatives
 
