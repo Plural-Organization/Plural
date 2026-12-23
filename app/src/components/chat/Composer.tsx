@@ -4,7 +4,7 @@ import { sendsOnEnter, usePreferences } from "~/state/preferences";
 import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
 import { suggestions, type CommandHint } from "~/lib/commands";
@@ -451,7 +451,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
               ) : null}
               {tooLong ? (
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2 text-xs text-destructive-foreground" role="alert">
-                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(), max: MAX_PROMPT_CHARS.toLocaleString() })}</span>
+                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(lang()), max: MAX_PROMPT_CHARS.toLocaleString(lang()) })}</span>
                   {attachments !== undefined && pastes.length > 0 ? (
                     <Button size="xs" variant="outline" onClick={pastesToFile}>
                       {t("Attach as a file")}

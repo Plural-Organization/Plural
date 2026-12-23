@@ -5,7 +5,7 @@ import { ArrowLeftIcon, CheckIcon, GlobeIcon, HashIcon, KeyRoundIcon, PlugIcon, 
 import { ListSkeleton } from "../ui/skeleton";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ChannelConnectors, Connector, ConnectorCallRecord, ConnectorConsent, HubChannel, OrganizationView, OrgMember } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { CONNECTORS, hostOf, serverName, type Connector as CatalogEntry } from "~/lib/connectors";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -289,7 +289,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {name(record.on_behalf ?? record.account_id)} · {record.room_id ?? t("Plural in the chat")}
                   </span>
-                  <time className="shrink-0 tabular-nums text-muted-foreground">{new Date(record.at).toLocaleString()}</time>
+                  <time className="shrink-0 tabular-nums text-muted-foreground">{new Date(record.at).toLocaleString(lang())}</time>
                 </li>
               ))}
               {log.data !== null && log.data.length === 0 ? <li className="py-6 text-center text-muted-foreground">{t("No calls yet")}</li> : null}

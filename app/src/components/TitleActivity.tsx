@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BellIcon, CheckIcon, ClockIcon, InboxIcon, UsersIcon } from "lucide-react";
 import type { HubInboxItem, InboxChoice } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { hub, type Inbox } from "~/state/hub";
 import { isAnswer, unseenCount, waitingItems as colleagueItems, waitingOn } from "~/state/inbox";
@@ -50,7 +50,7 @@ export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: 
           <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
             {running > 0 ? (
               <>
-                <span aria-hidden className="mission-pulse size-1.5 rounded-full bg-success" />
+                <span aria-hidden className="size-1.5 rounded-full bg-success" />
                 {t("{count} running", { count: String(running) })}
               </>
             ) : null}
@@ -208,7 +208,7 @@ function ago(at: string): string {
   if (minutes < 60) return t("{count} min", { count: String(minutes) });
   const hours = Math.round(minutes / 60);
   if (hours < 24) return t("{count} h", { count: String(hours) });
-  return new Date(at).toLocaleDateString();
+  return new Date(at).toLocaleDateString(lang());
 }
 
 /** A quiet line under the bell's list that opens the inbox panel without an item. */

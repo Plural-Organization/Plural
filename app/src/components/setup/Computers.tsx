@@ -4,7 +4,7 @@
 import { connectComputer, ForeignRelay, pairingFragment, parseLink, parsePairing, RemoteError, DaemonError, daemonMessage, type Computer, type JoinLink, type PairedComputer, type Pairing, type RemoteStatus, type SavedSession, type StartedRoom } from "@plural/client";
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { HOSTED_APP, webLink } from "~/lib/joinLink";
 import { agoPhrase, daemon, shell } from "~/platform";
 import { deviceFingerprint, deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "~/shell/computers";
@@ -151,7 +151,7 @@ function pairingPage(): string {
 }
 
 function deviceNote(device: { last_seen: string | null; expires_at: string | null }): string {
-  const day = (iso: string) => new Date(iso).toLocaleDateString();
+  const day = (iso: string) => new Date(iso).toLocaleDateString(lang());
   const seen = device.last_seen === null ? t("Not used yet") : t("Last used {date}", { date: day(device.last_seen) });
   return device.expires_at === null ? seen : `${seen} · ${t("Pair again after {date}", { date: day(device.expires_at) })}`;
 }

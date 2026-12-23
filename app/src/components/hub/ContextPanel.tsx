@@ -9,7 +9,7 @@ import { ConfirmDelete } from "../ConfirmDelete";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { flushSync } from "react-dom";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { usePhoneBack } from "~/lib/device";
 import { reason } from "~/platform";
@@ -20,7 +20,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { PageEditor } from "./context/PageEditor";
 
-const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string): string => new Date(iso).toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const titled = (entry: { title: string }): string => entry.title.trim() || t("Untitled");
 const ICONS = ["📄", "📌", "📘", "📗", "📙", "🧭", "🗺️", "🧠", "💡", "✅", "⚖️", "🔑", "🔒", "🛠️", "⚙️", "🧪", "🐛", "🚀", "📦", "🗄️", "🌐", "📈", "💬", "👥", "🏷️", "📅", "⏱️", "⚠️", "❤️", "⭐"];
 // Typing is sent this long after the last key, and again this long after a hub that did not answer.
@@ -247,7 +247,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
             <div className="mt-1.5 flex flex-col gap-1 px-2" title={t("Pinned pages go to every session in whole; the rest is found by search.")}>
               <div className="flex justify-between text-2xs text-muted-foreground">
                 <span>{t("Pinned")}</span>
-                <span className="tabular-nums">{t("{used} of {max} characters", { used: pinned.toLocaleString(), max: PINNED_MAX.toLocaleString() })}</span>
+                <span className="tabular-nums">{t("{used} of {max} characters", { used: pinned.toLocaleString(lang()), max: PINNED_MAX.toLocaleString(lang()) })}</span>
               </div>
               <div className="h-1 overflow-hidden rounded-full bg-muted">
                 <div className={cn("h-full rounded-full", pinned > PINNED_MAX * 0.9 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.max(1, Math.min(100, (pinned / PINNED_MAX) * 100))}%` }} />

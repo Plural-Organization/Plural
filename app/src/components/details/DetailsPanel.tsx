@@ -48,7 +48,7 @@ import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
 import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 
 export type DetailsTab = "people" | "skills" | "plugins" | "mcp" | "agents" | "rules" | "usage" | "trace" | "changes";
 
@@ -782,7 +782,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
           <select aria-label={t("Which run")} value={runId} onChange={(event) => ask("run", event.target.value)} className="h-7 min-w-0 flex-1 truncate rounded-lg bg-foreground/[0.05] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {runs.map((item) => (
               <option key={item.run_id} value={item.run_id}>
-                {`${new Date(item.started_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${item.actor_id ? name(item.actor_id) : t("someone")} · ${(item.detail || item.name).slice(0, 44)}`}
+                {`${new Date(item.started_ms).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit" })} · ${item.actor_id ? name(item.actor_id) : t("someone")} · ${(item.detail || item.name).slice(0, 44)}`}
               </option>
             ))}
           </select>

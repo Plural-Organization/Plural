@@ -7,7 +7,7 @@ import type { Account } from "~/platform";
 
 export function PhoneSignIn({ account, onChanged, onJoin }: { account: Account | null; onChanged: () => Promise<void>; onJoin: () => void }) {
   return (
-    <div className="onboarding-stage flex h-full flex-col overflow-y-auto">
+    <div className="flex h-full flex-col overflow-y-auto">
       <div className="m-auto flex w-full max-w-sm flex-col items-center gap-7 px-6 py-10 text-center">
         <LogoMark className="size-20 text-foreground" />
         <div className="space-y-3">

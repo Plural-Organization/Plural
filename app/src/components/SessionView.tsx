@@ -896,7 +896,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {isHost ? (
                 <Menu>
                   <Tip label={t("What the agent may do without asking: {mode}", { mode: t(PERMISSION_LABELS[state.permission_mode]) })} side="top">
-                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" data-tour="rights" className="min-w-0 shrink-[2] max-@xl/composer:w-6 max-@xl/composer:px-0" aria-label={t("Permission mode")} />}>
+                    <MenuTrigger render={<Button size="xs" variant="ghost-muted" data-tour="rights" className="min-w-0 shrink-[2] @max-xl/composer:w-6 @max-xl/composer:px-0" aria-label={t("Permission mode")} />}>
                       <ShieldIcon />
                       <span className="hidden truncate @xl/composer:inline">{sentenceCase(t(PERMISSION_LABELS[state.permission_mode]))}</span>
                     </MenuTrigger>
@@ -975,7 +975,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {isHost && hosted !== null ? (
             <div className="me-1 flex">
               <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
-                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none @max-lg/chat:w-7 @max-lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
                   {reaching ? <Spinner size="xs" /> : <LinkIcon />}
                   <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
                 </Button>
