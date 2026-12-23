@@ -43,7 +43,7 @@ from plural.agent.providers.base import (
 from plural.agent.providers.windows import WINDOW_RETRY_S, Published, listed
 from plural.protocol.models import Usage
 
-# A run waits for the answer, so a service slow to list its models goes without.
+# How long the service may take to list its models; no run waits for it.
 WINDOW_TIMEOUT_S: Final = 5.0
 REASONING_FIELDS: Final = ("reasoning_content", "reasoning")
 

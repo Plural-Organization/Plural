@@ -75,7 +75,7 @@ _STOP_REASONS: Final[dict[str, StopReason]] = {
 }
 
 
-# A run waits for the answer, so a slow one goes without.
+# How long the service may take to say its model's window; no run waits for it.
 WINDOW_TIMEOUT_S: Final = 5.0
 
 
