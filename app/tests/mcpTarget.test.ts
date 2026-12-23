@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpTarget, shellWords } from "../src/lib/mcpTarget";
+import { holdsKeys, mcpTarget, shellWords } from "../src/lib/mcpTarget";
 
 describe("shellWords", () => {
   it("keeps a quoted part as one word", () => {
@@ -28,6 +28,11 @@ describe("mcpTarget", () => {
   it("reads a URL with its headers", () => {
     expect(mcpTarget(`http://127.0.0.1:8765/mcp -H "Authorization: Bearer abc" --header 'X-Team: plural'`)).toEqual({ ok: true, url: "http://127.0.0.1:8765/mcp", headers: { Authorization: "Bearer abc", "X-Team": "plural" } });
     expect(mcpTarget("https://mcp.example.com/mcp")).toEqual({ ok: true, url: "https://mcp.example.com/mcp", headers: {} });
+  });
+
+  it("knows when a key was typed with the server", () => {
+    const typed = [`https://x/mcp -H "Authorization: Bearer abc"`, "API_KEY=abc npx -y server", `npx -y mcp-remote https://x/mcp --header "Authorization: Bearer abc"`, "https://x/mcp", "npx -y server", "npx 'oops"];
+    expect(typed.map((line) => holdsKeys(mcpTarget(line)))).toEqual([true, true, true, false, false, false]);
   });
 
   it("names what is wrong instead of sending something broken", () => {

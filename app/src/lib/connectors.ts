@@ -80,10 +80,10 @@ export function addCommand(name: string, install: Install, token?: string, url?:
       return { type: "mcp.add", name: serverName(name), url: install.url, scope: "project" };
     case "oauth":
       return { type: "mcp.add", name: serverName(name), command: "npx", args: ["-y", "mcp-remote", install.url], scope: "project" };
+    // A token is not written into the project, whose files are committed and sent to others: these serve every session.
     case "token":
-      return { type: "mcp.add", name: serverName(name), url: install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "project" };
+      return { type: "mcp.add", name: serverName(name), url: install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "global" };
     case "own":
-      // A server on this computer serves every session, and its token is not written into the project.
       return { type: "mcp.add", name: serverName(name), url: url || install.url, headers: { Authorization: `Bearer ${token ?? ""}` }, scope: "global" };
   }
 }

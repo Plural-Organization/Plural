@@ -419,7 +419,7 @@ The host can connect MCP servers and the agent gets their tools, whatever model 
 | `/mcp add <name> <url>` | Connects a remote server over HTTP |
 | `/mcp on\|off\|restart\|rm <name>` | Turns a server on or off, restarts or removes it |
 
-`--global` on `add` saves the server for every project. Environment variables and HTTP headers such as tokens go in the JSON file; they never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
+`--global` on `add` saves the server for every project. A server added in the MCP panel with a key, as an environment variable or an HTTP header, is saved that way too, so that the key is not in the project's files, which are committed and sent to others. With `/mcp add` the keys go in the JSON file by hand, best in `~/.plural/mcp.json`. They never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
 
 The agent can connect a server too: asked to, it proposes one with `mcp_add` (a command to launch or an address, never a key), and the host answers each time, in every mode. A run a guest started cannot. A server that needs a token is added by the host in the MCP panel.
 

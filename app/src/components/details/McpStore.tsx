@@ -5,6 +5,7 @@ import type { Command, McpServerView } from "@plural/client";
 import { CheckIcon, ExternalLinkIcon, KeyRoundIcon, PlusIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { addCommand, CONNECTORS, fromRegistry, serverName, type Connector, type Install, type RegistryServer } from "~/lib/connectors";
+import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import { Button } from "../ui/button";
@@ -44,7 +45,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
       <DialogPopup className="flex h-[min(44rem,calc(100dvh-4rem))] max-w-3xl flex-col">
         <DialogHeader>
           <DialogTitle>MCP store</DialogTitle>
-          <DialogDescription>Give the agent tools from the apps you use. They run for this session, on this computer.</DialogDescription>
+          <DialogDescription>{t("Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.")}</DialogDescription>
         </DialogHeader>
         <div className="hero flex min-h-0 flex-1 flex-col gap-4 px-6 pb-6">
           <Tabs selectedKey={tab} onSelectionChange={(key: Key) => setTab(String(key) as typeof tab)}>
@@ -121,6 +122,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                   <Button size="sm" type="submit">
                     Add {asking.name}
                   </Button>
+                  <p className="basis-full text-2xs text-muted-foreground">{t("The key is kept on this computer and not in the project, so every session here gets this server.")}</p>
                 </form>
               ) : null}
             </>

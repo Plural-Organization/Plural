@@ -45,6 +45,12 @@ export function shellWords(line: string): string[] | null {
   return words;
 }
 
+/** Whether a key was typed with it: that server is kept for every session here and not in the project, whose files are committed and sent to others. */
+export function holdsKeys(target: McpTarget): boolean {
+  if (!target.ok) return false;
+  return "url" in target ? Object.keys(target.headers).length > 0 : Object.keys(target.env).length > 0 || target.args.includes("--header");
+}
+
 export function mcpTarget(typed: string): McpTarget {
   const words = shellWords(typed.trim());
   if (words === null) return { ok: false, problem: "quote" };

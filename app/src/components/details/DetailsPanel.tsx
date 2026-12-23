@@ -41,7 +41,7 @@ import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
-import { mcpTarget } from "~/lib/mcpTarget";
+import { holdsKeys, mcpTarget } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
@@ -414,7 +414,8 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
       setProblem(parsed.problem === "empty" ? null : MCP_PROBLEMS[parsed.problem]());
       return;
     }
-    send("url" in parsed ? { type: "mcp.add", name: name.trim(), url: parsed.url, headers: parsed.headers, scope: "project" } : { type: "mcp.add", name: name.trim(), command: parsed.command, args: parsed.args, env: parsed.env, scope: "project" });
+    const scope = holdsKeys(parsed) ? "global" : "project";
+    send("url" in parsed ? { type: "mcp.add", name: name.trim(), url: parsed.url, headers: parsed.headers, scope } : { type: "mcp.add", name: name.trim(), command: parsed.command, args: parsed.args, env: parsed.env, scope });
     setName("");
     setTarget("");
     setProblem(null);
@@ -479,6 +480,7 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
               {problem}
             </p>
           ) : null}
+          {holdsKeys(mcpTarget(target)) ? <p className="text-2xs text-muted-foreground">{t("The key is kept on this computer and not in the project, so every session here gets this server.")}</p> : null}
           <Button type="submit" size="sm" className="self-end" disabled={!name.trim() || !target.trim()}>
             <PlusIcon /> Add
           </Button>

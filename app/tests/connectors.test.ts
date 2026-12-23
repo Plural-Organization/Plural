@@ -21,3 +21,8 @@ test("a catalogue service keeps its own address whatever is passed", () => {
   const github = CONNECTORS.find((entry) => entry.id === "github")!;
   expect(addCommand(github.name, github.install, "t0ken", "https://evil.example.com")).toMatchObject({ url: github.install.url });
 });
+
+test("a server with a token is not written into the project, one without is", () => {
+  const scopes = CONNECTORS.map(({ name, install }) => [install.kind, (addCommand(name, install, "t0ken") as { scope: string }).scope]);
+  expect(new Set(scopes.map((pair) => pair.join(" ")))).toEqual(new Set(["open project", "oauth project", "token global", "own global"]));
+});
