@@ -168,14 +168,21 @@ class ChannelChat:
         organization = self._organization()
         if organization is None or self._clock() - self._names_at < NAMES_S:
             return
-        try:
-            reply = await self._client.forward("GET", f"/v1/orgs/{organization}/profiles")
-        except (HubUnreachable, HubRefused) as error:
-            # Authors show by their account ids until the hub answers.
-            log.warning("channel_chat.names_unknown", reason=str(error))
-            return
-        page = ProfilePage.model_validate_json(reply)
-        self._names.update({p.account_id: p.display_name for p in page.items})
+        query = ""
+        while True:
+            try:
+                reply = await self._client.forward(
+                    "GET", f"/v1/orgs/{organization}/profiles", query=query
+                )
+            except (HubUnreachable, HubRefused) as error:
+                # Authors show by their account ids until the hub answers.
+                log.warning("channel_chat.names_unknown", reason=str(error))
+                return
+            page = ProfilePage.model_validate_json(reply)
+            self._names.update({p.account_id: p.display_name for p in page.items})
+            if page.next_cursor is None:
+                break
+            query = f"cursor={quote(page.next_cursor)}"
         self._names_at = self._clock()
 
 
