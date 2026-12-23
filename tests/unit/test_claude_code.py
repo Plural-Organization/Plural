@@ -503,6 +503,34 @@ async def test_a_process_answering_is_never_closed_as_idle(
         await provider.close()
 
 
+async def test_more_conversations_than_are_kept_all_get_their_answer(tmp_path: Path) -> None:
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    time.sleep(0.6)\n"
+        "    answer = {'text': 'slow', 'tool_calls': []}\n"
+        "    print(json.dumps({'type': 'result', 'structured_output': answer}), flush=True)\n"
+    )
+    script.chmod(0o755)
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(script))
+
+    async def ask(name: str) -> list[object]:
+        request = LlmRequest(system="s", messages=(LlmMessage(role="user", content=name),))
+        return [event async for event in provider.stream(request, cancel=asyncio.Event())]
+
+    try:
+        together = claude_code.MAX_SESSIONS + 2
+        answers = await asyncio.gather(*(ask(str(number)) for number in range(together)))
+        assert all(TextDelta(text="slow") in events for events in answers)
+        # The next one closes those that nobody waits for.
+        await ask("later")
+        assert len(provider._sessions) == claude_code.MAX_SESSIONS  # pyright: ignore[reportPrivateUsage]
+    finally:
+        await provider.close()
+
+
 async def test_the_cache_an_answer_names_sets_how_long_a_process_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

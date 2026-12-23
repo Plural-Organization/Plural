@@ -198,6 +198,7 @@ class _Gone(Exception):
 log = structlog.get_logger(__name__)
 
 # How many conversations keep a Claude Code process of their own: the room's, and its sub-agents'.
+# More that answer at the same time have one each, and the number comes down again after them.
 MAX_SESSIONS = 4
 # A process nobody has asked anything for longer than the prompt cache lasts is closed: past that
 # the next answer reads the whole conversation again either way, so a new process with all of it
@@ -227,6 +228,8 @@ class _Session:
     reader: asyncio.Task[None] | None = None
     # When it was last handed to a call or finished one, on the event loop's clock.
     used: float = 0.0
+    # The calls it was handed to that have not ended: it is not closed under them.
+    calls: int = 0
 
     @property
     def alive(self) -> bool:
@@ -380,7 +383,7 @@ class ClaudeCodeProvider(CliProvider):
             idle = [
                 key
                 for key, session in self._sessions.items()
-                if not session.lock.locked() and now - session.used > limit
+                if not session.calls and now - session.used > limit
             ]
             # Taken out before any await, so no call is handed a process that is closing.
             closing = [self._sessions.pop(key) for key in idle]
@@ -404,22 +407,27 @@ class ClaudeCodeProvider(CliProvider):
             ):
                 # The model's own answers are in Claude Code's history already.
                 new = [message for message in fresh if message.role != "assistant"]
+                session.calls += 1
                 return session, _input(request, new, session.images)
             del self._sessions[key]
             await session.close()
+        spare = len(self._sessions) + 1 - MAX_SESSIONS
+        idle = [held for held, other in self._sessions.items() if not other.calls]
+        # Taken out before any await, so no call is handed a process that is closing.
+        closing = [self._sessions.pop(held) for held in idle[: max(spare, 0)]]
+        await asyncio.gather(*(other.close() for other in closing), return_exceptions=True)
         session = await self._start(request)
+        session.calls += 1
         self._sessions[key] = session
-        while len(self._sessions) > MAX_SESSIONS:
-            _, oldest = self._sessions.popitem(last=False)
-            await oldest.close()
         return session, _input(request)
 
     @contextlib.asynccontextmanager
     async def _using(self, session: _Session) -> AsyncGenerator[None]:
-        """Marks the process used when the call ends, so its idle time counts from the answer."""
+        """Lets go of the process when the call ends, and counts its idle time from the answer."""
         try:
             yield
         finally:
+            session.calls -= 1
             session.used = asyncio.get_running_loop().time()
 
     async def _forget(self, session: _Session) -> None:
@@ -433,7 +441,7 @@ class ClaudeCodeProvider(CliProvider):
     ) -> AsyncIterator[LlmEvent]:
         session, payload = await self._session(request)
         reused = bool(session.sent)
-        async with session.lock, self._using(session):
+        async with self._using(session), session.lock:
             finished = False
             said = False
             try:
@@ -453,7 +461,7 @@ class ClaudeCodeProvider(CliProvider):
         if not finished and not cancel.is_set():
             # The process it kept had ended in the meantime: one fresh start with everything.
             fresh, payload = await self._session(request)
-            async with fresh.lock, self._using(fresh):
+            async with self._using(fresh), fresh.lock:
                 finished = False
                 try:
                     async for event in self._turn(request, fresh, payload, cancel):
