@@ -21,4 +21,4 @@ def isolated_home(
 @pytest.fixture(autouse=True)
 def no_time_heard_before(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test's server may get the port, and so the address, an earlier test's had."""
-    monkeypatch.setattr(service_time, "_ahead", {})
+    monkeypatch.setattr(service_time, "_began", {})

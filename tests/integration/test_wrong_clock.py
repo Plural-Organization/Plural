@@ -4,7 +4,8 @@ and refuses by its clock, so everything between the two goes by that one."""
 import asyncio
 import json
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from plural.host.account import AccountStore
 from plural.host.hub import HubClient
 from plural.protocol.hub import RoomPassClaims
 from plural.protocol.ticket import TicketClaims
+from plural.security import service_time
 from plural.security.accounts_key import AccountsKey
 from plural.security.tokens import b64decode
 
@@ -162,3 +164,28 @@ async def test_its_sign_in_is_renewed(tmp_path: Path, ahead: timedelta) -> None:
         finally:
             server.shutdown()
             thread.join(timeout=10)
+
+
+def test_setting_the_computers_clock_right_does_not_move_the_services_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Wrong(datetime):
+        off = OFF[0]
+
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime.now(tz) - cls.off
+
+    monkeypatch.setattr(service_time, "datetime", Wrong)
+    service = "https://accounts.example"
+    service_time.heard(service, format_datetime(datetime.now(UTC)))
+    for off in (OFF[0], timedelta(0), OFF[1]):
+        Wrong.off = off
+        assert abs(service_time.service_now(service) - datetime.now(UTC)) < timedelta(seconds=5)
+        assert abs(service_time.ahead(service) - off) < timedelta(seconds=5)
+
+
+@pytest.mark.parametrize("date", [None, "", "yesterday", "Wed, 24 Dec 2026 10:00:00 -0000"])
+def test_an_answer_without_a_time_changes_nothing(date: str | None) -> None:
+    service_time.heard("https://accounts.example", date)
+    assert abs(service_time.ahead("https://accounts.example")) < timedelta(seconds=1)
