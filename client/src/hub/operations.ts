@@ -48,6 +48,11 @@ import type {
   RoomVisibility,
   RoomStatus,
   SharedRoom,
+  ProjectRepo,
+  TaskShelf,
+  TeamTask,
+  TeamTaskAction,
+  TeamTaskPage,
 } from "../protocol/hub";
 import { HubError, type HubReply, type HubRequest, type HubTransport } from "./transport";
 
@@ -175,10 +180,13 @@ export interface NewChannel {
   description?: string | null;
 }
 
-/** Only the fields given change; `description: null` clears it. */
+/** Only the fields given change; `description` and `goal` clear with null, `repos` with `[]`. */
 export interface ChannelChange {
   name?: string;
   description?: string | null;
+  /** What the channel's tasks are for, and the repositories they are about (ADR 0057). */
+  goal?: string | null;
+  repos?: ProjectRepo[];
 }
 
 /**
@@ -259,6 +267,67 @@ export interface RoomPublication {
   repo?: string | null;
   status: RoomStatus;
   url?: string | null;
+}
+
+/** A task for a channel (ADR 0057). Without `shelf` or `offerTo` it is put by for later. */
+export interface NewTask {
+  title: string;
+  text?: string;
+  repo?: string | null;
+  /** Who wrote the words, also when a person asked for them and sent them. */
+  writtenBy?: "person" | "agent";
+  /** An agent's own idea, which no person has seen yet. */
+  proposed?: boolean;
+  shelf?: TaskShelf;
+  offerTo?: string | null;
+  /** Tasks of the same channel that come before it. */
+  after?: string[];
+}
+
+/** `textVersion` is the version that was edited; the hub refuses when it is no longer the last. */
+export interface TaskChange {
+  textVersion: number;
+  title?: string;
+  text?: string;
+  repo?: string | null;
+  after?: string[];
+}
+
+/** Where the work on a task is; only who took it says so. Null clears. */
+export interface TaskLinks {
+  roomId?: string | null;
+  branch?: string | null;
+  pullRequest?: string | null;
+}
+
+/** Which tasks of a channel: one list, or with `query` all of them, the archive too. */
+export interface TaskQuery {
+  list?: "now" | "later" | "done" | "archived";
+  query?: string;
+  mine?: boolean;
+  repo?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+/** What a person does with a task. `take` names the version of the text they read. */
+export type TaskChoice =
+  | { verb: "take"; textVersion: number }
+  | { verb: "offer"; toAccount: string | null }
+  | { verb: "move"; shelf: TaskShelf }
+  | { verb: Exclude<TeamTaskAction["verb"], "take" | "offer" | "move"> };
+
+function taskAction(choice: TaskChoice): Partial<TeamTaskAction> {
+  switch (choice.verb) {
+    case "take":
+      return { verb: "take", text_version: choice.textVersion };
+    case "offer":
+      return { verb: "offer", to_account: choice.toAccount };
+    case "move":
+      return { verb: "move", shelf: choice.shelf };
+    default:
+      return { verb: choice.verb };
+  }
 }
 
 export function createHub(transport: HubTransport) {
@@ -347,6 +416,8 @@ export function createHub(transport: HubTransport) {
         body: {
           ...(change.name === undefined ? {} : { name: change.name }),
           ...(change.description === undefined ? {} : { description: change.description }),
+          ...(change.goal === undefined ? {} : { goal: change.goal }),
+          ...(change.repos === undefined ? {} : { repos: change.repos }),
         },
       });
     },
@@ -919,6 +990,77 @@ export function createHub(transport: HubTransport) {
     searchContext(organization: string, query: string, channel?: string | null): Promise<ContextSearchPage> {
       const q = `q=${encodeURIComponent(query)}${channel ? `&channel=${part(channel)}` : ""}`;
       return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/context/search?${q}` });
+    },
+
+    // -- Tasks (ADR 0057) ---------------------------------------------------------------------------
+
+    /** A page of a channel's tasks, newest first, with how many each list holds. */
+    tasks(channel: string, asked: TaskQuery = {}): Promise<TeamTaskPage> {
+      const params = new URLSearchParams();
+      if (asked.query) params.set("q", asked.query);
+      else params.set("list", asked.list ?? "now");
+      if (asked.mine) params.set("mine", "1");
+      if (asked.repo) params.set("repo", asked.repo);
+      if (asked.cursor) params.set("cursor", asked.cursor);
+      if (asked.limit !== undefined) params.set("limit", String(asked.limit));
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/tasks?${params}` });
+    },
+
+    task(task: string): Promise<TeamTask> {
+      return answer(transport, { method: "GET", path: `/v1/tasks/${part(task)}` });
+    },
+
+    addTask(channel: string, task: NewTask, idempotencyKey: string): Promise<TeamTask> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/tasks`,
+        body: {
+          title: task.title,
+          text: task.text ?? "",
+          ...(task.repo ? { repo: task.repo } : {}),
+          ...(task.writtenBy ? { written_by: task.writtenBy } : {}),
+          ...(task.proposed ? { proposed: true } : {}),
+          ...(task.shelf ? { shelf: task.shelf } : {}),
+          ...(task.offerTo ? { offer_to: task.offerTo } : {}),
+          ...(task.after?.length ? { after: task.after } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    changeTask(task: string, change: TaskChange): Promise<TeamTask> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/tasks/${part(task)}`,
+        body: {
+          text_version: change.textVersion,
+          ...(change.title === undefined ? {} : { title: change.title }),
+          ...(change.text === undefined ? {} : { text: change.text }),
+          ...(change.repo === undefined ? {} : { repo: change.repo }),
+          ...(change.after === undefined ? {} : { after: change.after }),
+        },
+      });
+    },
+
+    linkTask(task: string, links: TaskLinks): Promise<TeamTask> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/tasks/${part(task)}/links`,
+        body: {
+          ...(links.roomId === undefined ? {} : { room_id: links.roomId }),
+          ...(links.branch === undefined ? {} : { branch: links.branch }),
+          ...(links.pullRequest === undefined ? {} : { pull_request: links.pullRequest }),
+        },
+      });
+    },
+
+    actOnTask(task: string, choice: TaskChoice, idempotencyKey: string): Promise<TeamTask> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/tasks/${part(task)}/actions`,
+        body: taskAction(choice),
+        idempotencyKey,
+      });
     },
   };
 }

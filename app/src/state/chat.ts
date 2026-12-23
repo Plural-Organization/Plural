@@ -231,7 +231,8 @@ export class OrgChat {
           const { [threadOf(channel, event.id)]: _, ...rest } = threads;
           threads = rest;
         }
-      } else {
+      } else if (event.kind !== "task") {
+        // Nothing here shows tasks yet (ADR 0057), and they change nobody's roster.
         roster = true;
       }
     }

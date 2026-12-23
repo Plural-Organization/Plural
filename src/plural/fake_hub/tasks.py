@@ -1,0 +1,475 @@
+# pyright: reportPrivateUsage=false
+# The tasks of the fake hub, kept in their own file like the chat: they use the hub's helpers
+# (identity, members, channels) and the chat's event stream as their own.
+"""The tasks of a channel on the public fake (ADR 0057).
+
+It keeps the rules a real hub must keep: a task is taken by one person, who names the version of the
+text they read; one that waits for another is not taken; only the taker says where the work is; and
+what nobody touches leaves the list by itself.
+"""
+
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from plural.protocol.hub import (
+    TASK_ARCHIVE_DAYS,
+    Channel,
+    OrgMember,
+    OrgRole,
+    RoomVisibility,
+    TaskEvent,
+    TaskShelf,
+    TaskState,
+    TaskVerb,
+    TeamTask,
+    TeamTaskAction,
+    TeamTaskCounts,
+    TeamTaskCreate,
+    TeamTaskLinks,
+    TeamTaskPage,
+    TeamTaskUpdate,
+)
+
+if TYPE_CHECKING:
+    from plural.fake_hub.app import FakeHub
+
+PER_DAY = 200
+UNTAKEN = frozenset({TaskState.PROPOSED, TaskState.OPEN})
+AT_WORK = frozenset({TaskState.TAKEN, TaskState.REVIEW})
+CLOSED = frozenset({TaskState.DONE, TaskState.DROPPED})
+LISTS = ("now", "later", "done", "archived")
+
+# The states each verb starts from. Whether the person may is asked apart, in `_apply`.
+FROM: dict[TaskVerb, frozenset[TaskState]] = {
+    TaskVerb.OPEN: frozenset({TaskState.PROPOSED}),
+    TaskVerb.OFFER: frozenset({TaskState.OPEN}),
+    TaskVerb.DECLINE: frozenset({TaskState.OPEN}),
+    TaskVerb.TAKE: frozenset({TaskState.OPEN}),
+    TaskVerb.GIVE_BACK: AT_WORK,
+    TaskVerb.REVIEW: frozenset({TaskState.TAKEN}),
+    TaskVerb.RESUME: frozenset({TaskState.REVIEW}),
+    TaskVerb.DONE: AT_WORK | {TaskState.OPEN},
+    TaskVerb.DROP: AT_WORK | UNTAKEN,
+    TaskVerb.REOPEN: CLOSED,
+    TaskVerb.MOVE: UNTAKEN,
+    TaskVerb.ARCHIVE: UNTAKEN,
+    TaskVerb.RESTORE: UNTAKEN,
+}
+
+
+def _error(status: int, code: str, message: str) -> Exception:
+    from plural.fake_hub.app import FakeHubError
+
+    return FakeHubError(status, code, message)
+
+
+def _list_of(task: TeamTask) -> str | None:
+    """Which list of the channel shows a task; a dropped one is only found by a search."""
+    if task.archived_at is not None:
+        return "archived"
+    if task.state in AT_WORK:
+        return "now"
+    if task.state in UNTAKEN:
+        return task.shelf.value
+    return "done" if task.state == TaskState.DONE else None
+
+
+class Tasks:
+    """The tasks half of the fake hub; it shares the organizations and channels of `hub`."""
+
+    def __init__(self, hub: "FakeHub") -> None:
+        self.hub = hub
+        self.tasks: dict[str, TeamTask] = {}
+        self.numbers: dict[str, int] = {}
+
+    # -- helpers ---------------------------------------------------------------------------------
+
+    def _unfinished(self, ids: Iterable[str]) -> tuple[str, ...]:
+        """Those still to be done. A dropped one will never be, so nothing waits for it."""
+        return tuple(i for i in ids if i in self.tasks and self.tasks[i].state not in CLOSED)
+
+    def _view(self, task: TeamTask) -> TeamTask:
+        """What depends on other things is worked out on each read, so it is never out of date."""
+        room = self.hub.rooms.get(task.room_id) if task.room_id is not None else None
+        shown = room is not None and room.visibility == RoomVisibility.OPEN
+        return task.model_copy(
+            update={
+                "waits_for": self._unfinished(task.after),
+                "room_id": task.room_id if shown else None,
+            }
+        )
+
+    def _emit(self, task: TeamTask) -> None:
+        self.hub.chat._emit(task.organization_id, TaskEvent(task=self._view(task)))
+
+    def _keep(self, task: TeamTask) -> TeamTask:
+        """Store a task and tell of it, and of those that wait for it when it closed or opened."""
+        before = self.tasks.get(task.id)
+        self.tasks[task.id] = task
+        self._emit(task)
+        if before is not None and (before.state in CLOSED) != (task.state in CLOSED):
+            for other in self.tasks.values():
+                if task.id in other.after:
+                    self._emit(other)
+        return self._view(task)
+
+    def _in_channel(self, channel_id: str) -> list[TeamTask]:
+        return [task for task in self.tasks.values() if task.channel_id == channel_id]
+
+    def _sweep(self, channel_id: str) -> None:
+        """Archives what was put by and not touched for a month. The real hub does it on a clock;
+        here it is done when somebody looks."""
+        now = self.hub.clock()
+        tasks = self._in_channel(channel_id)
+        needed = {
+            i for t in tasks if t.state not in CLOSED and t.archived_at is None for i in t.after
+        }
+        for task in tasks:
+            if (
+                task.archived_at is None
+                and task.state in UNTAKEN
+                and task.shelf == TaskShelf.LATER
+                and task.id not in needed
+                and now - task.updated_at >= timedelta(days=TASK_ARCHIVE_DAYS)
+            ):
+                self._keep(task.model_copy(update={"archived_at": now}))
+
+    def _writable(self, channel: Channel) -> None:
+        if channel.archived_at is not None:
+            raise _error(409, "channel_archived", "an archived channel is read-only")
+
+    def _task(self, task_id: str, account: str) -> tuple[TeamTask, Channel, OrgMember]:
+        task = self.tasks.get(task_id)
+        if task is None:
+            raise _error(404, "not_found", "task not found")
+        # Somebody from outside is told the same as for a task that is not there.
+        member = self.hub.members.get((task.organization_id, account))
+        if member is None:
+            raise _error(404, "not_found", "task not found")
+        self._sweep(task.channel_id)
+        return self.tasks[task_id], self.hub.channels[task.channel_id], member
+
+    def _check_repo(self, channel: Channel, repo: str | None) -> None:
+        if repo is not None and repo not in {known.id for known in channel.repos}:
+            raise _error(422, "unknown_repo", "that repository is not one of the channel's")
+
+    def _check_after(self, channel: Channel, after: tuple[str, ...], task_id: str | None) -> None:
+        if len(set(after)) != len(after):
+            raise _error(422, "bad_after", "name each task once")
+        for earlier in after:
+            found = self.tasks.get(earlier)
+            if found is None or found.channel_id != channel.id:
+                raise _error(422, "bad_after", "a task waits only for tasks of its own channel")
+        ahead, seen = list(after), set[str]()
+        while ahead:
+            at = ahead.pop()
+            if at == task_id:
+                raise _error(422, "bad_after", "a task cannot wait for itself")
+            if at not in seen and at in self.tasks:
+                seen.add(at)
+                ahead.extend(self.tasks[at].after)
+
+    def _counts(self, channel_id: str, account: str) -> TeamTaskCounts:
+        tasks = self._in_channel(channel_id)
+        held = [_list_of(task) for task in tasks]
+        return TeamTaskCounts(
+            now=held.count("now"),
+            later=held.count("later"),
+            done=held.count("done"),
+            archived=held.count("archived"),
+            waiting_for_me=sum(task.offered_to == account for task in tasks),
+        )
+
+    # -- routes ----------------------------------------------------------------------------------
+
+    async def listed(self, request: Request) -> Response:
+        """One list of a channel, or with `q` a search through all of them, the archive too."""
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
+        self._sweep(channel.id)
+        params = request.query_params
+        which = params.get("list", "now")
+        if which not in LISTS:
+            raise _error(400, "bad_query", "list is now, later, done or archived")
+        try:
+            limit, before = int(params.get("limit", "100")), int(params.get("cursor", "0"))
+        except ValueError:
+            raise _error(400, "bad_page", "limit and cursor are not valid") from None
+        if not 1 <= limit <= 100 or before < 0:
+            raise _error(400, "bad_page", "limit must be 1-100")
+        words = params.get("q", "").lower().split()
+
+        def wanted(task: TeamTask) -> bool:
+            if words:
+                text = f"t{task.number} #{task.number} {task.title} {task.text}".lower()
+                if not all(word in text for word in words):
+                    return False
+            elif _list_of(task) != which:
+                return False
+            if params.get("mine") == "1" and account not in (
+                task.created_by,
+                task.offered_to,
+                task.taken_by,
+            ):
+                return False
+            return params.get("repo") in (None, task.repo)
+
+        found = sorted(filter(wanted, self._in_channel(channel.id)), key=lambda t: -t.number)
+        # The number of the last one shown: it holds when tasks before it move to another list.
+        rest = [task for task in found if before == 0 or task.number < before]
+        shown = rest[:limit]
+        return self.hub._json(
+            TeamTaskPage(
+                items=tuple(self._view(task) for task in shown),
+                counts=self._counts(channel.id, account),
+                next_cursor=str(shown[-1].number) if len(rest) > limit else None,
+            )
+        )
+
+    async def create(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        self._required_key(request)
+        token, previous = await self.hub._idempotent(request, account)
+        if previous is not None:
+            return previous
+        asked = await self.hub._body(request, TeamTaskCreate)
+        channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
+        self._writable(channel)
+        self._check_repo(channel, asked.repo)
+        self._check_after(channel, asked.after, None)
+        if asked.offer_to is not None:
+            self.hub._member(channel.organization_id, asked.offer_to)
+        now = self.hub.clock()
+        today = sum(
+            task.created_by == account
+            and task.organization_id == channel.organization_id
+            and task.created_at > now - timedelta(days=1)
+            for task in self.tasks.values()
+        )
+        if today >= PER_DAY:
+            raise _error(429, "daily_limit", "too many new tasks today")
+        number = self.numbers.get(channel.organization_id, 0) + 1
+        self.numbers[channel.organization_id] = number
+        offered = asked.offer_to is not None
+        task = TeamTask(
+            id=self.hub._id("tsk"),
+            organization_id=channel.organization_id,
+            channel_id=channel.id,
+            number=number,
+            title=asked.title,
+            text=asked.text,
+            text_version=1,
+            repo=asked.repo,
+            state=TaskState.PROPOSED if asked.proposed else TaskState.OPEN,
+            shelf=TaskShelf.NOW if offered else asked.shelf or TaskShelf.LATER,
+            created_by=account,
+            written_by=asked.written_by,
+            text_by=account,
+            offered_to=asked.offer_to,
+            offered_by=account if offered else None,
+            after=asked.after,
+            created_at=now,
+            updated_by=account,
+            updated_at=now,
+        )
+        return self.hub._remember(token, self._keep(task), 201)
+
+    async def read(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        task, _, _ = self._task(str(request.path_params["task"]), account)
+        return self.hub._json(self._view(task))
+
+    async def update(self, request: Request) -> Response:
+        """Any member edits a task, as they do a channel's page, until it is closed."""
+        account, _, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, TeamTaskUpdate)
+        task, channel, _ = self._task(str(request.path_params["task"]), account)
+        self._writable(channel)
+        if task.state in CLOSED:
+            raise self._bad_state(task)
+        if asked.text_version != task.text_version:
+            raise self._text_changed()
+        sent = asked.model_fields_set - {"text_version"}
+        if asked.repo is not None and asked.repo != task.repo:
+            self._check_repo(channel, asked.repo)
+        if asked.after is not None:
+            self._check_after(channel, asked.after, task.id)
+        update = {field: getattr(asked, field) for field in sent}
+        if any(update[field] != getattr(task, field) for field in sent - {"after"}):
+            update |= {"text_version": task.text_version + 1, "text_by": account}
+        return self.hub._json(self._keep(self._touched(task, account, **update)))
+
+    async def link(self, request: Request) -> Response:
+        """Where the work is: a session colleagues may see, a branch, a pull request."""
+        account, _, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, TeamTaskLinks)
+        task, channel, _ = self._task(str(request.path_params["task"]), account)
+        self._writable(channel)
+        if task.state not in AT_WORK:
+            raise self._bad_state(task)
+        if task.taken_by != account:
+            raise _error(403, "forbidden", "only who took a task says where its work is")
+        if asked.room_id is not None:
+            room = self.hub.rooms.get(asked.room_id)
+            if (
+                room is None
+                or room.channel_id != channel.id
+                or room.owner_account_id != account
+                or room.visibility != RoomVisibility.OPEN
+            ):
+                raise _error(
+                    422, "private_room", "only your own session, shared in this channel, is linked"
+                )
+        update = {field: getattr(asked, field) for field in asked.model_fields_set}
+        return self.hub._json(self._keep(self._touched(task, account, **update)))
+
+    async def act(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        self._required_key(request)
+        token, previous = await self.hub._idempotent(request, account)
+        if previous is not None:
+            return previous
+        asked = await self.hub._body(request, TeamTaskAction)
+        # Nothing is awaited from here on, so of two who take a task at once the first has it.
+        task, channel, member = self._task(str(request.path_params["task"]), account)
+        self._writable(channel)
+        return self.hub._remember(token, self._keep(self._apply(task, member, asked)), 200)
+
+    # -- rules -----------------------------------------------------------------------------------
+
+    @staticmethod
+    def _required_key(request: Request) -> None:
+        if request.headers.get("idempotency-key") is None:
+            raise _error(400, "idempotency_key_required", "send an Idempotency-Key")
+
+    @staticmethod
+    def _bad_state(task: TeamTask) -> Exception:
+        return _error(409, "bad_state", f"a task that is {task.state.value} cannot do that")
+
+    @staticmethod
+    def _text_changed() -> Exception:
+        return _error(409, "text_changed", "somebody changed the task: read it again first")
+
+    def _touched(self, task: TeamTask, account: str, **update: object) -> TeamTask:
+        now: datetime = self.hub.clock()
+        return task.model_copy(update={**update, "updated_by": account, "updated_at": now})
+
+    def _apply(self, task: TeamTask, member: OrgMember, act: TeamTaskAction) -> TeamTask:
+        """The task after the action; raises when it does not fit the task or the person."""
+        account, verb = member.account_id, act.verb
+        if verb == TaskVerb.TAKE and task.state in AT_WORK:
+            raise _error(409, "already_taken", "somebody has taken this task")
+        if task.state not in FROM[verb]:
+            raise self._bad_state(task)
+        if (task.archived_at is not None) != (verb == TaskVerb.RESTORE):
+            raise _error(
+                409,
+                "bad_state",
+                "bring the task back from the archive first"
+                if task.archived_at is not None
+                else "the task is not in the archive",
+            )
+        self._check_person(task, member, verb)
+        no_offer: dict[str, object] = {"offered_to": None, "offered_by": None}
+        free: dict[str, object] = {"taken_by": None, "room_id": None, "shelf": TaskShelf.NOW}
+        update: dict[str, object]
+        match verb:
+            case TaskVerb.OPEN:
+                update = {"state": TaskState.OPEN}
+            case TaskVerb.OFFER:
+                update = no_offer
+                if act.to_account is not None:
+                    self.hub._member(task.organization_id, act.to_account)
+                    update = {
+                        "offered_to": act.to_account,
+                        "offered_by": account,
+                        "shelf": TaskShelf.NOW,
+                    }
+            case TaskVerb.DECLINE:
+                update = {**no_offer, "shelf": TaskShelf.LATER}
+            case TaskVerb.TAKE:
+                if act.text_version != task.text_version:
+                    raise self._text_changed()
+                if self._unfinished(task.after):
+                    raise _error(409, "waits", "a task before this one is not done yet")
+                update = {**no_offer, "state": TaskState.TAKEN, "taken_by": account}
+            case TaskVerb.GIVE_BACK:
+                # The branch stays: whoever takes it next goes on from what was pushed.
+                update = {**free, "state": TaskState.OPEN}
+            case TaskVerb.REVIEW:
+                if task.repo is not None and task.branch is None and task.pull_request is None:
+                    raise _error(409, "nothing_to_review", "link a branch or a pull request first")
+                update = {"state": TaskState.REVIEW}
+            case TaskVerb.RESUME:
+                update = {"state": TaskState.TAKEN}
+            case TaskVerb.DONE:
+                update = {**no_offer, "state": TaskState.DONE}
+            case TaskVerb.DROP:
+                update = {**no_offer, "state": TaskState.DROPPED}
+            case TaskVerb.REOPEN:
+                update = {**free, "state": TaskState.OPEN}
+            case TaskVerb.MOVE:
+                # What is put by is offered to nobody.
+                update = {**(no_offer if act.shelf == TaskShelf.LATER else {}), "shelf": act.shelf}
+            case TaskVerb.ARCHIVE:
+                update = {
+                    **no_offer,
+                    "shelf": TaskShelf.LATER,
+                    "archived_at": self.hub.clock(),
+                }
+            case TaskVerb.RESTORE:
+                update = {"archived_at": None}
+        return self._touched(task, account, **update)
+
+    @staticmethod
+    def _check_person(task: TeamTask, member: OrgMember, verb: TaskVerb) -> None:
+        account = member.account_id
+        admin = member.role in (OrgRole.OWNER, OrgRole.ADMIN)
+        if verb == TaskVerb.DECLINE and task.offered_to != account:
+            raise _error(403, "forbidden", "only who a task is offered to declines it")
+        if verb in (TaskVerb.REVIEW, TaskVerb.RESUME) and task.taken_by != account:
+            raise _error(403, "forbidden", "only who took a task does that")
+        if verb == TaskVerb.GIVE_BACK and task.taken_by != account and not admin:
+            raise _error(403, "forbidden", "only who took a task or an admin gives it back")
+        if verb == TaskVerb.DROP and account not in (task.created_by, task.taken_by) and not admin:
+            raise _error(403, "forbidden", "only its author, who took it or an admin drops a task")
+
+    # -- the end of things -----------------------------------------------------------------------
+
+    def forget_member(self, organization_id: str, account: str) -> None:
+        """What a person who leaves had taken is free again, and what was offered to them too."""
+        for task in list(self.tasks.values()):
+            if task.organization_id != organization_id:
+                continue
+            update: dict[str, object] = {}
+            if task.offered_to == account:
+                update |= {"offered_to": None, "offered_by": None}
+            if task.taken_by == account and task.state in AT_WORK:
+                update |= {
+                    "state": TaskState.OPEN,
+                    "shelf": TaskShelf.NOW,
+                    "taken_by": None,
+                    "room_id": None,
+                }
+            if update:
+                self._keep(task.model_copy(update=update))
+
+    def forget_organization(self, organization_id: str) -> None:
+        for task in [t for t in self.tasks.values() if t.organization_id == organization_id]:
+            del self.tasks[task.id]
+        self.numbers.pop(organization_id, None)
+
+    def routes(self) -> list[Route]:
+        return [
+            Route("/v1/channels/{channel}/tasks", self.listed, methods=["GET"]),
+            Route("/v1/channels/{channel}/tasks", self.create, methods=["POST"]),
+            Route("/v1/tasks/{task}", self.read, methods=["GET"]),
+            Route("/v1/tasks/{task}", self.update, methods=["PATCH"]),
+            Route("/v1/tasks/{task}/links", self.link, methods=["PATCH"]),
+            Route("/v1/tasks/{task}/actions", self.act, methods=["POST"]),
+        ]

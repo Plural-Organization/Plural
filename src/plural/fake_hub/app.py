@@ -18,6 +18,7 @@ from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
 from plural.fake_hub.inbox import FakeInbox
 from plural.fake_hub.skills import Skills
+from plural.fake_hub.tasks import Tasks
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     AccessSource,
@@ -140,6 +141,7 @@ class FakeHub:
         self.connectors = Connectors(self, private=private_connectors)
         self.skills = Skills(self)
         self.inbox = FakeInbox(self)
+        self.tasks = Tasks(self)
         self.assistant = Assistant(self, brain)
 
     @staticmethod
@@ -469,6 +471,7 @@ class FakeHub:
         self.connectors.forget_organization(organization_id)
         self.skills.forget_organization(organization_id)
         self.assistant.forget_organization(organization_id)
+        self.tasks.forget_organization(organization_id)
         for room in [r for r in self.rooms.values() if r.channel_id in channels]:
             del self.rooms[room.id]
             self._forget_entries(room.id)
@@ -550,6 +553,7 @@ class FakeHub:
         del self.members[(organization_id, target.account_id)]
         self.connectors.forget_member(organization_id, target.account_id)
         self.inbox.forget_member(organization_id, target.account_id)
+        self.tasks.forget_member(organization_id, target.account_id)
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:
@@ -594,7 +598,9 @@ class FakeHub:
         asked = await self._body(request, ChannelUpdate)
         if channel.archived_at is not None:
             raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
-        changed = channel.model_copy(update=asked.model_dump(include=asked.model_fields_set))
+        changed = channel.model_copy(
+            update={field: getattr(asked, field) for field in asked.model_fields_set}
+        )
         self.channels[channel.id] = changed
         self.chat.channel_changed(changed)
         return self._json(changed)
@@ -1125,6 +1131,7 @@ class FakeHub:
             *self.connectors.routes(),
             *self.skills.routes(),
             *self.inbox.routes(),
+            *self.tasks.routes(),
             *self.assistant.routes(),
         ]
 

@@ -57,6 +57,7 @@ from plural.protocol.hub import (
     ReactionToggle,
     RemovedEvent,
     RoomRequestEvent,
+    TaskEvent,
     Topic,
     TopicCreate,
     TopicEvent,
@@ -107,6 +108,8 @@ def _subject(event: HubEvent) -> tuple[str, str] | None:
             return event.kind, event.consent.id
         case InboxEvent():
             return event.kind, event.item.id
+        case TaskEvent():
+            return event.kind, event.task.id
         case RemovedEvent():
             return event.kind, event.id
         case TypingEvent():

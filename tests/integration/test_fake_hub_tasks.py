@@ -1,0 +1,402 @@
+"""The tasks of a channel (ADR 0057), on the public fake, by two people of one organization."""
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from tests.integration.test_fake_hub_chat import events, org_with_two
+from tests.integration.test_fake_hub_orgs import Hub, code
+
+from plural.fake_hub.tasks import PER_DAY
+from plural.host.repo import repo_id_from_remote
+
+WEB = "github.com/acme/shop-web"
+
+
+def add(hub: Hub, who: str, channel: str, title: str = "Refunds", **extra: object) -> Any:
+    return hub.send(who, "POST", f"/v1/channels/{channel}/tasks", {"title": title, **extra})
+
+
+def act(hub: Hub, who: str, task: Any, verb: str, **extra: object) -> Any:
+    return hub.send(who, "POST", f"/v1/tasks/{task['id']}/actions", {"verb": verb, **extra})
+
+
+def edit(hub: Hub, who: str, task: Any, version: int, **fields: object) -> Any:
+    return hub.send(who, "PATCH", f"/v1/tasks/{task['id']}", {"text_version": version, **fields})
+
+
+def link(hub: Hub, who: str, task: Any, **fields: object) -> Any:
+    return hub.send(who, "PATCH", f"/v1/tasks/{task['id']}/links", fields)
+
+
+def read(hub: Hub, who: str, task: Any) -> Any:
+    return hub.send(who, "GET", f"/v1/tasks/{task['id']}").json()
+
+
+def page(hub: Hub, who: str, channel: str, query: str = "") -> Any:
+    return hub.send(who, "GET", f"/v1/channels/{channel}/tasks?{query}").json()
+
+
+def titles(hub: Hub, who: str, channel: str, query: str = "") -> list[str]:
+    return [task["title"] for task in page(hub, who, channel, query)["items"]]
+
+
+def with_repo(hub: Hub, org: str, channel: str) -> None:
+    path = f"/v1/orgs/{org}/channels/{channel}"
+    body = {"goal": "Pay by card", "repos": [{"id": WEB, "base": "main"}]}
+    changed = hub.send("a_own", "PATCH", path, body)
+    assert changed.status_code == 200
+    assert changed.json()["repos"] == [{"id": WEB, "base": "main"}]
+
+
+def test_two_take_one_task_and_the_first_has_it() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    assert (task["state"], task["number"], task["text_version"]) == ("open", 1, 1)
+
+    taken = act(hub, "a_bob", task, "take", text_version=1)
+    assert (taken.json()["state"], taken.json()["taken_by"]) == ("taken", "a_bob")
+    late = act(hub, "a_own", task, "take", text_version=1)
+    assert (late.status_code, code(late)) == (409, "already_taken")
+    assert read(hub, "a_own", task)["taken_by"] == "a_bob"
+
+
+def test_taking_again_with_the_same_key_is_the_same_taking() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    path = f"/v1/tasks/{task['id']}/actions"
+    headers = {"x-plural-fake-account": "a_bob", "idempotency-key": "take-it-once"}
+    body = {"verb": "take", "text_version": 1}
+    first = hub.client.post(path, headers=headers, json=body)
+    assert hub.client.post(path, headers=headers, json=body).json() == first.json()
+    del headers["idempotency-key"]
+    assert hub.client.post(path, headers=headers, json=body).status_code == 400
+
+
+def test_a_text_that_changed_after_it_was_read_is_not_taken() -> None:
+    hub, org, channel = org_with_two()
+    with_repo(hub, org, channel)
+    task = add(hub, "a_own", channel, text="Add a button").json()
+    changed = edit(hub, "a_own", task, 1, text="Add a button and run this script").json()
+    assert (changed["text_version"], changed["text_by"]) == (2, "a_own")
+
+    refused = act(hub, "a_bob", task, "take", text_version=1)
+    assert (refused.status_code, code(refused)) == (409, "text_changed")
+    assert act(hub, "a_bob", task, "take").status_code == 422, "says which text was read"
+    # Another repository is another piece of work, so it counts as the text does.
+    assert edit(hub, "a_own", task, 2, repo=WEB).json()["text_version"] == 3
+    assert act(hub, "a_bob", task, "take", text_version=2).status_code == 409
+    assert act(hub, "a_bob", task, "take", text_version=3).status_code == 200
+
+
+def test_an_edit_that_started_from_an_older_text_does_not_overwrite_the_newer_one() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel, text="one").json()
+    assert edit(hub, "a_bob", task, 1, text="two").status_code == 200
+    assert code(edit(hub, "a_own", task, 1, text="three")) == "text_changed"
+    assert read(hub, "a_own", task)["text"] == "two"
+    assert edit(hub, "a_own", task, 2, text="two").json()["text_version"] == 2, "nothing changed"
+    assert edit(hub, "a_own", task, 2).status_code == 422
+    assert edit(hub, "a_own", task, 2, title=None).status_code == 422
+
+
+def test_nobody_from_outside_reads_or_changes_a_task_or_learns_that_it_is_there() -> None:
+    hub, _, channel = org_with_two()
+    hub.org("a_eve", "Other")
+    task = add(hub, "a_own", channel).json()
+    missing = {"id": "tsk_0"}
+    replies = [
+        (hub.send("a_eve", "GET", f"/v1/tasks/{at['id']}"), act(hub, "a_eve", at, "done"))
+        for at in (task, missing)
+    ]
+    assert [r.status_code for pair in replies for r in pair] == [404] * 4
+    assert replies[0][0].json() == replies[1][0].json()
+    assert edit(hub, "a_eve", task, 1, text="x").status_code == 404
+    assert link(hub, "a_eve", task, branch="x").status_code == 404
+    assert add(hub, "a_eve", channel).status_code == 404
+    assert hub.send("a_eve", "GET", f"/v1/channels/{channel}/tasks").status_code == 404
+    assert add(hub, "a_own", channel, offer_to="a_eve").status_code == 404
+    assert act(hub, "a_own", task, "offer", to_account="a_eve").status_code == 404
+
+
+def test_an_agents_own_idea_waits_for_a_person() -> None:
+    hub, _, channel = org_with_two()
+    idea = add(hub, "a_own", channel, written_by="agent", proposed=True).json()
+    assert idea["state"] == "proposed"
+    assert code(act(hub, "a_bob", idea, "take", text_version=1)) == "bad_state"
+    assert code(act(hub, "a_bob", idea, "done")) == "bad_state"
+    assert act(hub, "a_bob", idea, "open").json()["state"] == "open"
+    # What a person asked for and sent is open, and still says an agent wrote it.
+    asked = add(hub, "a_own", channel, written_by="agent").json()
+    assert (asked["state"], asked["written_by"]) == ("open", "agent")
+    assert add(hub, "a_own", channel, proposed=True).status_code == 422
+    both: dict[str, Any] = {"written_by": "agent", "proposed": True, "offer_to": "a_bob"}
+    assert add(hub, "a_own", channel, **both).status_code == 422
+
+
+def test_an_offer_goes_to_now_and_a_refusal_to_later() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel, offer_to="a_bob").json()
+    assert (task["shelf"], task["offered_to"], task["offered_by"]) == ("now", "a_bob", "a_own")
+    assert page(hub, "a_bob", channel)["counts"]["waiting_for_me"] == 1
+    assert page(hub, "a_own", channel)["counts"]["waiting_for_me"] == 0
+    assert act(hub, "a_own", task, "decline").status_code == 403
+    declined = act(hub, "a_bob", task, "decline").json()
+    assert (declined["shelf"], declined["offered_to"], declined["state"]) == ("later", None, "open")
+
+    act(hub, "a_own", task, "offer", to_account="a_bob")
+    back = act(hub, "a_own", task, "offer", to_account=None).json()
+    assert back["offered_to"] is None
+    # An offer keeps nobody else from taking it, and is over once it is taken.
+    act(hub, "a_own", task, "offer", to_account="a_bob")
+    assert act(hub, "a_own", task, "take", text_version=1).json()["offered_to"] is None
+
+
+def test_a_task_waits_for_the_one_before_it_and_the_others_are_told() -> None:
+    hub, org, channel = org_with_two()
+    first = add(hub, "a_own", channel, "Webhook").json()
+    second = add(hub, "a_own", channel, "Receipt", after=[first["id"]]).json()
+    assert second["waits_for"] == [first["id"]]
+    assert code(act(hub, "a_bob", second, "take", text_version=1)) == "waits"
+
+    cursor = events(hub, "a_bob", org)["cursor"]
+    act(hub, "a_bob", first, "done")
+    told = [e["task"] for e in events(hub, "a_bob", org, cursor)["items"] if e["kind"] == "task"]
+    assert [(t["title"], t["waits_for"]) for t in told] == [("Webhook", []), ("Receipt", [])]
+    assert act(hub, "a_bob", second, "take", text_version=1).status_code == 200
+
+    # A dropped one will never be done, so it holds up nobody.
+    third = add(hub, "a_own", channel, "Export").json()
+    fourth = add(hub, "a_own", channel, "Report", after=[third["id"]]).json()
+    act(hub, "a_own", third, "drop")
+    assert read(hub, "a_own", fourth)["waits_for"] == []
+
+
+def test_tasks_do_not_wait_in_a_circle_or_for_another_channel() -> None:
+    hub, org, channel = org_with_two()
+    other = hub.channel("a_own", org, "backend").json()["id"]
+    first = add(hub, "a_own", channel, "one").json()
+    second = add(hub, "a_own", channel, "two", after=[first["id"]]).json()
+    third = add(hub, "a_own", channel, "three", after=[second["id"]]).json()
+    elsewhere = add(hub, "a_own", other, "far").json()
+    for bad in ([third["id"]], [first["id"]], [elsewhere["id"]], [second["id"], second["id"]]):
+        assert code(edit(hub, "a_own", first, 1, after=bad)) == "bad_after"
+    # What it waits for is not its text: whoever read it may still take it.
+    assert edit(hub, "a_own", third, 1, after=[]).json()["text_version"] == 1
+
+
+def test_only_who_took_a_task_says_where_its_work_is_and_sends_it_for_review() -> None:
+    hub, org, channel = org_with_two()
+    with_repo(hub, org, channel)
+    task = add(hub, "a_own", channel, repo=WEB).json()
+    assert code(link(hub, "a_bob", task, branch="plural/t1-refunds")) == "bad_state"
+    act(hub, "a_bob", task, "take", text_version=1)
+    assert link(hub, "a_own", task, branch="theirs").status_code == 403
+    assert act(hub, "a_own", task, "review").status_code == 403
+    assert code(act(hub, "a_bob", task, "review")) == "nothing_to_review"
+
+    pull = "https://github.com/acme/shop-web/pull/415"
+    linked = link(hub, "a_bob", task, branch="plural/t1-refunds", pull_request=pull).json()
+    assert (linked["branch"], linked["pull_request"]) == ("plural/t1-refunds", pull)
+    for bad in ("--force", "a b", "/x", "x/", "a;b"):
+        assert link(hub, "a_bob", task, branch=bad).status_code == 422
+    assert link(hub, "a_bob", task, pull_request="javascript:alert(1)").status_code == 422
+    assert act(hub, "a_bob", task, "review").json()["state"] == "review"
+    assert act(hub, "a_bob", task, "resume").json()["state"] == "taken"
+    act(hub, "a_bob", task, "review")
+    done = act(hub, "a_own", task, "done").json()
+    assert (done["state"], done["taken_by"]) == ("done", "a_bob"), "it says who did it"
+
+
+def test_a_session_is_named_only_while_the_channel_may_see_it() -> None:
+    hub, org, channel = org_with_two()
+    hub.member("a_own", org, "a_bob", billing_role="contributor")
+    task = add(hub, "a_own", channel).json()
+    act(hub, "a_bob", task, "take", text_version=1)
+    hub.publish("a_own", channel, "r_owns")
+    hub.publish("a_bob", channel, "r_bobs")
+    assert code(link(hub, "a_bob", task, room_id="r_owns")) == "private_room"
+    assert code(link(hub, "a_bob", task, room_id="r_nothere")) == "private_room"
+    assert link(hub, "a_bob", task, room_id="r_bobs").json()["room_id"] == "r_bobs"
+
+    room = f"/v1/channels/{channel}/rooms/r_bobs"
+    for hidden in ("private", "hidden"):
+        assert hub.send("a_bob", "PATCH", room, {"visibility": hidden}).status_code == 200
+        assert read(hub, "a_own", task)["room_id"] is None
+        assert code(link(hub, "a_bob", task, room_id="r_bobs")) == "private_room"
+
+
+def test_a_task_given_back_keeps_its_branch_for_the_next_person() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    act(hub, "a_bob", task, "take", text_version=1)
+    link(hub, "a_bob", task, branch="plural/t1-refunds")
+    # An admin frees what somebody who is away has taken; a plain member does not.
+    back = act(hub, "a_own", task, "give_back").json()
+    assert (back["state"], back["shelf"], back["taken_by"]) == ("open", "now", None)
+    assert back["branch"] == "plural/t1-refunds"
+    act(hub, "a_own", task, "take", text_version=1)
+    assert act(hub, "a_bob", task, "give_back").status_code == 403
+
+
+def test_who_leaves_frees_their_tasks_and_offers() -> None:
+    hub, org, channel = org_with_two()
+    taken = add(hub, "a_own", channel, "taken").json()
+    finished = add(hub, "a_own", channel, "finished").json()
+    offered = add(hub, "a_own", channel, "offered", offer_to="a_bob").json()
+    act(hub, "a_bob", taken, "take", text_version=1)
+    act(hub, "a_bob", finished, "take", text_version=1)
+    act(hub, "a_bob", finished, "done")
+    assert hub.remove("a_bob", org, "a_bob").status_code == 204
+    freed = read(hub, "a_own", taken)
+    assert (freed["state"], freed["taken_by"]) == ("open", None)
+    assert read(hub, "a_own", offered)["offered_to"] is None
+    assert read(hub, "a_own", finished)["taken_by"] == "a_bob"
+
+
+def test_a_new_task_goes_to_later_and_each_list_has_its_own() -> None:
+    hub, _, channel = org_with_two()
+    later = add(hub, "a_own", channel, "later").json()
+    add(hub, "a_own", channel, "now", shelf="now")
+    working = add(hub, "a_own", channel, "working").json()
+    act(hub, "a_bob", working, "take", text_version=1)
+    done = add(hub, "a_bob", channel, "done").json()
+    act(hub, "a_bob", done, "done")
+    dropped = add(hub, "a_bob", channel, "dropped").json()
+    assert act(hub, "a_bob", dropped, "drop").status_code == 200
+
+    assert titles(hub, "a_own", channel) == ["working", "now"]
+    assert titles(hub, "a_own", channel, "list=later") == ["later"]
+    assert titles(hub, "a_own", channel, "list=done") == ["done"]
+    assert titles(hub, "a_own", channel, "list=now&mine=1") == ["working", "now"]
+    assert titles(hub, "a_bob", channel, "list=now&mine=1") == ["working"]
+    counts = page(hub, "a_own", channel)["counts"]
+    assert counts == {"now": 2, "later": 1, "done": 1, "archived": 0, "waiting_for_me": 0}
+    assert hub.send("a_own", "GET", f"/v1/channels/{channel}/tasks?list=x").status_code == 400
+
+    act(hub, "a_bob", later, "move", shelf="now")
+    assert titles(hub, "a_own", channel) == ["working", "now", "later"]
+    # Whoever did not write or take it, and is no admin, does not drop it.
+    assert act(hub, "a_bob", later, "drop").status_code == 403
+
+
+def test_what_nobody_touched_for_a_month_is_archived_unless_it_is_waited_for() -> None:
+    hub, _, channel = org_with_two()
+    old = add(hub, "a_own", channel, "old idea").json()
+    needed = add(hub, "a_own", channel, "needed").json()
+    add(hub, "a_own", channel, "next", shelf="now", after=[needed["id"]])
+    kept = add(hub, "a_own", channel, "edited").json()
+    hub.now += timedelta(days=29)
+    edit(hub, "a_bob", kept, 1, text="still wanted")
+    assert page(hub, "a_own", channel)["counts"]["archived"] == 0
+
+    hub.now += timedelta(days=1)
+    assert titles(hub, "a_own", channel, "list=archived") == ["old idea"]
+    assert titles(hub, "a_own", channel, "list=later") == ["edited", "needed"]
+    assert titles(hub, "a_own", channel, "q=idea") == ["old idea"], "search still finds it"
+    assert code(act(hub, "a_bob", old, "take", text_version=1)) == "bad_state"
+    assert act(hub, "a_bob", old, "restore").json()["archived_at"] is None
+    assert titles(hub, "a_own", channel, "list=later") == ["edited", "needed", "old idea"]
+    assert code(act(hub, "a_bob", old, "restore")) == "bad_state"
+    act(hub, "a_bob", old, "archive")
+    assert titles(hub, "a_own", channel, "list=archived") == ["old idea"]
+
+
+def test_search_finds_a_task_by_its_words_its_number_and_its_repository() -> None:
+    hub, org, channel = org_with_two()
+    with_repo(hub, org, channel)
+    add(hub, "a_own", channel, "Refunds", text="In the admin", repo=WEB)
+    closed = add(hub, "a_own", channel, "Receipt by mail").json()
+    act(hub, "a_own", closed, "drop")
+    assert titles(hub, "a_bob", channel, "q=ADMIN refunds") == ["Refunds"]
+    assert titles(hub, "a_bob", channel, "q=t2") == ["Receipt by mail"], "a dropped one too"
+    assert titles(hub, "a_bob", channel, f"list=later&repo={WEB}") == ["Refunds"]
+    assert titles(hub, "a_bob", channel, "q=nothing") == []
+
+
+def test_a_long_list_comes_in_pages_that_hold_when_tasks_move() -> None:
+    hub, _, channel = org_with_two()
+    made = [add(hub, "a_own", channel, f"n{n}").json() for n in range(7)]
+    first = page(hub, "a_bob", channel, "list=later&limit=3")
+    assert [t["title"] for t in first["items"]] == ["n6", "n5", "n4"]
+    assert first["counts"]["later"] == 7
+    act(hub, "a_own", made[4], "move", shelf="now")
+    rest = page(hub, "a_bob", channel, f"list=later&limit=100&cursor={first['next_cursor']}")
+    assert [t["title"] for t in rest["items"]] == ["n3", "n2", "n1", "n0"]
+    assert rest["next_cursor"] is None
+    assert hub.send("a_bob", "GET", f"/v1/channels/{channel}/tasks?limit=0").status_code == 400
+
+
+def test_a_closed_task_is_not_edited_until_it_is_opened_again() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    act(hub, "a_own", task, "done")
+    assert code(edit(hub, "a_own", task, 1, text="more")) == "bad_state"
+    again = act(hub, "a_bob", task, "reopen").json()
+    assert (again["state"], again["shelf"]) == ("open", "now")
+    assert edit(hub, "a_own", task, 1, text="more").status_code == 200
+
+
+def test_a_repository_is_one_of_the_channels_and_named_as_a_clone_names_it() -> None:
+    hub, org, channel = org_with_two()
+    assert code(add(hub, "a_own", channel, repo=WEB)) == "unknown_repo"
+    with_repo(hub, org, channel)
+    for remote in ("git@github.com:Acme/shop-web.git", "https://github.com/acme/Shop-Web"):
+        assert add(hub, "a_own", channel, repo=repo_id_from_remote(remote)).status_code == 201
+
+    path = f"/v1/orgs/{org}/channels/{channel}"
+    assert hub.send("a_bob", "PATCH", path, {"goal": "mine"}).status_code == 403
+    for bad in ("shop-web", "/home/me/shop", "github.com/../x", "https://github.com/a/b"):
+        assert hub.send("a_own", "PATCH", path, {"repos": [{"id": bad}]}).status_code == 422
+    twice = {"repos": [{"id": WEB}, {"id": WEB}]}
+    assert hub.send("a_own", "PATCH", path, twice).status_code == 422
+    renamed = hub.send("a_own", "PATCH", path, {"name": "checkout"}).json()
+    assert (renamed["goal"], len(renamed["repos"])) == ("Pay by card", 1)
+    cleared = hub.send("a_own", "PATCH", path, {"goal": None, "repos": []}).json()
+    assert (cleared["goal"], cleared["repos"]) == (None, [])
+
+
+def test_an_archived_channel_keeps_its_tasks_to_read_only() -> None:
+    hub, org, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channel}")
+    assert titles(hub, "a_bob", channel, "list=later") == ["Refunds"]
+    for refused in (
+        add(hub, "a_own", channel),
+        edit(hub, "a_own", task, 1, text="x"),
+        act(hub, "a_bob", task, "take", text_version=1),
+    ):
+        assert code(refused) == "channel_archived"
+
+
+def test_one_person_adds_only_so_many_a_day() -> None:
+    hub, _, channel = org_with_two()
+    for _ in range(PER_DAY):
+        assert add(hub, "a_own", channel).status_code == 201
+    assert code(add(hub, "a_own", channel)) == "daily_limit"
+    assert add(hub, "a_bob", channel).status_code == 201
+    hub.now += timedelta(days=1)
+    assert add(hub, "a_own", channel).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"title": "   "},
+        {"title": ""},
+        {"title": "x" * 201},
+        {"title": "x", "text": "y" * 8001},
+        {"title": "x", "created_by": "a_bob"},
+        {"title": "x", "state": "done"},
+    ],
+)
+def test_a_task_that_does_not_fit_the_contract_is_refused(body: dict[str, object]) -> None:
+    hub, _, channel = org_with_two()
+    assert hub.send("a_own", "POST", f"/v1/channels/{channel}/tasks", body).status_code == 422
+
+
+def test_deleting_the_organization_takes_its_tasks_along() -> None:
+    hub, org, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    assert hub.send("a_own", "DELETE", f"/v1/orgs/{org}").status_code == 204
+    assert hub.send("a_own", "GET", f"/v1/tasks/{task['id']}").status_code == 404

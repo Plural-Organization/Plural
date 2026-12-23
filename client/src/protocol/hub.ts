@@ -56,6 +56,20 @@ export type InboxKind = "message" | "ask" | "task" | "review" | "handoff";
  */
 export type InboxState = "new" | "seen" | "snoozed" | "accepted" | "answered" | "declined" | "done" | "withdrawn";
 /**
+ * Whether a task that nobody has taken is among the few to do next, or put by.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskShelf".
+ */
+export type TaskShelf = "now" | "later";
+/**
+ * Where a task of a channel is (ADR 0057).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskState".
+ */
+export type TaskState = "proposed" | "open" | "taken" | "review" | "done" | "dropped";
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SkillLevel".
  */
@@ -107,6 +121,26 @@ export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived"
  * via the `definition` "RoomVisibility".
  */
 export type RoomVisibility = "open" | "private" | "hidden";
+/**
+ * What a person does with a task. Every one is a person's own act: none happens by a rule.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskVerb".
+ */
+export type TaskVerb =
+  | "open"
+  | "offer"
+  | "decline"
+  | "take"
+  | "give_back"
+  | "review"
+  | "resume"
+  | "done"
+  | "drop"
+  | "reopen"
+  | "move"
+  | "archive"
+  | "restore";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Presence".
@@ -213,6 +247,12 @@ export interface HubSchema {
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  team_task: TeamTask;
+  team_task_action: TeamTaskAction;
+  team_task_create: TeamTaskCreate;
+  team_task_links: TeamTaskLinks;
+  team_task_page: TeamTaskPage;
+  team_task_update: TeamTaskUpdate;
   topic: Topic;
   topic_create: TopicCreate;
   topic_page: TopicPage;
@@ -280,9 +320,21 @@ export interface Channel {
   created_at: string;
   created_by: string;
   description: string | null;
+  goal: string | null;
   id: string;
   name: string;
   organization_id: string;
+  repos: ProjectRepo[];
+}
+/**
+ * A repository a channel's tasks are about, and the branch they are cut from.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProjectRepo".
+ */
+export interface ProjectRepo {
+  base: string | null;
+  id: string;
 }
 /**
  * The organization's connectors turned on in a channel; its rooms get their tools.
@@ -317,14 +369,225 @@ export interface ChannelPage {
   next_cursor: string | null;
 }
 /**
- * Only the fields sent change; `description: null` clears the description.
+ * Only the fields sent change; `description` and `goal` clear with null, `repos` with an
+ * empty list.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ChannelUpdate".
  */
 export interface ChannelUpdate {
   description?: string | null;
+  goal?: string | null;
   name?: string | null;
+  repos?:
+    | []
+    | [ProjectRepo]
+    | [ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo]
+    | [ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo, ProjectRepo]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | [
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo,
+        ProjectRepo
+      ]
+    | null;
 }
 /**
  * One message in a channel's chat, or in one of its topics (`topic_id`).
@@ -1414,6 +1677,7 @@ export interface HubEventPage {
     | ConversationEvent
     | ConnectorConsentEvent
     | InboxEvent
+    | TaskEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -1710,6 +1974,50 @@ export interface QuoteRef {
   source: string | null;
   text: string;
   type: "quote";
+}
+/**
+ * A task of a channel new or changed (ADR 0057).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskEvent".
+ */
+export interface TaskEvent {
+  kind: "task";
+  task: TeamTask;
+}
+/**
+ * A piece of a channel's work. Every member of the organization reads it. Taking it makes
+ * its text the taker's own prompt, so `text_version` says which text that was.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTask".
+ */
+export interface TeamTask {
+  after: string[];
+  archived_at: string | null;
+  branch: string | null;
+  channel_id: string;
+  created_at: string;
+  created_by: string;
+  id: string;
+  number: number;
+  offered_by: string | null;
+  offered_to: string | null;
+  organization_id: string;
+  pull_request: string | null;
+  repo: string | null;
+  room_id: string | null;
+  shelf: TaskShelf;
+  state: TaskState;
+  taken_by: string | null;
+  text: string;
+  text_by: string;
+  text_version: number;
+  title: string;
+  updated_at: string;
+  updated_by: string;
+  waits_for: string[];
+  written_by: "person" | "agent";
 }
 /**
  * Something deleted for good: a topic with its messages, or a page of the context.
@@ -2398,6 +2706,107 @@ export interface SharedRoomUpdate {
   title?: string | null;
   url?: string | null;
   visibility?: RoomVisibility | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskAction".
+ */
+export interface TeamTaskAction {
+  shelf?: TaskShelf | null;
+  text_version?: number | null;
+  to_account?: string | null;
+  verb: TaskVerb;
+}
+/**
+ * A new task. It is put by for later unless it is offered to somebody or `shelf` says now.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskCreate".
+ */
+export interface TeamTaskCreate {
+  /**
+   * @maxItems 8
+   */
+  after?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  offer_to?: string | null;
+  proposed?: boolean;
+  repo?: string | null;
+  shelf?: TaskShelf | null;
+  text?: string;
+  title: string;
+  written_by?: "person" | "agent";
+}
+/**
+ * Where the work on a task is, said by who took it. Only the fields sent change; each clears
+ * with null.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskLinks".
+ */
+export interface TeamTaskLinks {
+  branch?: string | null;
+  pull_request?: string | null;
+  room_id?: string | null;
+}
+/**
+ * Newest first. `counts` are of the whole channel, whatever was asked for.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskPage".
+ */
+export interface TeamTaskPage {
+  counts: TeamTaskCounts;
+  /**
+   * @maxItems 100
+   */
+  items: TeamTask[];
+  next_cursor: string | null;
+}
+/**
+ * How many tasks of a channel each list holds.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskCounts".
+ */
+export interface TeamTaskCounts {
+  archived: number;
+  done: number;
+  later: number;
+  now: number;
+  waiting_for_me: number;
+}
+/**
+ * Only the fields sent change; `repo` clears with null. `text_version` is the version that
+ * was edited: when somebody changed the text meanwhile, the hub refuses.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskUpdate".
+ */
+export interface TeamTaskUpdate {
+  after?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | null;
+  repo?: string | null;
+  text?: string | null;
+  text_version: number;
+  title?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

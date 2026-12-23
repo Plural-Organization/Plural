@@ -19,8 +19,13 @@ export {
   type ConnectorSearch,
   type NewConnector,
   type NewSkill,
+  type NewTask,
   type RoomChange,
   type RoomPublication,
+  type TaskChange,
+  type TaskChoice,
+  type TaskLinks,
+  type TaskQuery,
 } from "./operations";
 export {
   fetchHubTransport,
@@ -103,6 +108,13 @@ export type {
   RoomEntryRequestPage,
   RoomRequestEvent,
   RoomVisibility,
+  ProjectRepo,
+  TaskEvent,
+  TaskShelf,
+  TaskState,
+  TeamTask,
+  TeamTaskCounts,
+  TeamTaskPage,
 } from "../protocol/hub";
 
 /** Plural itself: the author of its answers and the name people mention (ADR 0033). */

@@ -625,7 +625,7 @@ export function App() {
     chatAt === null
       ? undefined
       : chatDirect !== undefined
-        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
+        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, goal: null, repos: [], created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
         : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
   // A channel that is not in this organization (archived, or left) would load for ever. One just made may not be in
   // the last answer yet, so the hub is asked once more before the chat closes.

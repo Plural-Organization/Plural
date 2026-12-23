@@ -237,11 +237,39 @@ class OrgMemberPage(Model):
     next_cursor: Cursor | None = None
 
 
+# A repository by its remote, as `host/owner/name` in small letters, never by a folder (ADR 0057).
+RepoId = Annotated[
+    str,
+    Field(
+        max_length=300, pattern=r"^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$"
+    ),
+]
+# A name git takes for a branch and no shell or option parser takes for something else.
+BranchName = Annotated[
+    str,
+    Field(
+        max_length=200,
+        pattern=r"^[A-Za-z0-9_][A-Za-z0-9._+@#=-]*(/[A-Za-z0-9_][A-Za-z0-9._+@#=-]*)*$",
+    ),
+]
+
+
+class ProjectRepo(Model):
+    """A repository a channel's tasks are about, and the branch they are cut from."""
+
+    id: RepoId
+    # None: whatever the remote says is its main branch.
+    base: BranchName | None = None
+
+
 class Channel(Model):
     id: ResourceId
     organization_id: ResourceId
     name: DisplayName
     description: str | None = Field(default=None, max_length=500)
+    # What the channel's tasks are for, and where their code is (ADR 0057).
+    goal: str | None = Field(default=None, max_length=500)
+    repos: tuple[ProjectRepo, ...] = ()
     created_by: ResourceId
     created_at: AwareDatetime
     archived_at: AwareDatetime | None = None
@@ -253,10 +281,13 @@ class ChannelCreate(HubWrite):
 
 
 class ChannelUpdate(HubWrite):
-    """Only the fields sent change; `description: null` clears the description."""
+    """Only the fields sent change; `description` and `goal` clear with null, `repos` with an
+    empty list."""
 
     name: DisplayName | None = None
     description: str | None = Field(default=None, max_length=500)
+    goal: str | None = Field(default=None, min_length=1, max_length=500)
+    repos: tuple[ProjectRepo, ...] | None = Field(default=None, max_length=20)
 
     @model_validator(mode="after")
     def changes_something(self) -> "ChannelUpdate":
@@ -264,6 +295,11 @@ class ChannelUpdate(HubWrite):
             raise ValueError("name something to change")
         if "name" in self.model_fields_set and self.name is None:
             raise ValueError("a channel keeps a name")
+        if "repos" in self.model_fields_set:
+            if self.repos is None:
+                raise ValueError("send an empty list to clear the repositories")
+            if len({repo.id for repo in self.repos}) != len(self.repos):
+                raise ValueError("name each repository once")
         return self
 
 
@@ -632,6 +668,191 @@ class InboxAction(HubWrite):
 
 class InboxPage(Model):
     items: tuple[InboxItem, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class TaskState(StrEnum):
+    """Where a task of a channel is (ADR 0057)."""
+
+    # Written by an agent on its own; waits for a person to open it.
+    PROPOSED = "proposed"
+    OPEN = "open"
+    TAKEN = "taken"
+    REVIEW = "review"
+    DONE = "done"
+    DROPPED = "dropped"
+
+
+class TaskShelf(StrEnum):
+    """Whether a task that nobody has taken is among the few to do next, or put by."""
+
+    NOW = "now"
+    LATER = "later"
+
+
+class TaskVerb(StrEnum):
+    """What a person does with a task. Every one is a person's own act: none happens by a rule."""
+
+    OPEN = "open"
+    OFFER = "offer"
+    DECLINE = "decline"
+    TAKE = "take"
+    GIVE_BACK = "give_back"
+    REVIEW = "review"
+    # Back to work after a review.
+    RESUME = "resume"
+    DONE = "done"
+    DROP = "drop"
+    REOPEN = "reopen"
+    MOVE = "move"
+    ARCHIVE = "archive"
+    RESTORE = "restore"
+
+
+TaskTitle = Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+TaskText = Annotated[str, Field(max_length=8_000)]
+PullRequestUrl = Annotated[str, Field(max_length=500, pattern=r"^https://[^\s]+$")]
+TASK_AFTER_MAX = 8
+# A task nobody took and nobody touched for this long leaves the list for the archive.
+TASK_ARCHIVE_DAYS = 30
+
+
+class TeamTask(Model):
+    """A piece of a channel's work. Every member of the organization reads it. Taking it makes
+    its text the taker's own prompt, so `text_version` says which text that was."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId
+    # Counted in the organization, for people and for the name of the branch.
+    number: int = Field(ge=1)
+    title: TaskTitle
+    text: TaskText = ""
+    # Goes up with every change of the title, the text or the repository.
+    text_version: int = Field(ge=1)
+    repo: RepoId | None = None
+    state: TaskState
+    shelf: TaskShelf
+    created_by: ResourceId
+    # Who wrote the words: "agent" also when a person asked for them and sent them.
+    written_by: Literal["person", "agent"] = "person"
+    text_by: ResourceId
+    offered_to: ResourceId | None = None
+    offered_by: ResourceId | None = None
+    taken_by: ResourceId | None = None
+    # Tasks that come before this one, and which of them are not done yet.
+    after: tuple[ResourceId, ...] = ()
+    waits_for: tuple[ResourceId, ...] = ()
+    # The taker's session, only while colleagues may see it.
+    room_id: ResourceId | None = None
+    branch: BranchName | None = None
+    pull_request: PullRequestUrl | None = None
+    archived_at: AwareDatetime | None = None
+    created_at: AwareDatetime
+    updated_by: ResourceId
+    updated_at: AwareDatetime
+
+
+class TeamTaskCreate(HubWrite):
+    """A new task. It is put by for later unless it is offered to somebody or `shelf` says now."""
+
+    title: TaskTitle
+    text: TaskText = ""
+    repo: RepoId | None = None
+    written_by: Literal["person", "agent"] = "person"
+    # An agent's own idea, which no person has seen: it waits in "proposed".
+    proposed: bool = False
+    shelf: TaskShelf | None = None
+    offer_to: ResourceId | None = None
+    after: tuple[ResourceId, ...] = Field(default=(), max_length=TASK_AFTER_MAX)
+
+    @model_validator(mode="after")
+    def offers_only_what_is_open(self) -> "TeamTaskCreate":
+        if self.proposed and self.offer_to is not None:
+            raise ValueError("a proposed task is opened before it is offered")
+        if self.proposed and self.written_by != "agent":
+            raise ValueError("a person's own task is open at once")
+        return self
+
+
+class TeamTaskUpdate(HubWrite):
+    """Only the fields sent change; `repo` clears with null. `text_version` is the version that
+    was edited: when somebody changed the text meanwhile, the hub refuses."""
+
+    text_version: int = Field(ge=1)
+    title: TaskTitle | None = None
+    text: TaskText | None = None
+    repo: RepoId | None = None
+    after: tuple[ResourceId, ...] | None = Field(default=None, max_length=TASK_AFTER_MAX)
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "TeamTaskUpdate":
+        sent = self.model_fields_set - {"text_version"}
+        if not sent:
+            raise ValueError("name something to change")
+        for field in sent - {"repo"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be cleared with null")
+        return self
+
+
+class TeamTaskLinks(HubWrite):
+    """Where the work on a task is, said by who took it. Only the fields sent change; each clears
+    with null."""
+
+    room_id: ResourceId | None = None
+    branch: BranchName | None = None
+    pull_request: PullRequestUrl | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "TeamTaskLinks":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        return self
+
+
+class TeamTaskAction(HubWrite):
+    verb: TaskVerb
+    # `take`: the version of the text the person read.
+    text_version: int | None = Field(default=None, ge=1)
+    # `offer`: to whom; null takes the offer back.
+    to_account: ResourceId | None = None
+    # `move`: where to.
+    shelf: TaskShelf | None = None
+
+    @model_validator(mode="after")
+    def fits_the_verb(self) -> "TeamTaskAction":
+        wanted = {
+            TaskVerb.TAKE: "text_version",
+            TaskVerb.OFFER: "to_account",
+            TaskVerb.MOVE: "shelf",
+        }.get(self.verb)
+        sent = self.model_fields_set - {"verb"}
+        if wanted is not None and wanted not in sent:
+            raise ValueError(f"{self.verb.value} needs {wanted}")
+        if self.verb != TaskVerb.OFFER and wanted is not None and getattr(self, wanted) is None:
+            raise ValueError(f"{self.verb.value} needs {wanted}")
+        if stray := sent - {wanted}:
+            raise ValueError(f"{self.verb.value} does not take {', '.join(sorted(stray))}")
+        return self
+
+
+class TeamTaskCounts(Model):
+    """How many tasks of a channel each list holds."""
+
+    now: int = Field(ge=0)
+    later: int = Field(ge=0)
+    done: int = Field(ge=0)
+    archived: int = Field(ge=0)
+    # Offered to the reader and not answered: the only number worth a badge.
+    waiting_for_me: int = Field(ge=0)
+
+
+class TeamTaskPage(Model):
+    """Newest first. `counts` are of the whole channel, whatever was asked for."""
+
+    items: tuple[TeamTask, ...] = Field(max_length=100)
+    counts: TeamTaskCounts
     next_cursor: Cursor | None = None
 
 
@@ -1479,6 +1700,13 @@ class InboxEvent(Model):
     item: InboxItem
 
 
+class TaskEvent(Model):
+    """A task of a channel new or changed (ADR 0057)."""
+
+    kind: Literal["task"] = "task"
+    task: TeamTask
+
+
 class RemovedEvent(Model):
     """Something deleted for good: a topic with its messages, or a page of the context."""
 
@@ -1500,6 +1728,7 @@ HubEvent = Annotated[
     | ConversationEvent
     | ConnectorConsentEvent
     | InboxEvent
+    | TaskEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -1611,3 +1840,9 @@ class HubContract(BaseModel):
     hub_skill_update: HubSkillUpdate
     hub_skill_page: HubSkillPage
     room_skills: RoomSkills
+    team_task: TeamTask
+    team_task_create: TeamTaskCreate
+    team_task_update: TeamTaskUpdate
+    team_task_links: TeamTaskLinks
+    team_task_action: TeamTaskAction
+    team_task_page: TeamTaskPage

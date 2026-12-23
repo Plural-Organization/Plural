@@ -31,14 +31,16 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
   list, change a role or billing role, remove or leave; `agent_writes_context` lets that member's
   agents write the channels' context without review (owner, or an admin as for sharing, ADR 0027);
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
-- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
-  it (owner or admin);
+- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, say its
+  `goal` and the `repos` its tasks are about, or archive it (owner or admin);
 - `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
   list (without codes), create and revoke invites (owner or admin);
 - `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
-- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub.
+- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
+- `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
+  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below).
 
 Organization rules:
 
@@ -59,6 +61,27 @@ Organization rules:
 - Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
   publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
   channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Tasks (ADR 0057). Every member of the organization reads and adds them; anybody else gets `404`. On
+the public fake only so far:
+
+- A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
+  action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,
+  `resume`, `done`, `drop`, `reopen`, `move`, `archive`, `restore`. One that does not fit the state is
+  `409 bad_state`.
+- `take` names the `text_version` the person read. `409 text_changed` when the title, text or
+  repository changed since, `409 already_taken` for the second of two, `409 waits` while a task named in
+  `after` is not done. Nothing takes a task but this request.
+- `PATCH` edits a task that is not closed, by any member, and names the `text_version` it started from.
+  Only the taker changes the links. `room_id` is taken only for the taker's own open room in the
+  channel, and is shown only while the room stays open to the channel.
+- A task nobody has taken is on the shelf `now` or `later`; a new one goes to `later` unless it is
+  offered to somebody or says `now`. What was left in `later` for 30 days is archived, unless another
+  task waits for it. `GET …/tasks?list=now|later|done|archived` reads one list, newest first, with
+  `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
+  `counts` are of the whole channel.
+- When a member leaves, what they had taken is open again.
+- Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:
 
