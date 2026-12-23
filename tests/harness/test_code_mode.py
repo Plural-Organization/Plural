@@ -1,21 +1,25 @@
+import json
 import subprocess
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, turn
 
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import ToolEnd, ToolOutput
 from plural.agent.loop.loop import AgentLoop
-from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest
+from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest, ToolSchema
 from plural.agent.providers.code_mode import FOLDED, CodeMode
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
-from plural.agent.tools.base import ToolCtx
-from plural.agent.tools.registry import builtin_tools
+from plural.agent.tools.base import PreparedCall, Tool, ToolCtx, ToolResult
+from plural.agent.tools.registry import Exposure, builtin_tools
 from plural.host.system import UlidGenerator
+from plural.protocol.models import ToolRisk
 
 CODE = """
 import asyncio
@@ -119,6 +123,55 @@ async def test_the_code_finds_and_calls_a_tool_the_model_was_never_shown(tmp_pat
     description = next(s for s in provider.requests[0].tools if s.name == "run_code").description
     assert "async def multi_edit(" not in description
     assert "search_tools()" in description
+
+
+async def test_tools_whose_names_differ_only_in_a_dash_are_both_called(tmp_path: Path) -> None:
+    class Ping:
+        guidelines: tuple[str, ...] = ()
+
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def schema(self) -> ToolSchema:
+            return ToolSchema(name=self.name, description=f"Ping {self.name}", parameters={})
+
+        def prepare(self, raw: Mapping[str, JsonValue]) -> PreparedCall:
+            async def run(_ctx: ToolCtx) -> ToolResult:
+                return ToolResult(f"pong of {self.name}")
+
+            return PreparedCall(name=self.name, risk=ToolRisk.READ, subject="", execute=run)
+
+    here = [Ping("mcp__my-db__ping"), Ping("mcp__my_db__ping")]
+
+    class Servers:
+        def tools(self) -> Iterable[Tool]:
+            return tuple(here)
+
+    code = """
+names = sorted([found["name"] for found in await search_tools(query="ping")])
+[(await describe_tool(name=names[1])).split("(")[0], await mcp__my_db__ping()]
+"""
+    second = "await mcp__my_db__ping()"
+    provider = FakeProvider(
+        [use_tool("run_code", code=code), reply("ok"), use_tool("run_code", code=second)]
+    )
+    loop, code_mode = await folded_loop(tmp_path, provider, StubGate())
+    loop._tools.add_source(Servers(), exposure=Exposure.DEFERRED)  # pyright: ignore[reportPrivateUsage]
+    try:
+        events = await collect(loop, turn("go"))
+        # Alone, the other server has the plain name.
+        here.pop()
+        events += await collect(loop, turn("again"))
+    finally:
+        await code_mode.close()
+    both, alone = (
+        json.loads(e.result.content) if e.result.content[0] == "[" else e.result.content
+        for e in events
+        if isinstance(e, ToolEnd)
+    )
+    assert both[0].startswith("async def mcp__my_db__ping_")
+    assert both[1] == "pong of mcp__my_db__ping"
+    assert alone == "pong of mcp__my-db__ping"
 
 
 async def test_a_failing_command_returns_its_output_to_the_code(tmp_path: Path) -> None:

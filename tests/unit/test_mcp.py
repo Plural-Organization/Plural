@@ -18,6 +18,7 @@ from plural.agent.mcp import (
     ServerSpec,
     ToolInfo,
     _result,  # pyright: ignore[reportPrivateUsage]
+    _Server,  # pyright: ignore[reportPrivateUsage]
     browser_spec,
     disabled_builtins,
     importable,
@@ -257,6 +258,17 @@ def test_long_tool_names_are_shortened_but_stay_unique() -> None:
     long_a, long_b = tool_name("srv", "x" * 80 + "a"), tool_name("srv", "x" * 80 + "b")
     assert len(long_a) <= 64
     assert long_a != long_b
+
+
+def test_tools_whose_cleaned_names_are_the_same_each_have_one(tmp_path: Path) -> None:
+    hub = McpHub(workspace=tmp_path, home=tmp_path, logs=tmp_path)
+    tools = {name: ToolInfo(name, None, {}) for name in ("read file", "read_file", "read.file")}
+    hub._servers["fs"] = _Server(  # pyright: ignore[reportPrivateUsage]
+        name="fs", spec=ServerSpec(), scope=GLOBAL, status=McpStatus.READY, tools=tools
+    )
+    offered = {tool.prepare({}).subject: tool.name for tool in hub.tools()}
+    assert len(set(offered.values())) == 3
+    assert offered["fs/read_file"] == "mcp__fs__read_file"
 
 
 async def test_a_stdio_server_connects_and_its_tools_run(tmp_path: Path) -> None:

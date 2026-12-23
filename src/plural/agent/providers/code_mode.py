@@ -9,9 +9,11 @@ model would see anyway, within a token budget; the code finds the others with `s
 """
 
 import asyncio
+import hashlib
 import json
 import keyword
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from contextlib import AsyncExitStack
 from typing import Any, cast
@@ -91,6 +93,19 @@ def python_name(name: str) -> str:
     return f"{cleaned}_" if keyword.iskeyword(cleaned) or cleaned[:1].isdigit() else cleaned
 
 
+def python_names(names: Iterable[str]) -> dict[str, str]:
+    """Each tool's `python_name`, with a digest where it would be another tool's as well: the one
+    that needed no change keeps it."""
+    named = {name: python_name(name) for name in names}
+    shared = Counter(named.values())
+    return {
+        name: python
+        if shared[python] == 1 or name == python
+        else f"{python}_{hashlib.sha1(name.encode()).hexdigest()[:6]}"
+        for name, python in named.items()
+    }
+
+
 def _type(schema: Any) -> str:
     if not isinstance(schema, dict):
         return "Any"
@@ -110,22 +125,22 @@ def _type(schema: Any) -> str:
     }.get(str(node.get("type")), "Any")
 
 
-def signature(schema: ToolSchema, *, full: bool = False) -> str:
-    """A tool as the function the code calls: its arguments and what it does."""
+def signature(schema: ToolSchema, name: str, *, full: bool = False) -> str:
+    """A tool as the function `name` the code calls: its arguments and what it does."""
     parameters = cast("dict[str, Any]", schema.parameters)
     required = set(cast("list[str]", parameters.get("required", [])))
     properties = cast("dict[str, Any]", parameters.get("properties", {}))
     arguments = ", ".join(
-        f"{name}: {_type(spec)}" + ("" if name in required else " = None")
-        for name, spec in properties.items()
+        f"{argument}: {_type(spec)}" + ("" if argument in required else " = None")
+        for argument, spec in properties.items()
     )
-    head = f"async def {python_name(schema.name)}(*{', ' if arguments else ''}{arguments}) -> str"
+    head = f"async def {name}(*{', ' if arguments else ''}{arguments}) -> str"
     lines = schema.description.strip().splitlines() or [""]
     text = schema.description.strip() if full else lines[0]
     if full:
         notes = [
-            f"{name}: {described}"
-            for name, spec in properties.items()
+            f"{argument}: {described}"
+            for argument, spec in properties.items()
             if (described := cast("dict[str, Any]", spec).get("description"))
         ]
         text = "\n".join([text, *notes])
@@ -213,6 +228,7 @@ class CodeMode:
     def _description(self) -> str:
         """The prose and the functions the model would see anyway, while the budget lasts."""
         entries = self._callable()
+        named = python_names(entries)
         shown = [name for name in self._folded if name in entries] + [
             name
             for name, entry in entries.items()
@@ -221,7 +237,7 @@ class CodeMode:
         listed: list[str] = []
         spent = 0
         for name in shown:
-            text = signature(entries[name].tool.schema())
+            text = signature(entries[name].tool.schema(), named[name])
             spent += len(text) // 4
             if spent > self._budget:
                 break
@@ -232,10 +248,11 @@ class CodeMode:
 
     def _sync(self) -> None:
         """Make the functions match the registry: MCP servers and plugins come and go."""
-        wanted = {python_name(name): name for name in self._callable()}
-        for gone in set(self._names) - set(wanted):
-            self._functions.tools.pop(gone, None)
-            del self._names[gone]
+        wanted = {sandbox: name for name, sandbox in python_names(self._callable()).items()}
+        for sandbox, name in list(self._names.items()):
+            if wanted.get(sandbox) != name:
+                self._functions.tools.pop(sandbox, None)
+                del self._names[sandbox]
         for sandbox, name in wanted.items():
             if sandbox not in self._names:
                 self._functions.add_tool(self._function(sandbox, name))
@@ -303,10 +320,11 @@ class CodeMode:
     def _search_tools(self, query: str, limit: int = SEARCH_LIMIT) -> list[dict[str, str]]:
         """Find tools to call by what they do. Returns their names and summaries."""
         entries = self._callable()
+        named = python_names(entries)
         found = rank(query, [(name, document(entry)) for name, entry in entries.items()], limit)
         return [
             {
-                "name": python_name(name),
+                "name": named[name],
                 "summary": (entries[name].tool.schema().description.strip().splitlines() or [""])[
                     0
                 ],
@@ -316,7 +334,8 @@ class CodeMode:
 
     def _describe_tool(self, name: str) -> str:
         """A tool's signature, description and arguments."""
-        entry = self._callable().get(self._names.get(name, name))
-        if entry is None:
+        entries = self._callable()
+        own = self._names.get(name, name)
+        if own not in entries:
             raise ToolError(f"no tool {name}; find one with search_tools")
-        return signature(entry.tool.schema(), full=True)
+        return signature(entries[own].tool.schema(), python_names(entries)[own], full=True)

@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -368,8 +369,11 @@ def tool_name(server: str, tool: str) -> str:
     name = f"mcp__{server}__{UNSAFE.sub('_', tool)}"
     if len(name) <= MAX_TOOL_NAME:
         return name
-    digest = hashlib.sha1(name.encode()).hexdigest()[:6]
-    return f"{name[: MAX_TOOL_NAME - 7]}_{digest}"
+    return _with_digest(name, name)
+
+
+def _with_digest(name: str, of: str) -> str:
+    return f"{name[: MAX_TOOL_NAME - 7]}_{hashlib.sha1(of.encode()).hexdigest()[:6]}"
 
 
 @dataclass(slots=True)
@@ -418,11 +422,11 @@ class _Server:
 class McpTool:
     """An MCP tool as the agent sees it. Every call is an exec: the host is asked first."""
 
-    def __init__(self, hub: McpHub, server: str, info: ToolInfo) -> None:
+    def __init__(self, hub: McpHub, server: str, info: ToolInfo, name: str) -> None:
         self._hub = hub
         self._server = server
         self._info = info
-        self._name = tool_name(server, info.name)
+        self._name = name
 
     @property
     def name(self) -> str:
@@ -495,8 +499,13 @@ class McpHub:
     def tools(self) -> Iterable[McpTool]:
         for server in self._servers.values():
             if server.status is McpStatus.READY:
+                shared = Counter(tool_name(server.name, tool) for tool in server.tools)
                 for info in server.tools.values():
-                    yield McpTool(self, server.name, info)
+                    name = tool_name(server.name, info.name)
+                    if shared[name] > 1 and UNSAFE.search(info.name):
+                        # `read file` beside `read_file`: each can be called.
+                        name = _with_digest(name, info.name)
+                    yield McpTool(self, server.name, info, name)
 
     def _key(self, spec: ServerSpec) -> str:
         """Names a workspace server's configuration, and the workspace script it runs if any:
