@@ -28,6 +28,7 @@ import {
   type JoinRequestView,
   type Participant,
   type QuestionView,
+  type TranscriptEntry,
   type ToolCallView,
 } from "@plural/client";
 
@@ -314,10 +315,12 @@ function cardOf(target: Target): Card {
   };
 }
 
-function lastPrompt(transcript: { kind: string; text: string }[]): string | null {
+/** The latest prompt as the chat shows it. That a command left running has ended (`job`) nobody asked. */
+export function lastPrompt(transcript: Pick<TranscriptEntry, "kind" | "text" | "via" | "display">[]): string | null {
   for (let index = transcript.length - 1; index >= 0; index--) {
-    const entry = transcript[index]!;
-    if (entry.kind === "prompt" && entry.text.trim()) return entry.text.trim().split("\n")[0]!.slice(0, 200);
+    const { kind, via, display, text } = transcript[index]!;
+    const shown = (display || text).trim();
+    if (kind === "prompt" && via !== "job" && shown) return shown.split("\n")[0]!.slice(0, 200);
   }
   return null;
 }

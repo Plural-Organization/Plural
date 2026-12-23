@@ -5,7 +5,7 @@ vi.mock("~/lib/analytics", () => ({ trackCommand: vi.fn() }));
 
 import { emptyFeed, Projection, SessionClient } from "@plural/client";
 import { rememberRoom } from "~/lib/saved";
-import { attachLive, keepPlaces, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
+import { attachLive, keepPlaces, lastPrompt, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
 
 const card = (room: string, status: Card["status"], lastActivity: number): Card =>
   ({ room, status, lastActivity, kind: "hosted", title: room, place: "", doing: null, people: [], approvals: [], waitingOnHost: 0, questions: [], joins: [], isHost: true, context: null, lastPrompt: null, run: null }) satisfies Card;
@@ -106,4 +106,13 @@ describe("mission store", () => {
     expect(used).toEqual(["first", "renewed"]);
     vi.restoreAllMocks();
   });
+});
+
+it("the last prompt on a card is what somebody asked, in the words the chat shows", () => {
+  const asked = { kind: "prompt" as const, text: "fix the build", via: null, display: null };
+  const skill = { kind: "prompt" as const, text: "<skill>all of it</skill>", via: "skill:review", display: "/review the diff" };
+  const ended = { kind: "prompt" as const, text: '<ended id="bg_1" exit="0">', via: "job", display: "npm run dev" };
+  expect(lastPrompt([asked, ended])).toBe("fix the build");
+  expect(lastPrompt([asked, skill, ended])).toBe("/review the diff");
+  expect(lastPrompt([ended])).toBeNull();
 });
