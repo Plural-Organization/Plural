@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,25 @@ async def test_a_missing_workspace_fails_before_the_session_is_created(tmp_path:
     with pytest.raises(ConfigError, match="does not exist"):
         await build_host(settings)
     assert not (tmp_path / "data" / "sessions" / "r_test.db").exists()
+
+
+async def test_a_damaged_session_says_so_and_lets_go_of_its_file(tmp_path: Path) -> None:
+    database = tmp_path / "data" / "sessions" / "r_test.db"
+    database.parent.mkdir(parents=True)
+    database.write_bytes(b"not a database, whatever it was" * 40)
+    settings = HostSettings(
+        provider="fake", workspace=tmp_path, data_dir=tmp_path / "data", room="r_test"
+    )
+    before = threading.enumerate()
+    # Twice: the lock on the session is free again after the first try.
+    for _ in range(2):
+        with pytest.raises(
+            ConfigError, match=r"r_test\.db cannot be opened: file is not a database"
+        ):
+            await build_host(settings)
+    # A connection's thread left behind would keep the host's process from ever ending.
+    left = [thread.name for thread in threading.enumerate() if thread not in before]
+    assert [name for name in left if not name.startswith("asyncio_")] == []
 
 
 def test_a_missing_sdk_becomes_an_install_hint() -> None:

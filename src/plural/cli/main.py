@@ -123,10 +123,11 @@ class _LazyConsole:
 console: Any = _LazyConsole()
 
 
-def _error_console() -> Any:
+def _say_error(text: str) -> None:
+    """On stderr, where the daemon and the terminal client read why a host stopped at start."""
     from rich.console import Console
 
-    return Console(stderr=True)
+    Console(stderr=True).print(f"[red]{escape(text)}[/red]", highlight=False, soft_wrap=True)
 
 
 def escape(text: str) -> str:
@@ -270,16 +271,8 @@ def host(
             print(json.dumps({"type": "handed_over"}), flush=True)
         else:
             console.print("This room has another host now. You are a participant in it.")
-    except TakeoverError as error:
-        # On stderr, where the daemon and the terminal client read why a host stopped at start.
-        _error_console().print(f"[red]{error}[/red]", highlight=False)
-        raise typer.Exit(1) from error
-    except ConfigError as error:
-        console.print(f"[red]{error}[/red]")
-        raise typer.Exit(1) from error
-    except AccountRequired as error:
-        # On stderr, where the web client's daemon reads why a host stopped at start.
-        _error_console().print(f"[red]{error}[/red]", highlight=False)
+    except (AccountRequired, ConfigError, TakeoverError) as error:
+        _say_error(str(error))
         raise typer.Exit(1) from error
 
 
@@ -346,19 +339,19 @@ def saved_workspace(room: str) -> Path:
     try:
         path = session_path(data_dir, room)
     except ValueError as error:
-        console.print(f"[red]{error}[/red]")
+        _say_error(str(error))
         raise typer.Exit(2) from error
     info = read_session(path) if path.exists() else None
     if info is None:
-        console.print(f"[red]There is no session {room}. List them with plural sessions.[/red]")
+        _say_error(f"There is no session {room}. List them with plural sessions.")
         raise typer.Exit(1)
     if info.workspace is None:
         return Path.cwd()
     folder = Path(info.workspace)
     if not folder.is_dir():
-        console.print(
-            f"[red]The folder of this session is gone: {folder}. "
-            "Pass --workspace to continue it somewhere else.[/red]"
+        _say_error(
+            f"The folder of this session is gone: {folder}. "
+            "Pass --workspace to continue it somewhere else."
         )
         raise typer.Exit(1)
     return folder

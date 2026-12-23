@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import secrets
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -392,7 +393,10 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
         ) from error
     store: SqliteEventStore | None = None
     try:
-        store = await SqliteEventStore.open(database)
+        try:
+            store = await SqliteEventStore.open(database)
+        except sqlite3.Error as error:
+            raise ConfigError(f"the session's file {database} cannot be opened: {error}") from error
         host = await _assemble(settings, provider, room, workspace, store, imported)
     except BaseException:
         # The store's thread would keep a host that failed to start from exiting.

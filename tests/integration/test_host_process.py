@@ -37,3 +37,19 @@ def test_machine_mode_host_quits_when_its_parent_closes_stdin(tmp_path: Path) ->
         if child.poll() is None:
             child.terminate()
             child.wait(timeout=10)
+
+
+def test_a_host_that_cannot_start_says_why_where_its_parent_reads_it(tmp_path: Path) -> None:
+    gone = tmp_path / ("a long name " * 8).strip() / "[bold]kept[/bold]"
+    command = [str(Path(sys.executable).parent / "plural"), "host", "--json", "--local"]
+    done = subprocess.run(
+        [*command, "--workspace", str(gone)],
+        env={"PLURAL_DATA_DIR": str(tmp_path / "data"), **BARE_ENV},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert (done.returncode, done.stdout) == (1, "")
+    assert f"the workspace {gone} does not exist" in done.stderr

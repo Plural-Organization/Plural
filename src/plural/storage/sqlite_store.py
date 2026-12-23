@@ -22,9 +22,14 @@ class SqliteEventStore:
     async def open(cls, path: Path) -> Self:
         await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
         db = await aiosqlite.connect(path)
-        await db.execute("PRAGMA journal_mode=WAL")
-        await db.execute("PRAGMA synchronous=FULL")
-        await migrate(db)
+        try:
+            await db.execute("PRAGMA journal_mode=WAL")
+            await db.execute("PRAGMA synchronous=FULL")
+            await migrate(db)
+        except BaseException:
+            # A connection left open keeps its thread, and the host could never exit.
+            await db.close()
+            raise
         return cls(db)
 
     async def append(
