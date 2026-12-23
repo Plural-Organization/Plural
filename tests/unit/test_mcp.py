@@ -90,6 +90,33 @@ def test_the_persons_own_servers_are_closed_to_others_and_a_projects_file_is_lef
     assert own.stat().st_mode & 0o777 == 0o600
 
 
+def test_a_change_leaves_the_rest_of_the_file_as_it_is(tmp_path: Path) -> None:
+    path = tmp_path / ".mcp.json"
+    db = {"command": "db", "cwd": "tools", "timeout": 60000}
+    others = {"my server": {"command": "two"}, "web": {"url": "https://w/mcp", "oauth": {"id": 1}}}
+    path.write_text(json.dumps({"inputs": [1], "mcpServers": {**others, "db": db, "old": {}}}))
+
+    off = read_config(path)["db"].model_copy(update={"disabled": True})
+    write_config(path, {"db": off, "old": None, "new": ServerSpec(command="n")})
+    assert json.loads(path.read_text()) == {
+        "inputs": [1],
+        "mcpServers": {**others, "db": {**db, "disabled": True}, "new": {"command": "n"}},
+    }
+    write_config(path, {"db": off.model_copy(update={"disabled": False})})
+    assert json.loads(path.read_text())["mcpServers"]["db"] == db
+
+
+@pytest.mark.parametrize(
+    "text", ['{"mcpServers": {}, // ours\n}', "[]", '{"mcpServers": []}', "\ufeff{}"]
+)
+def test_a_file_that_cannot_be_read_is_never_written_anew(tmp_path: Path, text: str) -> None:
+    path = tmp_path / ".mcp.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(McpError, match=r"mcp\.json"):
+        write_config(path, {"new": ServerSpec(command="n")})
+    assert path.read_text(encoding="utf-8") == text
+
+
 def test_import_finds_claude_code_and_cursor_servers(tmp_path: Path) -> None:
     home, workspace = tmp_path / "home", tmp_path / "ws"
     home.mkdir()

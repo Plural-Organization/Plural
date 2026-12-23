@@ -219,22 +219,52 @@ def parse_servers(raw: Mapping[str, JsonValue]) -> dict[str, ServerSpec]:
     return found
 
 
-def write_config(path: Path, servers: Mapping[str, ServerSpec]) -> None:
-    data = _raw(path)
-    data["mcpServers"] = {
-        name: spec.model_dump(exclude_defaults=True) for name, spec in servers.items()
-    }
+def write_config(path: Path, changes: Mapping[str, ServerSpec | None]) -> None:
+    """Sets these servers in the file, or takes out the ones that are None. Everything else in it
+    stays: other servers, and the fields of these that Plural does not know."""
+    data = _editable(path)
+    servers = data.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise McpError(f"mcpServers in {path} is not a list of servers by name; nothing is changed")
+    entries = cast("dict[str, object]", servers)
+    for name, spec in changes.items():
+        if spec is None:
+            entries.pop(name, None)
+            continue
+        entry = entries.get(name)
+        kept = cast("dict[str, object]", entry) if isinstance(entry, dict) else {}
+        unknown = {key: value for key, value in kept.items() if key not in ServerSpec.model_fields}
+        entries[name] = spec.model_dump(exclude_defaults=True) | unknown
     _write(path, data)
+
+
+def _editable(path: Path) -> dict[str, object]:
+    """What a person's file holds, to be written back with a change. One that cannot be read is
+    left alone: it holds servers, and their keys, that writing it anew would lose."""
+    try:
+        loaded: object = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise McpError(
+            f"{path} cannot be read, so nothing is changed in it: {error}. Plain JSON has no "
+            "comments and no comma after the last item"
+        ) from None
+    if not isinstance(loaded, dict):
+        raise McpError(f"{path} holds no JSON object, so nothing is changed in it")
+    return cast("dict[str, object]", loaded)
 
 
 def _write(path: Path, data: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
+    # Before the file is opened: opening it empties it.
+    text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    with path.open("wb") as file:
         if path.name != PROJECT_FILE:
             # The person's own servers, with the keys they are called with. A project's file is
             # the team's and keeps the rights it has.
             owner_only(file.fileno())
-        file.write(json.dumps(data, indent=2) + "\n")
+        file.write(text)
 
 
 def _raw(path: Path) -> dict[str, object]:
@@ -252,7 +282,7 @@ def disabled_builtins(path: Path) -> frozenset[str]:
 
 
 def write_disabled_builtins(path: Path, names: Iterable[str]) -> None:
-    data = _raw(path)
+    data = _editable(path)
     data[BUILTINS_OFF] = sorted(names)
     _write(path, data)
 
@@ -523,9 +553,7 @@ class McpHub:
         if name in self._servers:
             raise McpError(f"{name} is already connected; remove it first")
         path = self.global_file if scope is SkillScope.GLOBAL else self.project_file
-        servers = await asyncio.to_thread(read_config, path)
-        servers[name] = spec
-        await asyncio.to_thread(write_config, path, servers)
+        await asyncio.to_thread(write_config, path, {name: spec})
         server = _Server(name=name, spec=spec, scope=scope)
         self._servers[name] = server
         await self._approve(server, approved=True)
@@ -570,9 +598,8 @@ class McpHub:
         servers = await asyncio.to_thread(read_config, path)
         if name in self._builtin and name not in servers:
             raise McpError(f"{name} is built in; turn it off instead")
+        await asyncio.to_thread(write_config, path, {name: None})
         await self._halt(server)
-        servers.pop(name, None)
-        await asyncio.to_thread(write_config, path, servers)
         del self._servers[name]
         self._on_change()
 
@@ -587,8 +614,8 @@ class McpHub:
             server.spec = servers[name]
             # Rewritten only for a real change: enabling a workspace server is usually an approval.
             if servers[name].disabled == enabled:
-                servers[name] = servers[name].model_copy(update={"disabled": not enabled})
-                await asyncio.to_thread(write_config, path, servers)
+                switched = servers[name].model_copy(update={"disabled": not enabled})
+                await asyncio.to_thread(write_config, path, {name: switched})
         elif server.scope is SkillScope.PROJECT:
             raise McpError(f"{name} is no longer in {PROJECT_FILE}")
         elif name in self._builtin:
@@ -620,8 +647,7 @@ class McpHub:
         fresh = {name: spec for name, spec in found.items() if name not in self._servers}
         if not fresh:
             return ()
-        servers = (await asyncio.to_thread(read_config, self.global_file)) | fresh
-        await asyncio.to_thread(write_config, self.global_file, servers)
+        await asyncio.to_thread(write_config, self.global_file, fresh)
         for name, spec in fresh.items():
             server = _Server(name=name, spec=spec, scope=SkillScope.GLOBAL)
             self._servers[name] = server
