@@ -2296,6 +2296,95 @@
       ],
       "type": "object"
     },
+    "TaskOrigin": {
+      "description": "The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;\nthis says whose words they are.",
+      "properties": {
+        "author_name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "text_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "written_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "title",
+        "text_version",
+        "author_name"
+      ],
+      "type": "object"
+    },
+    "TaskStart": {
+      "description": "The host's first prompt in a room made for a task they read and took (ADR 0057).\n\nIt is their own prompt, in the permission mode they chose with it, which is never danger mode.\nOnly in a room where nothing was asked yet: no earlier words come in under it.",
+      "properties": {
+        "client_request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mode": {
+          "enum": [
+            "default",
+            "accept_edits",
+            "sandbox",
+            "auto"
+          ],
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskOrigin"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "type": {
+          "const": "task.start",
+          "default": "task.start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "mode"
+      ],
+      "type": "object"
+    },
     "TextSelection": {
       "description": "Text someone has selected, as offsets into the text of one item on screen.\n\nThe anchor names the item (a feed entry or a canvas document); every client lays\nout the same items, so the offsets point at the same words for everyone.",
       "properties": {
@@ -2465,6 +2554,7 @@
           "skills.remove": "#/$defs/SkillsRemove",
           "skills.search": "#/$defs/SkillsSearch",
           "skills.switch": "#/$defs/SkillsSwitch",
+          "task.start": "#/$defs/TaskStart",
           "trace.get": "#/$defs/TraceGet",
           "trusted.set": "#/$defs/TrustedSet"
         },
@@ -2653,6 +2743,9 @@
         },
         {
           "$ref": "#/$defs/InboxStart"
+        },
+        {
+          "$ref": "#/$defs/TaskStart"
         },
         {
           "$ref": "#/$defs/TypingSet"

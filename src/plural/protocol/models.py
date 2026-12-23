@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Final, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -178,6 +178,18 @@ class Provenance(Model):
     handoff: bool = False
     # Another guest's prompt joined the run: no one guest's trust covers it any more.
     mixed: bool = False
+
+
+class TaskOrigin(Model):
+    """The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;
+    this says whose words they are."""
+
+    id: str = Field(min_length=1, max_length=64)
+    number: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=200)
+    text_version: int = Field(ge=1)
+    author_name: str = Field(min_length=1, max_length=80)
+    written_by: Literal["person", "agent"] = "person"
 
 
 class Usage(Model):

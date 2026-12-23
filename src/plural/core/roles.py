@@ -78,6 +78,7 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     SkillsSwitch,
+    TaskStart,
     TraceGet,
     TrustedSet,
     TypingSet,
@@ -168,6 +169,7 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         PeerDecide: HOST_ONLY,
         # The host says go; the prompt still runs as a guest's (core/provenance.py).
         InboxStart: HOST_ONLY,
+        TaskStart: HOST_ONLY,
         # Lending an agent is for guests: the host's own agent is the one asking.
         HelperSet: frozenset({Role.PARTICIPANT}),
         DelegationAccept: frozenset({Role.PARTICIPANT}),

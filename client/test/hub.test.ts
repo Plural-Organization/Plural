@@ -3,6 +3,8 @@ import {
   createHub,
   fetchHubTransport,
   HubError,
+  taskStart,
+  type TeamTask,
   type HubReply,
   type HubRequest,
   type HubTransport,
@@ -267,5 +269,16 @@ describe("Hub fetch transport", () => {
       { ...actions, body: { verb: "move", shelf: "now" }, idempotencyKey: "move-request" },
       { ...actions, body: { verb: "give_back" }, idempotencyKey: "back-request" },
     ]);
+  });
+});
+
+it("starts a taken task as the person's own prompt, and says whose words it is", () => {
+  const task = { id: "tsk_1", number: 12, title: "Refunds", text: "Add a button", text_version: 3, written_by: "agent" } as TeamTask;
+  expect(taskStart(task, "Aigerim", "sandbox", "start-1")).toEqual({
+    type: "task.start",
+    task: { id: "tsk_1", number: 12, title: "Refunds", text_version: 3, author_name: "Aigerim", written_by: "agent" },
+    text: "Add a button",
+    mode: "sandbox",
+    client_request_id: "start-1",
   });
 });

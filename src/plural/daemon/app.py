@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
@@ -29,6 +30,7 @@ from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
 from plural.daemon.remote.store import RemoteStore, RemoteStoreError
 from plural.daemon.rooms import Rooms
+from plural.daemon.tasks import TaskDesk
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
@@ -103,6 +105,16 @@ class StartRoom(Placed, RelayUse):
         if self.local and self.channel is not None:
             raise ValueError("a room that stays here is not shared")
         return self
+
+
+TASK_ID = re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}")
+
+
+class TakeTask(RelayUse):
+    folder: str  # the person's clone of the task's repository
+    # The version of the task's text they read.
+    text_version: int = Field(ge=1)
+    agent: Choice | None = None
 
 
 class BridgeSave(BaseModel):
@@ -191,6 +203,7 @@ class Daemon:
         self._key = key
         self._folders = folders
         self._github = github
+        self._tasks = TaskDesk(accounts, operations)
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
@@ -320,6 +333,27 @@ class Daemon:
             worktree=body.worktree,
         )
         return JSONResponse(room, 201)
+
+    async def take_task(self, request: Request) -> Response:
+        """Takes a task of a team and starts a session for it. It reaches a remote with the
+        person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        task = str(request.path_params["task"])
+        body = await _body(request, TakeTask)
+        folder = self._folders.get(body.folder)
+        if TASK_ID.fullmatch(task) is None:
+            raise Problem(400, "bad_request", "that is not a task")
+        if folder is None:
+            raise Problem(400, "unknown_folder", "choose the folder again")
+        started = await self._tasks.take(
+            task,
+            body.text_version,
+            folder,
+            name=self.person(request),
+            choice=body.agent or self._agent.current(),
+            relay_on_request=body.relay_on_request,
+        )
+        return JSONResponse(started, 201)
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
@@ -712,6 +746,7 @@ def create_app(
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
+            Route("/v1/tasks/{task}/take", _guarded(daemon.take_task), methods=["POST"]),
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),

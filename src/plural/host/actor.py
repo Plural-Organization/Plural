@@ -220,6 +220,7 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     SkillsSwitch,
+    TaskStart,
     TraceGet,
     TrustedSet,
     TypingSet,
@@ -353,6 +354,7 @@ from plural.protocol.models import (
     SpanKind,
     StepState,
     StepView,
+    TaskOrigin,
     Usage,
     UsageLine,
 )
@@ -390,7 +392,7 @@ def _turns_danger_on(command: Command, mode: PermissionMode) -> bool:
 
 
 # What a host refuses once its successor has accepted: nothing new for the agent starts.
-NEW_WORK = (PromptSubmit, ProposalDecide, ContextCompact, CommandRun, SessionFork)
+NEW_WORK = (PromptSubmit, TaskStart, ProposalDecide, ContextCompact, CommandRun, SessionFork)
 
 # All a host still answers once the session is packed: reading, presence, the run's own answers and
 # the handover itself. Anything else would be written to a log the successor does not get.
@@ -1513,6 +1515,8 @@ class SessionActor:
                     await self._hub_answers.answer(request_id, "", declined=True)
             case InboxStart():
                 await self._inbox_start(command)
+            case TaskStart():
+                await self._task_start(participant, command)
             case BriefingRequest():
                 asked = briefings.request(
                     self._state,
@@ -2693,6 +2697,24 @@ class SessionActor:
             client_request_id=command.client_request_id,
         )
 
+    async def _task_start(self, participant: Participant, command: TaskStart) -> None:
+        """A team's task becomes the host's own first prompt: they read it and took it. Nothing
+        else is adopted with it, which a room with a past would do."""
+        if self._state.transcript or self._state.run is not None:
+            raise Conflict("a task starts in a session of its own")
+        if command.mode is not self._state.permission_mode:
+            await self._set_permission_mode(command.mode, actor_id=participant.id)
+        task = command.task
+        await self._accept(
+            participant,
+            text=f"Task t{task.number}: {task.title}\n\n{command.text}".rstrip(),
+            delivery=Delivery.NOW,
+            attachments=(),
+            provenance=direct(participant.id, participant.role),
+            client_request_id=command.client_request_id,
+            task=task,
+        )
+
     async def _decide(self, participant: Participant, command: ProposalDecide) -> None:
         proposal = self._state.proposals.get(command.proposal_id)
         decided = proposals.decide(self._state, decided_by=participant.id, command=command)
@@ -2723,6 +2745,7 @@ class SessionActor:
         display: str | None = None,
         from_hook: bool = False,
         client_request_id: str | None = None,
+        task: TaskOrigin | None = None,
     ) -> None:
         prompt_id = self._ids.new("pm_")
         if from_hook:
@@ -2737,6 +2760,7 @@ class SessionActor:
             via=via,
             display=display,
             client_request_id=client_request_id,
+            task=task,
         )
         await self._emit(accepted, actor_id=author.id)
         if via != JOB:

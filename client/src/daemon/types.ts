@@ -1,3 +1,5 @@
+import type { TeamTask } from "../protocol/hub";
+
 export interface DaemonStatus {
   version: string;
   linked: boolean;
@@ -15,6 +17,25 @@ export interface SessionWorktree {
   base: string;
   /** The repository folder it was cut from: the session is listed with that folder's others. */
   repo: DaemonProject;
+  /** The team's task it was made for; `base` is then the remote's branch. */
+  task?: string;
+}
+
+/** Taking a team's task: the clone to work in, and the version of the text that was read. */
+export interface TakeOptions {
+  folder: string;
+  textVersion: number;
+  agent?: AgentChoice;
+  relayOnRequest?: boolean;
+}
+
+/** The room a taken task got, on a branch of its own. Its first prompt is still to be sent: `taskStart`. */
+export interface TakenTask extends StartedRoom {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The branch holds work somebody pushed for this task before. */
+  continued: boolean;
 }
 
 /** A text file of the folder a session works in. */
@@ -33,6 +54,8 @@ export interface WorktreeStanding {
   base: string;
   /** Commits on its branch that the base does not have. */
   ahead: number;
+  /** Set for the work on a team's task: it goes to the others for review and is not merged here (ADR 0058). */
+  task?: string;
   /** Changes that are not committed yet. */
   dirty: boolean;
   /** Its folder is no longer there. */

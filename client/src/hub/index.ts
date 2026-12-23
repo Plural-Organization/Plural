@@ -27,6 +27,7 @@ export {
   type TaskLinks,
   type TaskQuery,
 } from "./operations";
+export { taskStart, type TaskStart } from "./taskStart";
 export {
   fetchHubTransport,
   HubError,

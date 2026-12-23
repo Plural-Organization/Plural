@@ -2,6 +2,7 @@
 `.git`, and the config in there names programs for git to run: looking at a project runs none."""
 
 import asyncio
+import os
 import re
 from pathlib import Path
 from typing import Final
@@ -65,9 +66,12 @@ _LFS: Final = {
 }
 
 
-async def git(folder: Path | str, *args: str, timeout: float) -> tuple[int, str, str]:
+async def git(
+    folder: Path | str, *args: str, timeout: float, remote: bool = False
+) -> tuple[int, str, str]:
     """The exit status, what git printed and what it said was wrong. Raises OSError when there is
-    no git, and TimeoutError, which is one too."""
+    no git, and TimeoutError, which is one too. With `remote` it reaches one with the person's own
+    sign-in, and fails where git or ssh would ask for a password on the terminal."""
     process = await asyncio.create_subprocess_exec(
         *GIT,
         "-C",
@@ -78,6 +82,9 @@ async def git(folder: Path | str, *args: str, timeout: float) -> tuple[int, str,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"} if remote else None,
+        # Out of the terminal's session ssh has none to ask on.
+        start_new_session=remote,
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout)
@@ -108,9 +115,11 @@ def _matching(config: list[tuple[str, str]], *kinds: re.Pattern[str]) -> list[st
     return list(dict.fromkeys(k for k, _ in config if any(kind.fullmatch(k) for kind in kinds)))
 
 
-async def programs(folder: Path | str, *, timeout: float) -> list[str]:
-    """The keys of the repository's own config that make this git run a program."""
-    return _matching(await _config(folder, timeout), _LOOKS, _CHANGES)
+async def programs(folder: Path | str, *, timeout: float, remote: bool = False) -> list[str]:
+    """The keys of the repository's own config that make this git run a program; with `remote`,
+    also when it reaches one."""
+    kinds = (_LOOKS, _CHANGES, _REMOTE) if remote else (_LOOKS, _CHANGES)
+    return _matching(await _config(folder, timeout), *kinds)
 
 
 async def programs_on_sight(folder: Path, *, timeout: float) -> list[str]:

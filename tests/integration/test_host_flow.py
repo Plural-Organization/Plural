@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from tests.doubles import FakeProvider, reply, use_tool
 
 from plural.host import actor as actor_module
@@ -26,6 +27,7 @@ from plural.protocol.commands import (
     PromptSubmit,
     ProposalDecide,
     SessionHello,
+    TaskStart,
     TypingSet,
 )
 from plural.protocol.envelope import Envelope, ErrorCode, Kind
@@ -45,7 +47,15 @@ from plural.protocol.events import (
     ToolEnded,
 )
 from plural.protocol.hub import BranchRef, QuoteRef
-from plural.protocol.models import ApprovalDecision, Origin, PromptMode, ProposalDecision, Role
+from plural.protocol.models import (
+    ApprovalDecision,
+    Origin,
+    PermissionMode,
+    PromptMode,
+    ProposalDecision,
+    Role,
+    TaskOrigin,
+)
 
 CLIENT = ClientInfo(kind="test", version="0")
 
@@ -565,3 +575,59 @@ async def test_a_draft_is_never_put_into_a_run_that_is_going(host: Host) -> None
     assert ack is not None
     assert ack.error is not None
     assert ack.error.code is ErrorCode.CONFLICT
+
+
+TASK = TaskOrigin(id="tsk_1", number=12, title="Notes", text_version=3, author_name="Aigerim")
+
+
+async def test_a_taken_task_runs_as_the_hosts_own_prompt_in_the_mode_they_chose(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    send(host, owner, TaskStart(task=TASK, text="/skill:x check", mode=PermissionMode.AUTO))
+    await eventually(lambda: owner.first(RunEnded))
+
+    accepted = owner.first(PromptAccepted)
+    assert accepted is not None
+    assert accepted.text == "Task t12: Notes\n\n/skill:x check"
+    assert (accepted.provenance.origin, accepted.provenance.initiator_role) == (
+        Origin.DIRECT,
+        Role.HOST,
+    )
+    # The log says whose words they were.
+    assert accepted.task == TASK
+    assert host.actor.state.permission_mode is PermissionMode.AUTO
+    assert owner.first(ApprovalRequested) is None
+    assert owner.first(ToolEnded) is not None
+
+    again = send(host, owner, TaskStart(task=TASK, mode=PermissionMode.AUTO))
+    await eventually(lambda: owner.ack_for(again))
+    ack = owner.ack_for(again)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.CONFLICT
+
+
+async def test_a_task_asks_when_its_mode_asks_and_no_guest_starts_one(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    await connect(host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia"))
+    start = TaskStart(task=TASK, text="check", mode=PermissionMode.DEFAULT)
+
+    attempt = send(host, guest, start)
+    await eventually(lambda: guest.ack_for(attempt))
+    ack = guest.ack_for(attempt)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.FORBIDDEN
+
+    send(host, owner, start)
+    await eventually(lambda: owner.first(ApprovalRequested))
+    assert owner.first(ToolEnded) is None
+
+
+def test_a_task_never_starts_in_danger_mode() -> None:
+    body = {"task": TASK.model_dump(), "text": "x", "mode": "danger"}
+    with pytest.raises(ValidationError):
+        TaskStart.model_validate(body)

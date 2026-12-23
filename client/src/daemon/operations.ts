@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, SessionFile, StartedRoom, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, SessionFile, StartedRoom, TakenTask, TakeOptions, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -109,6 +109,13 @@ export function createDaemon(transport: DaemonTransport) {
       const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }), ...(options.worktree === true ? { worktree: true } : {}) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
+
+    /**
+     * Takes a team's task and starts a session for it, in a worktree cut from the base as the remote has it now (the app's
+     * socket only). The hub gives it first; when the session does not start, the task is given back. Then send `taskStart`.
+     */
+    takeTask: (task: string, options: TakeOptions) =>
+      call<TakenTask>("POST", `/v1/tasks/${encodeURIComponent(task)}/take`, { folder: options.folder, text_version: options.textVersion, ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}) }),
 
     /** The host of a room was offered to this person: start a host here that takes it over. It waits for the old host's agent to be idle, so it can take minutes. */
     takeOverRoom: (folder: string, link: string) => call<StartedRoom>("POST", "/v1/rooms/takeover", { folder, link }),

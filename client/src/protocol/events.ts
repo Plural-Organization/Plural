@@ -1055,6 +1055,7 @@ export interface PromptAccepted {
   display: string | null;
   prompt_id: string;
   provenance: Provenance;
+  task: TaskOrigin | null;
   text: string;
   type: "prompt.accepted";
   via: string | null;
@@ -1070,6 +1071,21 @@ export interface Provenance {
   mixed: boolean;
   origin: Origin;
   read_only: boolean;
+}
+/**
+ * The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;
+ * this says whose words they are.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "TaskOrigin".
+ */
+export interface TaskOrigin {
+  author_name: string;
+  id: string;
+  number: number;
+  text_version: number;
+  title: string;
+  written_by: "person" | "agent";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema

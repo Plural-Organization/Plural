@@ -3627,6 +3627,17 @@
         "provenance": {
           "$ref": "#/$defs/Provenance"
         },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "text": {
           "type": "string"
         },
@@ -3657,7 +3668,8 @@
         "attachments",
         "via",
         "display",
-        "client_request_id"
+        "client_request_id",
+        "task"
       ],
       "type": "object"
     },
@@ -4975,6 +4987,51 @@
       "required": [
         "type",
         "steps"
+      ],
+      "type": "object"
+    },
+    "TaskOrigin": {
+      "description": "The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;\nthis says whose words they are.",
+      "properties": {
+        "author_name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "text_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "written_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "title",
+        "text_version",
+        "author_name",
+        "written_by"
       ],
       "type": "object"
     },

@@ -113,9 +113,10 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
         <p className="min-w-0 flex-1 text-2xs text-pretty text-muted-foreground" aria-live="polite">
           {merged ?? standingText(standing)}
         </p>
-        <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
+        {/* A team's task goes to the others for review, not into this folder (ADR 0058). */}
+        {standing.task === undefined ? <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
-        </Button>
+        </Button> : null}
       </div>
       {problem !== null ? (
         <div className="mt-2 -mb-3">
