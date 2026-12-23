@@ -2,7 +2,7 @@
 import { DaemonError } from "@plural/client";
 import { expect, test, vi } from "vitest";
 import type { Shell } from "../src/platform.ts";
-import { hasOwnScreen, needsEngine, notReady, oneAtATime, pollEvery } from "../src/state/setup.ts";
+import { hasOwnScreen, needsEngine, notReady, oneAtATime, pollEvery, unknownYet } from "../src/state/setup.ts";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 
@@ -47,6 +47,11 @@ test("a page asks again while the accounts service is away, and stops once it is
   }
   expect(pollEvery(page(true), { loading: false, engine: null, account })).toBe(2500);
   expect(pollEvery({ ...page(true), kind: "desktop" }, { loading: false, engine: null, account: null })).toBe(null);
+});
+
+test("an account nobody is asking about any more does not say it is connecting", () => {
+  expect(unknownYet(true)).toBe("Connecting…");
+  expect(unknownYet(false)).toBe("Not known yet");
 });
 
 test("asked while an answer is on its way, this computer is asked once more after it", async () => {

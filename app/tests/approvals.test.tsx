@@ -66,6 +66,13 @@ test("a short command is answered from the menu bar", () => {
   expect(offers).toEqual(["Allow once", "Reject", "Open the session"]);
 });
 
+test("a change to a file is read in the session before it is allowed", () => {
+  const { tray, offers, session } = shown(approval("write", "a.py", { path: "a.py", content: "import os" }, { call: { id: "tc_1", name: "write", subject: "a.py", args: { path: "a.py", content: "import os" }, risk: "write", protected: false } as ApprovalView["call"] }));
+  expect(tray).toBe("Fix login wants to run Write: a.py …");
+  expect(offers).toEqual(["Open the session", "Reject"]);
+  expect(session).toContain("import os");
+});
+
 test("a command of several lines says so in the menu bar and is not allowed there", () => {
   const { tray, offers, mission } = shown(approval("bash", "npm test\nrm -r build", { command: "npm test\nrm -r build" }));
   expect(tray).toBe("Fix login wants to run Bash: npm test …");

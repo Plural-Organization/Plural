@@ -2,10 +2,11 @@
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Account } from "~/platform";
+import { unknownYet } from "~/state/setup";
 import { MyAvatar } from "./MyAvatar";
 import { SettingsButton } from "./SettingsButton";
 
-export function SidebarFooter({ account, name, onSettings }: { account: Account | null; name: string; onSettings: (section?: "account" | "about") => void }) {
+export function SidebarFooter({ account, connecting, name, onSettings }: { account: Account | null; connecting: boolean; name: string; onSettings: (section?: "account" | "about") => void }) {
   return (
     // Over both columns, as wide as them and never wider for a long address. `no-drag`: the rail
     // beneath moves the window, and would take the clicks.
@@ -18,7 +19,7 @@ export function SidebarFooter({ account, name, onSettings }: { account: Account 
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm leading-tight font-semibold">{account?.linked ? (account.email ?? name) : name}</span>
-            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account === null ? t("Connecting…") : account.linked ? t("Plural account") : t("Sign in")}</span>
+            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account === null ? t(unknownYet(connecting)) : account.linked ? t("Plural account") : t("Sign in")}</span>
           </span>
         </button>
         <SettingsButton onOpen={(section) => onSettings(section === "about" ? "about" : undefined)} />

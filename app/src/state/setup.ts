@@ -14,6 +14,8 @@ export interface Setup {
   catalogError: string | null;
   /** The browser has held the question about this computer for a while: most likely it asks whether this page may reach the local network. */
   stuck: boolean;
+  /** An answer is on its way, or is asked for again by itself: what is not known yet may still come. */
+  connecting: boolean;
   refresh: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
 }
@@ -48,6 +50,11 @@ export function pollEvery({ kind, can }: Pick<Shell, "kind" | "can">, { loading,
   if (kind !== "browser") return null;
   if (can.host && notReady(engine)) return POLL_MS;
   return !loading && account === null ? AWAY_POLL_MS : null;
+}
+
+/** What stands where the account or the AI would, while it is not known: nobody waits on a question that is not being asked. */
+export function unknownYet(connecting: boolean): string {
+  return connecting ? "Connecting…" : "Not known yet";
 }
 
 /** One question at a time: a held request is not asked again every few seconds. Asked meanwhile, as by somebody who
@@ -126,5 +133,5 @@ export function useSetup(): Setup {
     return () => window.removeEventListener("focus", again);
   }, [refresh]);
 
-  return { loading, engine, account, catalog, catalogError, stuck, refresh, refreshCatalog };
+  return { loading, engine, account, catalog, catalogError, stuck, connecting: loading || every !== null, refresh, refreshCatalog };
 }

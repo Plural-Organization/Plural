@@ -72,7 +72,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
-import { hasOwnScreen, needsEngine, notReady, useSetup } from "./state/setup";
+import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -1277,7 +1277,7 @@ export function App() {
                 />
               </div>
             ) : (
-              <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+              <SidebarFooter account={setup.account} connecting={setup.connecting} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
             )}
           </div>
         </div>
@@ -1446,7 +1446,8 @@ export function App() {
           ) : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
-              asking={setup.catalog === null}
+              asking={setup.catalog === null && setup.connecting}
+              connecting={setup.connecting}
               account={setup.account}
               recent={sessions
                 .filter((entry) => entry.workspace !== null && entry.prompts > 0)
@@ -1821,6 +1822,7 @@ interface Recent {
 function Welcome({
   agent,
   asking,
+  connecting,
   account,
   recent,
   foreign,
@@ -1836,8 +1838,9 @@ function Welcome({
   onSettings,
 }: {
   agent: { id: string; label: string; ready: boolean } | null;
-  /** Which AI this computer runs is not known yet. */
+  /** Which AI this computer runs is not known yet, and is being asked. */
   asking: boolean;
+  connecting: boolean;
   account: { linked: boolean; email: string | null } | null;
   recent: Recent[];
   /** Other agents' sessions on this computer, to continue in Plural. */
@@ -1943,7 +1946,7 @@ function Welcome({
             />
             <StatusRow
               icon={<MyAvatar seed={account?.email ?? "you"} className="size-7" />}
-              title={account === null ? "Connecting…" : account.linked ? (account.email ?? "Signed in") : "Not signed in"}
+              title={account === null ? unknownYet(connecting) : account.linked ? (account.email ?? "Signed in") : "Not signed in"}
               note={account === null || account.linked ? "Plural account" : "Sign in to share through the relay"}
               tone={account === null ? "off" : account.linked ? "ok" : "warn"}
               onClick={() => onSettings("account")}

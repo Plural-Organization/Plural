@@ -3,6 +3,7 @@
 import { CheckCircle2Icon, ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { reason, shell, type Account, type LoginEvent } from "~/platform";
+import { unknownYet } from "~/state/setup";
 import type { Claim, Machine } from "~/shell/accounts";
 import { lang, t } from "~/i18n";
 import { MyAvatar } from "../MyAvatar";
@@ -132,7 +133,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
 }
 
 /** The account as Settings shows it: one row in a card, with every state of the sign-in. */
-export function AccountSection({ account, onChanged, loading = false }: { account: Account | null; onChanged: () => Promise<void>; loading?: boolean }) {
+export function AccountSection({ account, connecting, onChanged, loading = false }: { account: Account | null; connecting: boolean; onChanged: () => Promise<void>; loading?: boolean }) {
   const { waiting, setWaiting, error, setError, start } = useLogin(onChanged);
   const [leaving, setLeaving] = useState(false);
   const slow = useLoadingVisible(loading && account === null);
@@ -232,7 +233,7 @@ export function AccountSection({ account, onChanged, loading = false }: { accoun
     <Section title="Plural account">
       <Row
         media={<MyAvatar seed="you" className="size-9" />}
-        title={account === null ? "Connecting…" : "Not signed in"}
+        title={account === null ? unknownYet(connecting) : "Not signed in"}
         note="Sign in to share sessions through the relay and to join your team."
         footer={error !== null ? <Outcome tone="danger">{t("Sign-in did not finish: {reason}", { reason: error })}</Outcome> : null}
       >

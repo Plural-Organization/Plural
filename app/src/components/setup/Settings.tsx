@@ -12,7 +12,7 @@ import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
 import { DialogSheet } from "../ui/dialog";
 import { cn } from "~/lib/utils";
-import { notReady, type Setup } from "~/state/setup";
+import { notReady, unknownYet, type Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { Badge } from "../ui/badge";
@@ -203,7 +203,7 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
           >
             <MyAvatar seed={setup.account?.email ?? "you"} className="size-7" />
             <span className="hidden min-w-0 flex-1 @3xl:block">
-              <span className="block truncate text-xs font-medium">{setup.account === null ? t("Connecting…") : (setup.account.email ?? t("Not signed in"))}</span>
+              <span className="block truncate text-xs font-medium">{setup.account === null ? t(unknownYet(setup.connecting)) : (setup.account.email ?? t("Not signed in"))}</span>
               <span className="block truncate text-3xs text-muted-foreground">{setup.account === null || setup.account.linked ? t("Plural account") : t("Sign in to share sessions")}</span>
             </span>
           </button>
@@ -221,7 +221,7 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
               {section === "shortcuts" ? <Shortcuts /> : null}
               {section === "account" ? (
                 <Page title="Account" note="Your Plural account links this computer to you, so your team and the relay know who is hosting.">
-                  <AccountSection account={setup.account} onChanged={setup.refresh} loading={setup.loading} />
+                  <AccountSection account={setup.account} connecting={setup.connecting} onChanged={setup.refresh} loading={setup.loading} />
                   {shell().can.computers && setup.account?.linked ? <ComputersSection key={setup.account.email ?? "you"} /> : null}
                   <AvatarPicker seed={setup.account?.email ?? "you"} />
                 </Page>
