@@ -1,6 +1,6 @@
 // A session in a worktree is listed under the repository it was cut from, not under its own folder (ADR 0044).
 import { expect, test, vi } from "vitest";
-import { standingText } from "../src/components/details/WorktreeBar";
+import { discardText, standingText } from "../src/components/details/WorktreeBar";
 import { listedUnder, listHosted, startRoom } from "../src/state/rooms";
 
 const started = { room: "r_wt", guest_link: "g", host_link: "h", folder: "shop-1a2b3c4d", title: null, agent: "" };
@@ -25,9 +25,23 @@ test("another session starts in the repository the list named, in a worktree whe
 
 test("what there is to merge is said in words", () => {
   const at = (ahead: number, dirty: boolean, gone = false) => standingText({ branch: "plural/x", base: "main", ahead, dirty, gone });
-  expect(at(0, false)).toBe("Nothing to merge yet");
+  expect(at(0, false)).toBe("From main. Nothing to merge yet");
   expect(at(0, true)).toBe("Changes not committed yet");
   expect(at(1, false)).toBe("1 commit ahead of main");
   expect(at(3, true)).toBe("3 commits and changes not committed yet");
-  expect(at(2, true, true)).toBe("Its folder is gone");
+  expect(at(0, false, true)).toBe("Its folder is gone");
+  expect(at(2, false, true)).toBe("Its folder is gone. 2 commits left on its branch");
+});
+
+test("discarding warns unless there is surely nothing to lose", () => {
+  const at = (over: object) => discardText({ branch: "plural/x", base: "main", ahead: 0, dirty: false, gone: false, ...over });
+  const warning = "This can't be undone.";
+  expect(at({})).not.toContain(warning);
+  expect(at({ gone: true })).not.toContain(warning);
+  expect(at({ ahead: 2 })).toContain("2 commits ahead of main on plural/x will be deleted");
+  expect(at({ ahead: 2, gone: true })).toContain("2 commits ahead of main on plural/x will be deleted");
+  // The base is gone, or git could not say.
+  expect(standingText({ branch: "plural/x", base: "main", ahead: 0, dirty: false, gone: false, unknown: true })).toBe("Could not compare it with main");
+  expect(at({ unknown: true })).toContain(warning);
+  expect(at({ unknown: true, gone: true })).toContain(warning);
 });

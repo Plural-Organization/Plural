@@ -86,7 +86,7 @@ export function ChangesTab({ changes, running, onOpen, onReview, onSessionEnded 
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex min-h-full flex-col">
-      <WorktreeBar room={changes.room} seen={status} running={running} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
+      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
           <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />

@@ -11,18 +11,31 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "../ui/spinner";
 import { Notice } from "./ChangesTab";
 
+/** Nothing in it that the base does not have, as far as git knows. */
+const settled = (standing: WorktreeStanding): boolean => standing.ahead === 0 && !standing.dirty && standing.unknown !== true;
+
 /** What there is to merge, in words. */
 export function standingText(standing: WorktreeStanding): string {
-  if (standing.gone) return t("Its folder is gone");
   const commits = standing.ahead === 1 ? t("1 commit") : t("{count} commits", { count: standing.ahead });
+  if (standing.gone) return standing.ahead > 0 ? t("Its folder is gone. {commits} left on its branch", { commits }) : t("Its folder is gone");
+  if (standing.unknown) return t("Could not compare it with {base}", { base: standing.base });
   if (standing.ahead > 0 && standing.dirty) return t("{commits} and changes not committed yet", { commits });
   if (standing.ahead > 0) return t("{commits} ahead of {base}", { commits, base: standing.base });
-  return standing.dirty ? t("Changes not committed yet") : t("Nothing to merge yet");
+  return standing.dirty ? t("Changes not committed yet") : t("From {base}. Nothing to merge yet", { base: standing.base });
+}
+
+/** What the dialog says discarding does: with a warning, unless there is surely nothing to lose. */
+export function discardText(standing: WorktreeStanding): string {
+  const { branch } = standing;
+  if (settled(standing)) return t("The worktree and its branch {branch} are removed and the session stops. Its chat stays.", { branch });
+  if (standing.unknown) return t("Could not tell what on {branch} is merged. What is not will be deleted with the worktree, and the session stops. Its chat stays. This can't be undone.", { branch });
+  return t("{what} on {branch} will be deleted with the worktree, and the session stops. Its chat stays. This can't be undone.", { what: standingText({ ...standing, gone: false }), branch });
 }
 
 /**
  * `seen` changes whenever git was read again, so the bar follows the agent's work. A session that
- * has no worktree shows nothing, and is asked about once.
+ * has no worktree shows nothing, and is asked about once. Give it `key={room}`: a merge that ends
+ * after another session was opened says nothing there.
  */
 export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
   // Undefined until the engine has said; null for a session in a plain folder.
@@ -32,19 +45,19 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
   const [problem, setProblem] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
   const plain = standing === null;
+  const read = (found: WorktreeStanding) => {
+    setStanding(found);
+    // What was merged is said until there is something to merge again.
+    if (!settled(found)) setMerged(null);
+  };
 
-  useEffect(() => {
-    setStanding(undefined);
-    setProblem(null);
-    setMerged(null);
-  }, [room]);
   useEffect(() => {
     if (plain) return;
     let stale = false;
     daemon()
       .worktree(room)
       .then(
-        (found) => !stale && setStanding(found),
+        (found) => !stale && read(found),
         // An older engine has no such address either: both mean there is nothing to show.
         (error) => !stale && error instanceof DaemonError && (error.status === 404 || error.status === 405) && setStanding(null),
       );
@@ -63,7 +76,7 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
       setMerged(done.merged === 1 ? t("Merged 1 commit into {base}", { base: done.base }) : t("Merged {count} commits into {base}", { count: done.merged, base: done.base }));
       // Read here too: the changes panel may be unable to read git and so would not ask again.
       const [found] = await Promise.all([daemon().worktree(room), onRefresh()]);
-      setStanding(found);
+      read(found);
     } catch (error) {
       setProblem(t(reason(error)));
     } finally {
@@ -84,7 +97,6 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
       setBusy(null);
     }
   };
-  const nothing = standing.gone || (standing.ahead === 0 && !standing.dirty);
 
   return (
     <section aria-label={t("Worktree")} className="mb-1.5 rounded-xl bg-foreground/[0.03] p-2.5 ring-1 ring-foreground/6 ring-inset">
@@ -99,9 +111,9 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
       </div>
       <div className="mt-1.5 flex min-w-0 items-center gap-2">
         <p className="min-w-0 flex-1 text-2xs text-pretty text-muted-foreground" aria-live="polite">
-          {merged ?? (nothing && !standing.gone ? t("From {base}. Nothing to merge yet", { base: standing.base }) : standingText(standing))}
+          {merged ?? standingText(standing)}
         </p>
-        <Button size="xs" className="shrink-0" disabled={nothing || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
+        <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
         </Button>
       </div>
@@ -114,11 +126,7 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
         <DialogPopup className="max-w-sm">
           <DialogHeader>
             <DialogTitle>{t("Discard this session's work?")}</DialogTitle>
-            <DialogDescription>
-              {nothing
-                ? t("The worktree and its branch {branch} are removed and the session stops. Its chat stays.", { branch: standing.branch })
-                : t("{what} on {branch} will be deleted with the worktree, and the session stops. Its chat stays. This can't be undone.", { what: standingText(standing), branch: standing.branch })}
-            </DialogDescription>
+            <DialogDescription>{discardText(standing)}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" disabled={busy !== null} onClick={() => setAsking(false)}>

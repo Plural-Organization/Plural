@@ -37,6 +37,8 @@ export interface WorktreeStanding {
   dirty: boolean;
   /** Its folder is no longer there. */
   gone: boolean;
+  /** The base is gone or git could not say: nothing may be taken for merged. An older daemon leaves it out. */
+  unknown?: boolean;
 }
 
 // A folder this computer works in, as the daemon names it: an id to start a room in it again, and its name. A page
