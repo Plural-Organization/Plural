@@ -1,3 +1,4 @@
+import asyncio
 import os
 import shutil
 import subprocess
@@ -6,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from plural.daemon import worktrees
-from plural.daemon.worktrees import WorktreeError
+from plural.daemon.worktrees import Worktree, WorktreeError
 
 
 def run(folder: Path, *args: str) -> str:
@@ -108,6 +109,7 @@ async def test_a_merge_that_conflicts_leaves_the_repository_as_it_was(
         await worktrees.merge(made, "Theirs")
 
     assert refused.value.code == "merge_refused"
+    assert str(refused.value) == "it conflicts with main in api/app.py"
     assert (repo / "api" / "app.py").read_text() == "print('mine')\n"
     assert run(repo, "status", "--porcelain") == ""
     # The session's work is still on its branch.
@@ -269,3 +271,102 @@ async def test_a_worktree_git_will_not_remove_is_kept(tmp_path: Path, repo: Path
     assert not await worktrees.retire(state, made)
     assert (Path(made.path) / "part" / "only-here.md").exists()
     assert made.branch in run(repo, "branch", "--list")
+
+
+async def refusal(made: Worktree) -> tuple[str, str]:
+    with pytest.raises(WorktreeError) as refused:
+        await worktrees.merge(made, "Notes")
+    return refused.value.code, str(refused.value)
+
+
+async def test_the_persons_own_merge_is_left_alone(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    (Path(made.path) / "notes.md").write_text("new\n")
+    run(repo, "switch", "-q", "-c", "feature")
+    commit(repo, "feature.md")
+    run(repo, "switch", "-q", "main")
+    run(repo, "merge", "-q", "--no-ff", "--no-commit", "feature")
+
+    assert (await refusal(made))[0] == "merge_unfinished"
+
+    assert run(repo, "rev-parse", "MERGE_HEAD") == run(repo, "rev-parse", "feature")
+    assert (repo / "feature.md").exists()
+    # Refused before anything was committed for the session.
+    assert (await worktrees.standing(made)).dirty
+
+
+async def test_a_merge_the_session_has_not_finished_is_not_committed(
+    tmp_path: Path, repo: Path
+) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    commit(made.path, "notes.md")
+    commit(repo, "ours.md")
+    run(Path(made.path), "merge", "-q", "--no-commit", "main")
+    assert (await refusal(made))[0] == "merge_unfinished"
+
+
+async def test_sessions_merged_at_once_all_arrive(tmp_path: Path, repo: Path) -> None:
+    sessions = [await worktrees.create(tmp_path / "state", repo) for _ in range(4)]
+    for number, made in enumerate(sessions):
+        (Path(made.path) / f"{number}.md").write_text("new\n")
+    assert await asyncio.gather(*(worktrees.merge(made, "Notes") for made in sessions)) == [1] * 4
+    assert run(repo, "ls-files", "*.md").split() == ["0.md", "1.md", "2.md", "3.md"]
+    assert run(repo, "status", "--porcelain") == ""
+
+
+async def test_what_the_folder_is_at_is_merged(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    commit(made.path, "first.md")
+    run(Path(made.path), "switch", "-q", "-c", "fix/login")
+    commit(made.path, "second.md")
+    commit(repo, "ours.md")
+
+    assert await worktrees.merge(made, "Notes") == 2
+
+    assert (repo / "first.md").exists()
+    assert (repo / "second.md").exists()
+    assert run(repo, "log", "-1", "--format=%s") == "Merge branch 'fix/login'"
+    # Work left on the session's own branch is said to be there, not taken for merged.
+    run(Path(made.path), "switch", "-q", made.branch)
+    commit(made.path, "third.md")
+    run(Path(made.path), "switch", "-q", "fix/login")
+    assert made.branch in (await refusal(made))[1]
+
+
+async def test_a_merge_the_config_leaves_uncommitted_is_committed(
+    tmp_path: Path, repo: Path
+) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    commit(made.path, "notes.md")
+    run(repo, "config", "branch.main.mergeoptions", "--squash")
+    assert await worktrees.merge(made, "Notes") == 1
+    assert not (await worktrees.standing(made)).unmerged
+
+
+async def test_a_repository_made_inside_the_worktree_is_named(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    run(repo, "config", "status.showUntrackedFiles", "no")
+    inner = Path(made.path) / "new app"
+    inner.mkdir()
+    run(inner, "init", "-q")
+    before = run(Path(made.path), "rev-parse", "HEAD")
+    code, said = await refusal(made)
+    assert (code, "new app" in said) == ("nested_repository", True)
+    assert run(Path(made.path), "rev-parse", "HEAD") == before
+
+
+async def test_a_refused_merge_names_the_files_in_the_way(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    commit(made.path, "notes.md")
+    (repo / "notes.md").write_text("the person's\n")
+    code, said = await refusal(made)
+    assert code == "merge_refused"
+    assert said.endswith("are in the way: notes.md")
+    assert (repo / "notes.md").read_text() == "the person's\n"
+
+
+async def test_a_base_that_is_gone_is_said_to_be(tmp_path: Path, repo: Path) -> None:
+    made = await worktrees.create(tmp_path / "state", repo)
+    commit(made.path, "notes.md")
+    run(repo, "branch", "-m", "main", "trunk")
+    assert (await refusal(made))[0] == "base_gone"

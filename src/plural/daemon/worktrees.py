@@ -13,6 +13,7 @@ import secrets
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
+from weakref import WeakValueDictionary
 
 from plural.security import git as safe_git
 from plural.security.paths import real_path
@@ -22,7 +23,10 @@ ROOT: Final = "worktrees"
 BRANCH_PREFIX: Final = "plural/"
 GIT_TIMEOUT_S: Final = 60.0
 _HEADS: Final = "refs/heads/"
+NAMED: Final = 3
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# One merge at a time in a repository: two sessions may be merged at once.
+_merging: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 class WorktreeError(Exception):
@@ -70,15 +74,20 @@ class Standing:
 
 
 async def git(folder: Path | str, *args: str) -> tuple[int, str, str]:
+    """As `_whole`, with only the last line of what git complained of."""
+    status, out, err = await _whole(folder, *args)
+    return status, out, _last_line(err)
+
+
+async def _whole(folder: Path | str, *args: str) -> tuple[int, str, str]:
     """Without the repository's hooks: they are the person's programs, and run when the person
     commits, not when the daemon does."""
     try:
-        status, out, err = await safe_git.git(folder, *args, timeout=GIT_TIMEOUT_S)
+        return await safe_git.git(folder, *args, timeout=GIT_TIMEOUT_S)
     except TimeoutError:
         raise WorktreeError("git_timeout", f"git {args[0]} took too long") from None
     except OSError as error:
         raise WorktreeError("no_git", "git is not installed on this computer") from error
-    return status, out, _last_line(err)
 
 
 async def _refuse_programs(repo: Path | str) -> None:
@@ -220,31 +229,101 @@ async def standing(worktree: Worktree) -> Standing:
 
 
 async def merge(worktree: Worktree, message: str) -> int:
-    """Bring the session's work into the branch it was cut from: what is not committed yet is
-    committed on the session's branch first. Returns how many commits went in. A merge that
-    does not go through leaves the repository as it was."""
-    await _refuse_programs(worktree.repo)
-    if await git(worktree.path, "status", "--porcelain") != (0, "", ""):
-        await _must(worktree.path, "commit_failed", "add", "-A")
-        await _must(worktree.path, "commit_failed", "commit", "-m", message or "Session work")
-    ahead = (await standing(worktree)).ahead
-    if ahead == 0:
-        raise WorktreeError("nothing_to_merge", "the session changed nothing yet")
-    current = await _checked_out(worktree.repo)
-    if current != worktree.base:
+    """Bring what the session's folder is at into the branch it was cut from: what is not
+    committed yet is committed there first. Returns how many of its commits the base gained. A
+    merge that does not go through leaves the repository as it was."""
+    async with _merging.setdefault(worktree.repo, asyncio.Lock()):
+        await _check_mergeable(worktree)
+        if await _dirty(worktree):
+            await _must(worktree.path, "commit_failed", "add", "-A")
+            await _must(worktree.path, "commit_failed", "commit", "-m", message or "Session work")
+        # The agent may have left its own branch for another one: what the person sees is merged.
+        head = await _must(worktree.path, "git_failed", "rev-parse", "--verify", "HEAD")
+        gained = ("rev-list", "--count", head, "--not", worktree.base_ref)
+        ahead = int(await _must(worktree.repo, "git_failed", *gained))
+        if ahead == 0:
+            if await _commits(worktree, worktree.base_ref):
+                raise WorktreeError(
+                    "nothing_to_merge",
+                    f"the session's folder is not on {worktree.branch}, which has commits that"
+                    " are not merged: switch it back to that branch first",
+                )
+            raise WorktreeError("nothing_to_merge", "the session changed nothing yet")
+        await _bring(worktree, head)
+    return ahead
+
+
+async def _check_mergeable(worktree: Worktree) -> None:
+    """Refuses what cannot be merged as it is, before anything is committed."""
+    repo, base = worktree.repo, worktree.base
+    await _refuse_programs(repo)
+    if not await asyncio.to_thread(Path(worktree.path).is_dir):
+        raise WorktreeError("worktree_gone", "the session's folder is gone")
+    if await _resolves(repo, "MERGE_HEAD"):
+        raise WorktreeError(
+            "merge_unfinished", "the repository is in the middle of a merge: finish it first"
+        )
+    if await _resolves(worktree.path, "MERGE_HEAD"):
+        raise WorktreeError(
+            "merge_unfinished", "the session is in the middle of a merge of its own"
+        )
+    if not await _resolves(repo, worktree.base_ref):
+        raise WorktreeError(
+            "base_gone",
+            f"{base} is no longer in the repository: merge {worktree.branch} in a terminal",
+        )
+    current = await _checked_out(repo)
+    if current != base:
         raise WorktreeError(
             "other_branch",
-            f"the repository is on {current or 'no branch'}: switch it to {worktree.base} first",
+            f"the repository is on {current or 'no branch'}: switch it to {base} first",
         )
-    status, _, err = await git(worktree.repo, "merge", "--no-edit", worktree.branch)
-    if status != 0:
-        # Nothing is left half merged: the person's folder is as it was.
-        await git(worktree.repo, "merge", "--abort")
+    new = await _must(
+        worktree.path, "git_failed", "ls-files", "--others", "--exclude-standard", "-z"
+    )
+    # Git lists a folder only when it is a repository itself: of that, it would commit a number.
+    if nested := [name.rstrip("/") for name in new.split("\0") if name.endswith("/")]:
         raise WorktreeError(
-            "merge_refused",
-            err or f"{worktree.branch} does not merge into {worktree.base} as it is",
+            "nested_repository",
+            f"a repository was made inside the worktree, and its files would not be merged:"
+            f" {_named(nested)}. Move it out, or remove its .git",
         )
-    return ahead
+
+
+async def _bring(worktree: Worktree, head: str) -> None:
+    """Merge one commit into what the repository has checked out, or leave it as it was."""
+    repo = worktree.repo
+    branch = await _checked_out(worktree.path) or worktree.branch
+    # Said in full: the repository's config may ask for a merge that is not committed.
+    how = ("--commit", "--no-squash", "--no-edit", "-m", f"Merge branch '{branch}'")
+    failed: BaseException | None = None
+    err = ""
+    try:
+        status, _, err = await _whole(repo, "merge", *how, head)
+        if status == 0:
+            return
+    except (WorktreeError, asyncio.CancelledError) as error:
+        failed = error
+    # Only a merge begun here is taken back: another one is the person's own.
+    _, begun, _ = await git(repo, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    if begun == head:
+        _, conflicts, _ = await git(repo, "diff", "--name-only", "--diff-filter=U", "-z")
+        await git(repo, "merge", "--abort")
+        if conflicts:
+            err = f"it conflicts with {worktree.base} in {_named(conflicts.split('\0'))}"
+    elif in_the_way := [line.strip() for line in err.splitlines() if line.startswith("\t")]:
+        # Git names the files between its own words, which may be in any language.
+        err = f"files in the repository that are not committed are in the way: {_named(in_the_way)}"
+    raise failed or WorktreeError(
+        "merge_refused",
+        _last_line(err) or f"{branch} does not merge into {worktree.base} as it is",
+    )
+
+
+def _named(files: list[str]) -> str:
+    files = [name for name in files if name]
+    more = len(files) - NAMED
+    return ", ".join(files[:NAMED]) + (f" and {more} more" if more > 0 else "")
 
 
 async def _remove(state: Path, worktree: Worktree, *force: str) -> None:
