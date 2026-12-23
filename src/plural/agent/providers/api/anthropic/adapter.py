@@ -43,6 +43,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
     is_retryable_status,
+    no_connection,
     retry_after_s,
 )
 from plural.protocol.models import Usage
@@ -179,6 +180,9 @@ class AnthropicProvider:
                 )
                 raise ProviderBusy(_describe(error), retry_after_s=wait) from error
             raise ProviderError(_describe(error)) from error
+        except (ValueError, RuntimeError, AssertionError) as error:
+            # What the library raises for a line that is no JSON, events out of order and none.
+            raise ProviderError(f"anthropic: the answer cannot be read: {error}") from error
         for event in _finish(message):
             yield event
 
@@ -299,4 +303,6 @@ def _busy(error: anthropic.APIError) -> bool:
 def _describe(error: anthropic.APIError) -> str:
     if isinstance(error, anthropic.APIStatusError):
         return f"anthropic {error.status_code}: {error.message}"
-    return f"anthropic: {type(error).__name__}"
+    if isinstance(error, anthropic.APIConnectionError):
+        return f"anthropic: {no_connection(error, error.request.url.host)}"
+    return f"anthropic: {error.message}"

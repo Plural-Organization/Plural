@@ -494,6 +494,7 @@ class AgentLoop:
         self._compaction_failed = False
         self._verify_compaction = False
         recovering = False
+        answered = False
         nudges = 0
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
@@ -538,6 +539,7 @@ class AgentLoop:
                     yield self.fill()
                 self._window = self._window or self._assumed_window()
                 assistant = turn.assistant()
+                answered = answered or bool(assistant.text.strip() or assistant.tool_calls)
                 if assistant.text or assistant.tool_calls or not cancel.is_set():
                     self._conversation.append(assistant)
                 yield MessageEnd(turn.message_id, assistant.text, "".join(turn.thinking))
@@ -598,7 +600,10 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=NUDGE))
                     continue
                 if not has_tool_calls and not queued:
-                    yield RunEnd(RunEndReason.STOP, self._usage)
+                    if answered:
+                        yield RunEnd(RunEndReason.STOP, self._usage)
+                    else:
+                        yield RunEnd(RunEndReason.ERROR, self._usage, "the model answered nothing")
                     return
                 if queued:
                     yield Delivered(tuple(message.id for message in queued))

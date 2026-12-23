@@ -35,6 +35,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
     is_retryable_status,
+    no_connection,
     retry_after_s,
 )
 from plural.agent.providers.windows import Published, listed
@@ -151,6 +152,8 @@ class OpenAIProvider:
                 )
                 raise ProviderBusy(_describe(error), retry_after_s=wait) from error
             raise ProviderError(_describe(error)) from error
+        except ValueError as error:
+            raise ProviderError(f"openai: the answer cannot be read: {error}") from error
         for index in sorted(calls):
             yield ToolCallReady(call=calls[index].request())
         yield UsageReport(usage=usage)
@@ -280,4 +283,6 @@ def _busy(error: openai.APIError) -> bool:
 def _describe(error: openai.APIError) -> str:
     if isinstance(error, openai.APIStatusError):
         return f"openai {error.status_code}: {error.message}"
-    return f"openai: {type(error).__name__}"
+    if isinstance(error, openai.APIConnectionError):
+        return f"openai: {no_connection(error, error.request.url.host)}"
+    return f"openai: {error.message}"

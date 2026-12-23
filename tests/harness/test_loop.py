@@ -181,6 +181,19 @@ async def test_provider_error_closes_message_and_run(tmp_path: Path) -> None:
     assert last.error == "anthropic 529: overloaded"
 
 
+async def test_a_run_that_answered_nothing_says_so(tmp_path: Path) -> None:
+    provider = FakeProvider([[Stop()], use_tool("ls"), [Stop()]])
+    loop = make_loop(tmp_path, provider, StubGate())
+
+    end = (await collect(loop, turn("hello")))[-1]
+    assert isinstance(end, RunEnd)
+    assert (end.reason, end.error) == (RunEndReason.ERROR, "the model answered nothing")
+    # Nothing to add after its work is an end like any other.
+    end = (await collect(loop, turn("look around")))[-1]
+    assert isinstance(end, RunEnd)
+    assert end.reason is RunEndReason.STOP
+
+
 async def test_native_content_is_replayed_and_history_is_append_only(tmp_path: Path) -> None:
     native = NativeContent(provider="anthropic", blocks=({"type": "thinking", "signature": "s"},))
     first = (*use_tool("read", path="a.txt"), NativeReady(content=native))

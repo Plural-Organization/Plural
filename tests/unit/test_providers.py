@@ -25,6 +25,7 @@ from plural.agent.providers.base import (
     NativeContent,
     NativeReady,
     ProviderActivity,
+    ProviderBusy,
     ProviderError,
     Stop,
     TextDelta,
@@ -391,6 +392,43 @@ async def test_openai_context_overflow_is_distinguished() -> None:
     with pytest.raises(ProviderError) as plain:
         await drain(openai_provider(Recorder(400, other)))
     assert not isinstance(plain.value, ContextOverflow)
+
+
+def refusing(error: Exception) -> Handler:
+    def refuse(_request: httpx2.Request) -> httpx2.Response:
+        raise error
+
+    return refuse
+
+
+@pytest.mark.parametrize("make", [openai_provider, anthropic_provider])
+async def test_a_service_that_is_not_there_is_named_with_the_reason(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    with pytest.raises(ProviderBusy, match=r"no connection to \S+: nobody listens"):
+        await drain(make(refusing(httpx2.ConnectError("nobody listens"))))
+    # The library's own words when the system gave none.
+    with pytest.raises(ProviderBusy, match=r"no connection to \S+: Request .*timed out"):
+        await drain(make(refusing(httpx2.ReadTimeout(""))))
+
+
+@pytest.mark.parametrize("make", [openai_provider, anthropic_provider])
+async def test_an_answer_that_cannot_be_read_is_an_error_of_the_provider(
+    make: Callable[[Handler], AnthropicProvider | OpenAIProvider],
+) -> None:
+    with pytest.raises(ProviderError, match="the answer cannot be read"):
+        await drain(make(Recorder(200, "event: message_start\ndata: {oops\n\n")))
+
+
+async def test_an_answer_with_nothing_in_it_is_an_error_of_the_provider() -> None:
+    with pytest.raises(ProviderError, match="anthropic: the answer cannot be read"):
+        await drain(anthropic_provider(Recorder(200, "")))
+
+
+async def test_an_error_inside_the_stream_keeps_its_words() -> None:
+    body = chunks(chunk({"content": "half"}), {"error": {"message": "the account is out of money"}})
+    with pytest.raises(ProviderError, match="openai: the account is out of money"):
+        await drain(openai_provider(Recorder(200, body)))
 
 
 def test_openai_messages_round_trip_tool_calls() -> None:

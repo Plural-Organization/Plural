@@ -139,6 +139,13 @@ def retry_after_s(headers: Mapping[str, str]) -> float | None:
     return None
 
 
+def no_connection(error: Exception, host: str) -> str:
+    """Why a service was not reached, in the words of what tried: a refused port, a name nobody
+    knows, a certificate, a line cut in the middle of an answer."""
+    why = str(error.__cause__ or "").strip() or str(error)
+    return f"no connection to {host}: {why}"
+
+
 RETRYABLE_STATUS: Final = frozenset({408, 409, 429})
 
 
