@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from plural.core.errors import TokenExpired, Unauthorized
-from plural.core.joins import WATCHER_PREFIX, only_watches
+from plural.core.joins import WATCHER_PREFIX, only_watches, shown_name
 from plural.core.ports import Clock, IdGenerator
 from plural.host.hub_admission import account_of
 from plural.host.invites import InviteBook, RoomLink
@@ -114,7 +114,7 @@ class Gateway:
             invite = self._invites.redeem(hello.invite)
             participant = Participant(
                 id=self._ids.new(WATCHER_PREFIX if invite.watching else "p_"),
-                name=hello.name or "guest",
+                name=shown_name(hello.name) or "guest",
                 role=invite.role,
             )
             return Admission(participant, self.issue(participant))
@@ -123,7 +123,7 @@ class Gateway:
                 raise Unauthorized(
                     "this room link is no longer valid, ask the host for the new one"
                 )
-            name = hello.name or "guest"
+            name = shown_name(hello.name) or "guest"
             if state.admission is AdmissionMode.OPEN:
                 return self.admit_approved(name, Role.PARTICIPANT)
             return NeedsApproval(name=name, client=_client(hello))

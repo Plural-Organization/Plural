@@ -1688,7 +1688,7 @@ class SessionActor:
             waiting[connection.id] = (connection, envelope_id, since)
             return True
         self._pairing[key] = {connection.id: (connection, envelope_id, since)}
-        name = " ".join("".join(c for c in hello.device.name or "" if c.isprintable()).split())
+        name = joins.shown_name(hello.device.name)
         self._background(self._ask_to_pair(key, name or "device", member.account))
         return True
 

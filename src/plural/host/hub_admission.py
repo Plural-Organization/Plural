@@ -19,6 +19,7 @@ import structlog
 from pydantic import ValidationError
 
 from plural.core.errors import Conflict, Forbidden, Unauthorized
+from plural.core.joins import shown_name
 from plural.core.ports import Clock
 from plural.host.hub import GONE, HubRefused, HubUnreachable, RoomHub
 from plural.protocol.commands import HubProof
@@ -184,7 +185,7 @@ class HubAdmission:
             raise Unauthorized("this join was already used")
         if claims.account in self._banned:
             raise Forbidden("the host removed you from this session")
-        return HubMember(claims.account, " ".join(claims.name.split()) or "member")
+        return HubMember(claims.account, shown_name(claims.name) or "member")
 
     def _claims(self, room_pass: str, now: datetime) -> RoomPassClaims:
         verifier = self._key.verifier

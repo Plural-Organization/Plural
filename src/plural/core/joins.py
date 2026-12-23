@@ -22,6 +22,12 @@ MAX_WATCHERS = 8
 MAX_WATCHERS_ASKING = 2
 
 
+def shown_name(name: str | None) -> str:
+    """A name as someone gives it, on one line and without what does not show: characters that turn
+    the text around or take no space make one person look like another. Empty if nothing is left."""
+    return " ".join("".join(c for c in name or "" if c.isprintable() or c.isspace()).split())
+
+
 def only_watches(person: Participant) -> bool:
     """Came by the link to watch, and the host has not let them write since."""
     return person.role is Role.VIEWER and person.id.startswith(WATCHER_PREFIX)
