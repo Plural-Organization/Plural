@@ -135,6 +135,7 @@ async def carry_out(
     )
 
     host = await build_host(settings, provider=provider)
+    own_mode = host.actor.state.permission_mode
     outcome = Outcome(room=host.room)
     serving = asyncio.create_task(host.serve())
     client = SessionClient(
@@ -193,6 +194,8 @@ async def carry_out(
             left.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await left
+        if own_mode is not MODES[allow]:
+            await host.actor.restore_permission_mode(own_mode)
         await host.close()
     return outcome
 

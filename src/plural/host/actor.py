@@ -2256,6 +2256,12 @@ class SessionActor:
         if mode is not self._state.chat_mode:
             await self._emit(ChatModeChanged(mode=mode), actor_id=actor_id)
 
+    async def restore_permission_mode(self, mode: PermissionMode) -> None:
+        """Puts back the mode the session had before one task changed it, once `run` is over.
+        Written in any case: `run` may have been stopped between the record of a mode and its
+        state."""
+        await self._emit(PermissionModeChanged(mode=mode), actor_id=self._host.id)
+
     async def _set_permission_mode(self, mode: PermissionMode, *, actor_id: str) -> None:
         if mode is PermissionMode.SANDBOX and not self._sandbox:
             raise Conflict("this computer cannot keep commands in a sandbox")

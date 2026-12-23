@@ -1,16 +1,21 @@
 """`plural run`: a task with nobody to ask."""
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 
 import pytest
 
+from plural.agent.providers.base import LLMProvider
 from plural.agent_setup import AgentStore, Choice
 from plural.cli.run import Allow, Outcome, carry_out, with_agent
+from plural.core.state import reduce
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError
-from plural.protocol.models import RunEndReason
+from plural.protocol.models import PermissionMode, RunEndReason, SessionState
+from plural.storage.sessions import session_path
+from plural.storage.sqlite_store import SqliteEventStore
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import free_port
 
@@ -82,6 +87,44 @@ async def test_the_task_goes_on_when_what_it_left_in_the_background_ends(tmp_pat
     outcome = await carry_out(settings, "fix the tests", Allow.ALL, provider=provider)
     assert (outcome.text, outcome.code) == ("Both are fixed.", 0)
     assert (workspace / "fix.txt").exists()
+
+
+async def mode_of(data: Path, room: str) -> PermissionMode:
+    store = await SqliteEventStore.open(session_path(data, room))
+    try:
+        state = SessionState()
+        for record in await store.read():
+            state = reduce(state, record)
+        return state.permission_mode
+    finally:
+        await store.close()
+
+
+async def test_a_session_keeps_its_own_mode_however_the_task_ends(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+
+    async def go_on(room: str | None, allow: Allow, provider: LLMProvider) -> str:
+        settings = HostSettings(
+            workspace=tmp_path / "ws",
+            data_dir=tmp_path / "data",
+            port=free_port(),
+            provider="fake",
+            room=room,
+        )
+        return (await carry_out(settings, "go", allow, provider=provider)).room
+
+    room = await go_on(None, Allow.ALL, FakeProvider([reply("Done.")]))
+    assert await mode_of(tmp_path / "data", room) is PermissionMode.DEFAULT
+
+    waiting = FakeProvider([use_tool("bash", "c1", command="sleep 30")])
+    task = asyncio.create_task(go_on(room, Allow.ALL, waiting))
+    async with asyncio.timeout(20):
+        while not waiting.requests:
+            await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await mode_of(tmp_path / "data", room) is PermissionMode.DEFAULT
 
 
 def not_installed(*_: object, **__: object) -> None:
