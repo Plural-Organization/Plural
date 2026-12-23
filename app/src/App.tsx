@@ -73,7 +73,7 @@ import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -377,7 +377,7 @@ export function App() {
       return found;
     };
     folders.forEach((folder) => project(canonicalFolder(folder)));
-    const running = new Set(hosted.map((entry) => entry.room));
+    const running = new Map(hosted.map((entry) => [entry.room, entry]));
     const joinedRooms = new Set(joinedList.map((item) => item.room));
     for (const session of sessions) {
       if (session.workspace === null || joinedRooms.has(session.room)) continue;
@@ -387,6 +387,7 @@ export function App() {
         title: !session.title || session.title.startsWith("(no prompt") ? "New session" : session.title,
         updatedAt: session.updated_at,
         running: running.has(session.room),
+        external: running.get(session.room)?.external,
         starting: starting?.room === session.room,
         people: session.people,
         parent: parents.get(session.room) ?? null,
@@ -395,7 +396,7 @@ export function App() {
     for (const entry of hosted) {
       const list = project(listedUnder(entry, entry.folder)).threads;
       if (!list.some((thread) => thread.room === entry.room)) {
-        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
+        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, external: entry.external, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
       }
     }
     // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
@@ -431,19 +432,25 @@ export function App() {
       setProblem(null);
     }
     setStarting({ folder, room: resume });
+    let chosen = folder;
     try {
       // The engine runs so many rooms at once. When the places are taken, the person says whether one
       // ends, or keeps them all: someone may be working in it. A room being continued under another
       // setting no longer takes a place.
       // Before the first answer (the lists shown are the last start's), what runs is asked first.
       const now = listed ? hosted : await listHosted();
-      const entry = await startMakingRoom(now.filter((item) => item.room !== resume), resume, askToEnd, () => startRoom(folder, resume, false, channel, place));
+      const entry = await startMakingRoom(now.filter((item) => item.room !== resume), resume, askToEnd, () =>
+        withFolder(folder, (at) => {
+          chosen = at;
+          return startRoom(at, resume, false, channel, place);
+        }),
+      );
       if (entry === null) return false;
       // A host that could not share says why in its note, which a session with history does not show.
       if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
       setHosted(await listHosted());
       setActive(entry.room);
-      rememberFolder(folder);
+      rememberFolder(chosen);
       setFolders(savedFolders());
       void refresh();
       return null;
@@ -461,8 +468,9 @@ export function App() {
   // A private session for a colleague's item, in a folder the person chose. It never ends another to make room.
   const startForInbox = async (folder: string) => {
     if (roomsToEnd(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
-    const entry = await startRoom(folder, null);
-    rememberFolder(folder);
+    let chosen = folder;
+    const entry = await withFolder(folder, (at) => startRoom((chosen = at), null));
+    rememberFolder(chosen);
     setFolders(savedFolders());
     setHosted(await listHosted());
     void refresh();
@@ -832,9 +840,9 @@ export function App() {
     if (channel === null && !kept) chooseOrganization(null);
     organization.refresh();
   };
-  // The sessions this computer keeps, shared ones too, and whether it hosts each now.
+  // The sessions this computer keeps, shared ones too, and whether it runs each now and can stop it: a terminal's it cannot.
   const here = useMemo(
-    () => new Map<string, boolean>([...sessions.map((session) => [session.room, session.running === true] as const), ...hosted.map((entry) => [entry.room, true] as const)]),
+    () => new Map<string, boolean>([...sessions.map((session) => [session.room, session.running === true] as const), ...hosted.map((entry) => [entry.room, !entry.external] as const)]),
     [sessions, hosted],
   );
   const own = useMemo(() => {

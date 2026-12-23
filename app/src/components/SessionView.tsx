@@ -38,7 +38,7 @@ import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
-import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened } from "~/state/rooms";
+import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened, withFolder } from "~/state/rooms";
 import { showTerminals, useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
 import { openedBy, useSession } from "~/session/useSession";
@@ -370,7 +370,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (!tasks.some((task) => task.id === id)) controller.abort();
     }
   }, [tasks.map((task) => task.id).join()]);
-  const take = async (taskId: string, text: string, question = false) => {
+  // `asked`: this person pressed for it. One answered by itself opens no dialog over what they do.
+  const take = async (taskId: string, text: string, question: boolean, asked: boolean) => {
     if (lending === null) {
       await lend();
       return;
@@ -380,7 +381,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     setRuns((current) => ({ ...current, [taskId]: { lines: [], error: null } }));
     send({ type: "delegation.accept", delegation_id: taskId });
     try {
-      const local = await startRoom(lending.folder, null, true);
+      const begin = (folder: string) => startRoom(folder, null, true);
+      const local = await (asked ? withFolder(lending.folder, begin) : begin(lending.folder));
       const asker = hostName ?? "The host";
       const report = await runTask(parseLink(local.hostLink), name, question ? questionPrompt(text, asker) : taskPrompt(text, asker), (line) => {
         setRuns((current) => ({ ...current, [taskId]: { lines: [...(current[taskId]?.lines ?? []), line].slice(-20), error: null } }));
@@ -405,7 +407,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     for (const task of tasks) {
       if (task.status !== "waiting" || answered.current.has(task.id) || !answersItself(task.kind, lending)) continue;
       answered.current.add(task.id);
-      void take(task.id, task.task, true);
+      void take(task.id, task.task, true, false);
     }
   }, [tasks.map((task) => `${task.id}:${task.status}`).join(), lending?.answers]);
   const taskBanners =
@@ -419,7 +421,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             folder={lending?.folder ?? null}
             agent={agentLabel}
             run={runs[task.id] ?? null}
-            onTake={() => void take(task.id, task.task, task.kind === "question")}
+            onTake={() => void take(task.id, task.task, task.kind === "question", true)}
             onDecline={() => send({ type: "delegation.finish", delegation_id: task.id, declined: true })}
             onStop={() => stoppers.current.get(task.id)?.abort()}
           />
@@ -1125,12 +1127,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   </MenuItem>
                 </>
               ) : null}
-              {isHost && hosted !== null ? (
+              {isHost && hosted !== null && (!hosted.external || shell().kind === "desktop") ? (
                 <>
                   <MenuSeparator />
-                  <MenuItem onClick={onStop}>
-                    <PowerIcon /> {t("Stop hosting")}
-                  </MenuItem>
+                  {hosted.external ? null : (
+                    <MenuItem onClick={onStop}>
+                      <PowerIcon /> {t("Stop hosting")}
+                    </MenuItem>
+                  )}
                   {shell().kind === "desktop" ? (
                     <MenuItem variant="destructive" onClick={onDelete}>
                       <Trash2Icon /> {t("Delete for everyone…")}

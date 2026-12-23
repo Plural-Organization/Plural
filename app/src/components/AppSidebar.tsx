@@ -25,6 +25,8 @@ export interface Thread {
   title: string;
   updatedAt: string;
   running: boolean;
+  /** A terminal hosts it, and only there can it be stopped. */
+  external?: boolean | undefined;
   starting: boolean;
   people: number;
   /** The session it was branched from, when that one is in the same project. */
@@ -298,6 +300,7 @@ function holds(node: ThreadNode, room: string | null): boolean {
 }
 
 export function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, onStop, onDelete }: { thread: Thread; depth: number; active: boolean; branches: number; open: boolean; onToggle: () => void; onOpen: () => void; onStop: () => void; onDelete: () => void }) {
+  const stoppable = thread.running && !thread.external;
   // Branches step in under their session; the glyph says what they are.
   const inset = `${2.25 + Math.max(0, depth - 1) * 0.875}rem`;
   return (
@@ -347,13 +350,13 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           <ChevronRightIcon className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]", open && "rotate-90")} />
         </button>
       ) : null}
-      {thread.source === undefined && (thread.running || shell().kind === "desktop") ? (
+      {thread.source === undefined && (stoppable || shell().kind === "desktop") ? (
         <Menu>
           <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Session actions")}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-52">
-            {thread.running ? (
+            {stoppable ? (
               <MenuItem onClick={onStop}>
                 <PowerIcon /> {t("Stop hosting")}
               </MenuItem>

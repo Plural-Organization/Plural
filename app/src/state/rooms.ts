@@ -170,6 +170,22 @@ export async function startRoom(folder: string, resume: string | null, local = f
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
 }
 
+/**
+ * `start` in a folder, and once more where the person chooses it again: the engine forgets the folders it named when
+ * it restarts, and names again only those with sessions in them. Closing the dialog leaves the refusal as it was.
+ */
+export async function withFolder<T>(folder: string, start: (folder: string) => Promise<T>): Promise<T> {
+  try {
+    return await start(folder);
+  } catch (error) {
+    if (!(error instanceof DaemonError && error.code === "unknown_folder")) throw error;
+    const picked = await shell().pickFolder();
+    if (picked === null) throw error;
+    rememberFolderId(picked.path, picked.folder);
+    return start(picked.path);
+  }
+}
+
 /** A room this app can end: not one a terminal hosts. */
 export async function stopRoom(room: Hosted): Promise<void> {
   if (room.external) return;

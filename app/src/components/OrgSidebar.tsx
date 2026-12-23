@@ -116,7 +116,7 @@ export function OrgSidebar({
   onInvite: () => void;
   /** This person's private sessions of this organization, which only this computer knows. */
   own: (Thread & { folder: string })[];
-  /** Every session this computer keeps, shared ones too, and whether it hosts it now. */
+  /** Every session this computer keeps, shared ones too, and whether this app runs it now and can stop it. */
   here: ReadonlyMap<string, boolean>;
   /** A new session, in `channel` when asked from one. */
   onNewSession: (channel: string | null) => void;
@@ -198,9 +198,9 @@ export function OrgSidebar({
   // A shared room of one's own is stopped and deleted where its session is kept: from another computer
   // a delete would reach nothing, and the row would stay.
   const kept = (room: string): Pick<SidebarRoom, "stop" | "remove"> => {
-    const running = here.get(room);
-    if (running === undefined) return {};
-    return { stop: running ? () => onStop(room) : undefined, remove: shell().kind === "desktop" ? () => onDelete(room) : undefined };
+    const stoppable = here.get(room);
+    if (stoppable === undefined) return {};
+    return { stop: stoppable ? () => onStop(room) : undefined, remove: shell().kind === "desktop" ? () => onDelete(room) : undefined };
   };
   const mine: SidebarRoom[] = [
     ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: { ...shared(item), ...kept(item.room.id) } })),
@@ -212,7 +212,7 @@ export function OrgSidebar({
         made: thread.updatedAt,
         row: {
           id: thread.room, title: thread.title, state, note: noteOf(state, card, undefined), owner: null, channel: null, open: () => onOpenOwn(thread.folder, thread.room), local: true,
-          stop: thread.running ? () => onStop(thread.room) : undefined,
+          stop: here.get(thread.room) ? () => onStop(thread.room) : undefined,
           // The engine deletes a session only for the app on its computer: a page is always refused.
           remove: shell().kind === "desktop" ? () => onDelete(thread.room) : undefined,
         } satisfies SidebarRoom,

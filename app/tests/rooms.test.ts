@@ -1,6 +1,6 @@
 // A page is told a folder's id and name, never its path (ADR 0022): its sessions must still be listed and continued.
 import { beforeEach, expect, test, vi } from "vitest";
-import { listSessions, rememberedSessions, rememberSessions, setReach, startRoom } from "../src/state/rooms";
+import { listSessions, rememberedSessions, rememberSessions, setReach, startRoom, withFolder } from "../src/state/rooms";
 
 const row = (room: string, id: string, name: string) => ({ room, title: "t", folder: name, available: true, prompts: 1, people: 1, team: null, updated_at: "2026-10-01T00:00:00Z", running: false, project: { id, name } });
 const started = { room: "r_new", guest_link: "g", host_link: "h", folder: "app", title: null, agent: "" };
@@ -10,7 +10,8 @@ let kind = "browser";
 const resumeCall = vi.fn(async () => started);
 const importCall = vi.fn(async () => started);
 const relayCall = vi.fn(async (_room: string, open: boolean) => ({ ...started, guest_link: open ? "wss://relay/r_new?join=j" : "ws://here/r_new?join=j", host_link: open ? "wss://relay/r_new?token=t" : "ws://here/r_new?token=t", local_link: "ws://here/r_new?token=t" }));
-vi.mock("~/platform", () => ({ shell: () => ({ kind }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, openImport: importCall, setRoomRelay: relayCall }) }));
+const pickCall = vi.fn(async (): Promise<{ path: string; folder: string } | null> => null);
+vi.mock("~/platform", () => ({ shell: () => ({ kind, pickFolder: pickCall }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, openImport: importCall, setRoomRelay: relayCall }) }));
 beforeEach(() => {
   kind = "browser";
   vi.clearAllMocks();
@@ -87,4 +88,17 @@ test("the desktop app remembers its sessions for its next start, none of them ru
   kept.clear();
   rememberSessions([session]);
   expect(kept.size).toBe(0);
+});
+
+test("a folder the engine forgot is chosen again and the session starts there, or nothing starts", async () => {
+  const start = (folder: string) => startRoom(folder, null);
+  await expect(withFolder("/p/empty", start)).rejects.toThrow("Choose the folder again.");
+  expect(startCall).not.toHaveBeenCalled();
+  pickCall.mockResolvedValueOnce({ path: "/p/empty", folder: "f_new" });
+  await withFolder("/p/empty", start);
+  expect(startCall).toHaveBeenCalledWith("f_new", "", {});
+  // Known from now on: no dialog the next time.
+  pickCall.mockClear();
+  await withFolder("/p/empty", start);
+  expect(pickCall).not.toHaveBeenCalled();
 });
