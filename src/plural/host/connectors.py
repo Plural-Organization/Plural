@@ -30,6 +30,9 @@ from plural.protocol.models import ToolRisk
 log = structlog.get_logger(__name__)
 
 REFRESH_S: Final = 30.0
+# The hub gives a connector two minutes for one call: it is waited for past that, or an action that
+# was carried out would look failed and be tried again.
+CALL_TIMEOUT_S: Final = 130.0
 MAX_TOOL_NAME: Final = 64
 UNSAFE: Final = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -180,6 +183,7 @@ class RoomConnectors:
                 "POST",
                 f"/v1/channels/{channel}/rooms/{self._room}/connector-calls",
                 asked.model_dump_json().encode(),
+                timeout=CALL_TIMEOUT_S,
             )
         except HubRefused as error:
             raise ToolError(REFUSALS.get(error.code, str(error))) from None
