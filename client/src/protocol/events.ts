@@ -1212,6 +1212,7 @@ export interface McpChanged {
  * via the `definition` "McpServerView".
  */
 export interface McpServerView {
+  digest: string | null;
   error: string | null;
   launch: string;
   name: string;

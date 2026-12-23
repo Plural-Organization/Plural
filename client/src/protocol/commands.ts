@@ -584,6 +584,7 @@ export interface McpRemove {
  * via the `definition` "McpToggle".
  */
 export interface McpToggle {
+  digest?: string | null;
   enabled: boolean;
   name: string;
   type?: "mcp.toggle";
