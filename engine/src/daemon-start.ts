@@ -201,28 +201,19 @@ export interface ReplaceOptions extends StartOptions {
   stop?: () => Promise<void>;
 }
 
-/** The version of the daemon on the socket, else of one on the usual port (an older daemon has no socket); null when none answers. */
-async function runningVersion(socket: string, port: number): Promise<{ version: string; rooms: () => Promise<number | null> } | null> {
+/** The version of the daemon on the socket; null when none answers. One on the usual port alone can be another person's, or of another data directory. */
+async function runningVersion(socket: string): Promise<{ version: string; rooms: () => Promise<number | null> } | null> {
   const found = await sendTrusted({ method: "GET", path: "/v1/status" }, { socket, timeoutMs: 3000 });
   const body = found.body as { daemon?: boolean; version?: string } | undefined;
-  if (found.status === 200 && body?.daemon === true) {
-    return {
-      version: body.version ?? "",
-      rooms: async () => {
-        const rooms = await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket, timeoutMs: 3000 });
-        const list = (rooms.body as { rooms?: unknown[] } | undefined)?.rooms;
-        return rooms.status === 200 && Array.isArray(list) ? list.length : null;
-      },
-    };
-  }
-  try {
-    const answer = await fetch(`http://127.0.0.1:${port}/v1/status`, { signal: AbortSignal.timeout(1500) });
-    const text = (await answer.json()) as { daemon?: boolean; version?: string };
-    if (answer.ok && text.daemon === true) return { version: text.version ?? "", rooms: async () => null };
-  } catch {
-    // Nothing of Plural listens there.
-  }
-  return null;
+  if (found.status !== 200 || body?.daemon !== true) return null;
+  return {
+    version: body.version ?? "",
+    rooms: async () => {
+      const rooms = await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket, timeoutMs: 3000 });
+      const list = (rooms.body as { rooms?: unknown[] } | undefined)?.rooms;
+      return rooms.status === 200 && Array.isArray(list) ? list.length : null;
+    },
+  };
 }
 
 /**
@@ -239,8 +230,7 @@ export function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
 }
 
 async function replaceIfOlder(socket: string, options: ReplaceOptions): Promise<Replaced> {
-  const port = options.port ?? DEFAULT_PORT;
-  const running = await runningVersion(socket, port);
+  const running = await runningVersion(socket);
   if (running === null) return "none";
   if (hostAtLeast(running.version, options.expected)) return "current";
   const rooms = await running.rooms();
@@ -248,8 +238,8 @@ async function replaceIfOlder(socket: string, options: ReplaceOptions): Promise<
   await (options.stop ?? (() => stopDaemons(options.command)))();
   const until = Date.now() + (options.waitMs ?? 15_000);
   while (Date.now() < until) {
-    // One of this version answering is the next daemon, or another data directory's on the usual port: the old one is gone.
-    const now = await runningVersion(socket, port);
+    // One of this version answering is the next daemon: the old one is gone.
+    const now = await runningVersion(socket);
     if (now === null || hostAtLeast(now.version, options.expected)) return "replaced";
     await pause(100);
   }
