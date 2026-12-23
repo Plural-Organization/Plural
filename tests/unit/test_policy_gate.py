@@ -135,7 +135,7 @@ async def test_a_git_status_that_runs_programs_of_the_project_is_asked(tmp_path:
     for command in ("git status", "git diff --stat"):
         assert not (await harness.check(command, ApprovalDecision.BLOCK))[0]
     assert harness.asked == ["git status", "git diff --stat"]
-    assert "core.fsmonitor" in harness.warnings[0]
+    assert "core.fsmonitor" in harness.warnings
 
     # In auto mode commands go unasked anyway, and in plan mode nothing runs.
     harness.gate.use_mode(PermissionMode.AUTO)

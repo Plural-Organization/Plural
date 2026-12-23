@@ -2115,6 +2115,7 @@ export const kk: Record<string, string> = {
   "The provider does not say how much this model holds; {window} is assumed": "Провайдер модельдің қанша сыйғызатынын айтпайды; {window} деп есептейміз",
   "The agent reads its context again at every step, so a session adds up to far more than the context holds.": "Агент контексті әр қадамда қайта оқиды, сондықтан сессияда жиналатын сан контекстегіден әлдеқайда көп.",
   "sandboxed commands": "командалар құмсалғышта",
+  "In this project git itself runs programs that the project names.": "Бұл жобада git жоба атаған бағдарламаларды өзі іске қосады.",
   "It would run outside the sandbox: with the network, and with all your account can reach.": "Құмсалғыштан тыс орындалады: желімен және есептік жазбаңыз қол жеткізе алатын барлық нәрсемен.",
   "in the background": "фонда",
   "the agent reads them after its current step": "агент оларды ағымдағы қадамнан кейін оқиды",

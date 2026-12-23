@@ -38,7 +38,7 @@ OUTSIDE: Final = (
     "It would run outside the sandbox: with the network, and with all your account can reach."
 )
 
-RUNS_PROGRAMS: Final = "In this project git itself runs programs that the project names:"
+RUNS_PROGRAMS: Final = "In this project git itself runs programs that the project names."
 GIT_TIMEOUT_S: Final = 5.0
 
 # Plugin tool_call hooks: they may ask for an approval or refuse, never allow.
@@ -180,7 +180,7 @@ class HostPolicyGate:
                     and not boxed
                     else ()
                 ),
-                *((f"{RUNS_PROGRAMS} {', '.join(runs)}.",) if runs else ()),
+                *((RUNS_PROGRAMS, ", ".join(runs)) if runs else ()),
                 *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
                 *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
             ),

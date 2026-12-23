@@ -2139,6 +2139,7 @@ export const ru: Record<string, string> = {
   "The provider does not say how much this model holds; {window} is assumed": "Провайдер не сообщает, сколько вмещает модель; считаем {window}",
   "The agent reads its context again at every step, so a session adds up to far more than the context holds.": "Агент перечитывает контекст на каждом шаге, поэтому за сессию набегает гораздо больше, чем в нём есть.",
   "sandboxed commands": "команды в песочнице",
+  "In this project git itself runs programs that the project names.": "В этом проекте git сам запускает программы, которые назвал проект.",
   "It would run outside the sandbox: with the network, and with all your account can reach.": "Выполнится вне песочницы: с сетью и со всем, к чему есть доступ у вашей учётной записи.",
   "in the background": "в фоне",
   "the agent reads them after its current step": "агент прочитает их после текущего шага",

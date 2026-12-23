@@ -2126,6 +2126,7 @@ export const zh: Record<string, string> = {
   "The provider does not say how much this model holds; {window} is assumed": "提供商未说明该模型的容量，按 {window} 计算",
   "The agent reads its context again at every step, so a session adds up to far more than the context holds.": "智能体每一步都会重新读取上下文，因此会话累计用量远大于上下文本身。",
   "sandboxed commands": "沙盒中运行命令",
+  "In this project git itself runs programs that the project names.": "在此项目中，git 会自行运行项目指定的程序。",
   "It would run outside the sandbox: with the network, and with all your account can reach.": "将在沙盒外运行：可联网，并可访问你的账户能访问的一切。",
   "in the background": "在后台",
   "the agent reads them after its current step": "代理完成当前步骤后阅读",
