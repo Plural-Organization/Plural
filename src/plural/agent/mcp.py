@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from plural.agent.providers.base import ToolSchema
 from plural.agent.tools.base import PreparedCall, ToolError, ToolResult
 from plural.agent.tools.core.bash import sandbox_env, settle_login_path
-from plural.agent.tools.truncation import truncate_head
+from plural.agent.tools.truncation import FullOutputs, truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
 from plural.security.locks import lock as take_lock
 from plural.security.private import owner_only
@@ -442,7 +442,9 @@ class McpTool:
             name=self._name,
             risk=ToolRisk.EXEC,
             subject=f"{self._server}/{self._info.name}",
-            execute=lambda ctx: self._hub.call(self._server, self._info.name, args),
+            execute=lambda ctx: self._hub.call(
+                self._server, self._info.name, args, outputs=ctx.outputs
+            ),
         )
 
 
@@ -691,7 +693,14 @@ class McpHub:
         self._on_change()
         return tuple(fresh)
 
-    async def call(self, server_name: str, tool: str, args: dict[str, Any]) -> ToolResult:
+    async def call(
+        self,
+        server_name: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        outputs: FullOutputs | None = None,
+    ) -> ToolResult:
         server = self._servers.get(server_name)
         if server is None:
             raise ToolError(f"the {server_name} MCP server is not connected")
@@ -716,7 +725,7 @@ class McpHub:
             except Exception as error:
                 await self._park_if_closed(server, error)
                 raise ToolError(f"{server_name}/{tool} failed: {error}") from None
-            return _result(result)
+            return _result(result, outputs)
         finally:
             server.calls -= 1
             server.used = asyncio.get_running_loop().time()
@@ -948,7 +957,7 @@ def _client_class() -> type[Client]:
     return Client
 
 
-def _result(result: CallToolResult) -> ToolResult:
+def _result(result: CallToolResult, outputs: FullOutputs | None) -> ToolResult:
     from mcp.types import ImageContent, TextContent
 
     parts: list[str] = []
@@ -961,7 +970,7 @@ def _result(result: CallToolResult) -> ToolResult:
             parts.append(f"[{getattr(block, 'type', 'content')}]")
     if not parts and result.structured_content is not None:
         parts.append(json.dumps(result.structured_content, ensure_ascii=False, indent=2))
-    text = truncate_head("\n".join(parts)) or "(no output)"
+    text = truncate_head("\n".join(parts), full=outputs) or "(no output)"
     if result.is_error:
         raise ToolError(text)
     return ToolResult(text)

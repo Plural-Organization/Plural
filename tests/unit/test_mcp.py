@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 from mcp import Client
-from mcp.types import ListToolsResult, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 from tests.system_env import unix_only
 
 from plural.agent.mcp import (
@@ -17,6 +17,7 @@ from plural.agent.mcp import (
     McpHub,
     ServerSpec,
     ToolInfo,
+    _result,  # pyright: ignore[reportPrivateUsage]
     browser_spec,
     disabled_builtins,
     importable,
@@ -30,12 +31,18 @@ from plural.agent.mcp import (
     write_disabled_builtins,
     write_tool_cache,
 )
-from plural.agent.tools.base import ToolError
+from plural.agent.sandbox.base import Workspace
+from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.base import ToolCtx, ToolError
 from plural.agent.tools.core.bash import use_login_path
+from plural.agent.tools.truncation import MAX_BYTES, FullOutputs
 from plural.protocol.models import McpStatus, SkillScope, ToolRisk
 
 GLOBAL = SkillScope.GLOBAL
 ECHO = str(Path(__file__).parents[1] / "fixtures" / "echo_mcp.py")
+
+
+CTX = ToolCtx(workspace=Workspace.at(Path()), backend=LocalBackend())
 
 
 def echo_spec() -> ServerSpec:
@@ -119,6 +126,17 @@ def test_a_file_that_cannot_be_read_is_never_written_anew(tmp_path: Path, text: 
     with pytest.raises(McpError, match=r"mcp\.json"):
         write_config(path, {"new": ServerSpec(command="n")})
     assert path.read_text(encoding="utf-8") == text
+
+
+def test_a_long_answer_in_one_line_shows_its_start_and_can_be_read_whole() -> None:
+    answer = json.dumps(["x" * 70, "é" * 70] * 1000, ensure_ascii=False)
+    outputs = FullOutputs()
+    shown = _result(CallToolResult(content=[TextContent(text=answer)]), outputs).content
+    line, note = shown.splitlines()
+    assert answer.startswith(line)
+    assert len(line.encode()) > MAX_BYTES - 4
+    assert "[truncated one long line; the whole output is output:1" in note
+    assert outputs.get("output:1") == answer
 
 
 async def test_a_list_of_tools_that_goes_round_in_circles_ends() -> None:
@@ -253,7 +271,7 @@ async def test_a_stdio_server_connects_and_its_tools_run(tmp_path: Path) -> None
 
         prepared = tools["mcp__echo__echo"].prepare({"text": "hi"})
         assert (prepared.subject, prepared.risk) == ("echo/echo", ToolRisk.EXEC)
-        result = await prepared.execute(None)  # pyright: ignore[reportArgumentType]
+        result = await prepared.execute(CTX)
         assert result.content == "echo: hi"
         assert "echo" in read_config(tmp_path / "ws" / ".mcp.json")
 
@@ -261,7 +279,7 @@ async def test_a_stdio_server_connects_and_its_tools_run(tmp_path: Path) -> None
         assert hub.views()[0].status is McpStatus.OFF
         assert list(hub.tools()) == []
         with pytest.raises(ToolError, match="not connected"):
-            await prepared.execute(None)  # pyright: ignore[reportArgumentType]
+            await prepared.execute(CTX)
         assert read_config(tmp_path / "ws" / ".mcp.json")["echo"].disabled
 
         await hub.toggle("echo", enabled=True)
@@ -519,7 +537,7 @@ async def test_a_server_with_saved_tools_starts_on_its_first_call(tmp_path: Path
         assert set(tools) == {"mcp__echo__echo", "mcp__echo__add"}
         prepared = tools["mcp__echo__echo"].prepare({"text": "hi"})
         assert prepared.risk is ToolRisk.EXEC
-        result = await prepared.execute(None)  # pyright: ignore[reportArgumentType]
+        result = await prepared.execute(CTX)
         assert result.content == "echo: hi"
         assert second._servers["echo"].task is not None  # pyright: ignore[reportPrivateUsage]
     finally:
@@ -536,7 +554,7 @@ async def test_a_real_start_refreshes_the_saved_tools(tmp_path: Path) -> None:
         assert {tool.name for tool in hub.tools()} == {"mcp__echo__old"}
         tool = next(iter(hub.tools()))
         with pytest.raises(ToolError):  # the server has no such tool: it is started to find out
-            await tool.prepare({}).execute(None)  # pyright: ignore[reportArgumentType]
+            await tool.prepare({}).execute(CTX)
         assert {t.name for t in hub.tools()} == {"mcp__echo__echo", "mcp__echo__add"}
     finally:
         await hub.close()
@@ -592,7 +610,7 @@ async def test_an_idle_builtin_server_stops_and_its_next_call_starts_it(tmp_path
         assert view.tools == 2
         assert len(changes) == seen
         tool = next(t for t in hub.tools() if t.name.endswith("__echo"))
-        result = await tool.prepare({"text": "back"}).execute(None)  # pyright: ignore[reportArgumentType]
+        result = await tool.prepare({"text": "back"}).execute(CTX)
         assert result.content == "echo: back"
         assert server.task is not None
         assert not server.parked

@@ -16,7 +16,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, args_schema
 from plural.agent.tools.core import search
 from plural.agent.tools.registry import ToolRegistry, builtin_tools
-from plural.agent.tools.truncation import OUTPUTS_KEPT, FullOutputs
+from plural.agent.tools.truncation import OUTPUTS_KEPT, FullOutputs, truncate_head, truncate_tail
 
 
 @pytest.fixture
@@ -221,6 +221,14 @@ async def test_bash_reports_when_the_captured_output_is_truncated(
     assert output == "[output truncated: 4 bytes omitted]\n456789ab\n[exit 0]"
     with pytest.raises(ToolError, match="no longer kept"):
         await run(ctx, "read", path="output:1")
+
+
+def test_a_line_too_long_is_cut_where_the_output_is_not_wanted() -> None:
+    assert truncate_head("first\n" + "x" * 90, max_bytes=20) == "first\n[truncated 1 lines]"
+    cut = truncate_head("abcdef\nlast", max_bytes=4)
+    assert cut == "abcd\n[truncated 1 lines and one long line]"
+    assert truncate_tail("abcdef", max_bytes=4) == "[truncated one long line]\ncdef"
+    assert truncate_tail("first\nlast", max_bytes=5) == "[truncated 1 lines]\nlast"
 
 
 def test_only_the_latest_outputs_are_kept() -> None:
