@@ -29,7 +29,26 @@ export class JoinRefused extends CommandRejected {
   }
 }
 
-export class ConnectionClosed extends Error {}
+export class ConnectionClosed extends Error {
+  constructor(
+    message: string,
+    /** How the other side closed it, when it did. */
+    readonly closed: { code: number; reason: string } | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** Closed by the relay with no place for one more connection. */
+const RATE_LIMITED = 4429;
+/** What a host and a relay from 0.4.15 on say then; a relay from before says nothing. */
+const NO_ROOM = "There is no room in this session right now. You get in as soon as there is.";
+
+/** Why there is no place in the room for now, or null when that is not what `error`, from before the client was let in, is about. */
+export function noRoom(error: unknown): string | null {
+  if (error instanceof CommandRejected) return error.error.code === "rate_limited" ? error.error.message : null;
+  return error instanceof ConnectionClosed && error.closed?.code === RATE_LIMITED ? error.closed.reason || NO_ROOM : null;
+}
 
 /** A host that proves a key answers at once. One that says nothing runs a Plural from before the channel, or is cut off. */
 export class HostSilent extends ConnectionClosed {
@@ -60,13 +79,18 @@ export class Wire {
   private readonly queue: (Envelope | null)[] = [];
   private waiter: ((value: Envelope | null) => void) | null = null;
   private seal: Seal | null = null;
+  private lost = new ConnectionClosed("connection closed");
+  private over = false;
 
   private constructor(
     private readonly socket: WebSocket,
     private readonly room: string,
   ) {
     socket.addEventListener("message", (message) => this.receive(message.data));
-    socket.addEventListener("close", () => this.ended());
+    socket.addEventListener("close", (event) => {
+      this.lost = new ConnectionClosed("connection closed", { code: event.code, reason: event.reason });
+      this.ended();
+    });
     socket.addEventListener("error", () => this.ended());
   }
 
@@ -121,6 +145,8 @@ export class Wire {
   }
 
   async request(command: Command, token: string | null): Promise<void> {
+    // It may have closed while the hello was made ready, which can take a pass from the hub.
+    if (this.over) throw this.lost;
     const envelope: Envelope = {
       v: PROTOCOL_VERSION,
       id: `c_${randomHex(10)}`,
@@ -184,14 +210,14 @@ export class Wire {
 
   close(): void {
     this.socket.close();
-    this.seal?.fail();
+    this.seal?.fail(this.lost);
     this.finish();
   }
 
   /** The other side closed. What it sealed before that is still being opened: why it closed, often. */
   private ended(): void {
     if (this.seal === null) this.finish();
-    else void this.seal.drained().then(() => this.finish());
+    else void this.seal.drained(this.lost).then(() => this.finish());
   }
 
   private receive(data: unknown): void {
@@ -227,9 +253,10 @@ export class Wire {
   }
 
   private finish(): void {
+    this.over = true;
     this.push(null);
     for (const [id] of this.pending) {
-      this.settle(id, new ConnectionClosed("connection closed"));
+      this.settle(id, this.lost);
     }
   }
 
@@ -291,13 +318,13 @@ class Seal {
   }
 
   /** Resolves once everything that came in has been read. */
-  async drained(): Promise<void> {
-    this.fail();
+  async drained(lost: ConnectionClosed): Promise<void> {
+    this.fail(lost);
     await this.opening;
   }
 
-  fail(): void {
-    this.welcomed?.reject(new ConnectionClosed("connection closed"));
+  fail(lost: ConnectionClosed): void {
+    this.welcomed?.reject(lost);
     if (this.welcomed !== null) this.ready();
     this.welcomed = null;
   }

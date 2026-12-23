@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { base64url, Channel, ChannelUnsupported, ephemeral, HostSilent, parseLink, SessionClient, sign, UnexpectedHost } from "../src";
+import { base64url, Channel, ChannelUnsupported, ephemeral, HostSilent, parseLink, SessionClient, sign, UnexpectedHost, type HubProof } from "../src";
 import { Wire } from "../src/wire";
 
 // A link that is open but carries nothing back, as a socket left over from another network.
@@ -220,4 +220,32 @@ test("a revoked device with nothing else to come in with ends in the host's word
     device: async () => ({ key: "phone", privateKey: pair.privateKey }),
   });
   await expect(client.events().next()).rejects.toThrow("pair it again");
+});
+
+test.each([
+  ["There is no room, says the relay.", "There is no room, says the relay."],
+  // A relay from before 0.4.15 gives no reason.
+  ["", "There is no room in this session right now. You get in as soon as there is."],
+])("a relay with no place for one more: the person reads why and the client waits (%j)", async (reason, read) => {
+  let opened = 0;
+  class FullSocket extends SilentSocket {
+    constructor() {
+      super();
+      opened += 1;
+      setTimeout(() => this.dispatchEvent(Object.assign(new Event("close"), { code: 4429, reason })), 1);
+    }
+    close(): void {}
+  }
+  vi.stubGlobal("WebSocket", FullSocket);
+  const hub = () => new Promise<HubProof>((resolve) => setTimeout(() => resolve({} as HubProof), 50));
+  for (const [key, options] of [[null, {}], ["A".repeat(43), {}], [null, { hub }]] as const) {
+    opened = 0;
+    const client = new SessionClient({ ...parseLink("ws://localhost/r_1?invite=a"), key }, { name: "Me", client: { kind: "test", version: "0" }, ...options });
+    void client.events().next();
+    await vi.waitFor(() => expect(client.refusal).toBe(read));
+    // A connection that only broke is tried again after a quarter of a second.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(opened).toBe(1);
+    client.close();
+  }
 });

@@ -6,8 +6,10 @@ from typing import Any, Literal
 
 import pytest
 
+from plural.client import reconnect
 from plural.client.connection import CommandRejected, Wire
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.core.joins import MAX_WATCHERS
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
 from plural.protocol.codec import decode_event
@@ -30,6 +32,7 @@ from plural.protocol.events import (
     SessionWelcome,
 )
 from plural.protocol.models import AdmissionMode, JoinDecision, Role
+from plural.relay.limits import RelayLimits
 from tests.doubles import FakeProvider, reply
 from tests.e2e.support import (
     CLIENT,
@@ -265,7 +268,9 @@ async def test_leaving_while_waiting_withdraws_the_request(room: Session) -> Non
     assert owner.client.projection.state.join_requests == {}
 
 
-async def test_with_too_many_people_waiting_the_next_one_gets_a_turn_later(tmp_path: Path) -> None:
+async def test_with_too_many_people_waiting_the_next_one_gets_a_turn_later(
+    tmp_path: Path, quick_retry: None
+) -> None:
     provider = FakeProvider([reply("ok")])
     async with running_session(
         tmp_path, relayed=False, provider=provider, overrides={"max_pending_joins": 1}
@@ -390,20 +395,66 @@ async def test_a_request_nobody_answers_expires(tmp_path: Path) -> None:
         assert owner.client.projection.state.join_requests == {}
 
 
-async def test_a_full_room_turns_the_approved_away(tmp_path: Path) -> None:
+async def test_in_a_full_room_a_yes_waits_until_there_is_a_place(tmp_path: Path) -> None:
     provider = FakeProvider([reply("ok")])
     async with running_session(
         tmp_path, relayed=False, provider=provider, overrides={"max_participants": 2}
     ) as session:
         owner = await session.owner()
-        alia = knock(session, "Alia")
-        asked = await owner.next(JoinRequested)
-        await owner.client.send(JoinDecide(request_id=asked.request.id, decision="allow"))
-        await alia.next(SessionWelcome)
         bek = knock(session, "Bek")
-        second = await owner.next(JoinRequested)
-        await owner.client.send(JoinDecide(request_id=second.request.id, decision="allow"))
-        assert "the room is full" in (await failure(bek)).error.message
+        asked = await owner.next(JoinRequested)
+        alia = await session.guest("Alia")
+        yes = JoinDecide(request_id=asked.request.id, decision="allow")
+        with pytest.raises(CommandRejected, match="someone has to leave"):
+            await owner.client.send(yes)
+        assert alia.client.projection.me_id is not None
+        await owner.client.send(ParticipantRevoke(participant_id=alia.client.projection.me_id))
+        await owner.client.send(yes)
+        await bek.next(SessionWelcome)
+
+
+@pytest.fixture
+def quick_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reconnect, "NO_ROOM_DELAY_S", 0.2)
+
+
+async def test_an_invite_is_still_good_when_the_room_was_full(
+    tmp_path: Path, quick_retry: None
+) -> None:
+    async with running_session(
+        tmp_path, relayed=False, provider=FakeProvider([]), overrides={"max_participants": 2}
+    ) as session:
+        owner = await session.owner()
+        alia = await session.guest("Alia")
+        bek = knock(session, "Bek", session.host.invites.create(Role.PARTICIPANT, 600).link)
+        await asyncio.sleep(0.6)
+        assert bek.events == []
+        assert alia.client.projection.me_id is not None
+        await owner.client.send(ParticipantRevoke(participant_id=alia.client.projection.me_id))
+        await bek.next(SessionWelcome)
+
+
+async def test_the_link_to_watch_leaves_places_at_a_relay_that_takes_ten(
+    tmp_path: Path, quick_retry: None
+) -> None:
+    """Ten connections, as a relay from before 0.4.15 takes for one room."""
+    async with running_session(
+        tmp_path,
+        relayed=True,
+        provider=FakeProvider([]),
+        limits=RelayLimits(max_guests_per_room=10),
+    ) as session:
+        link = session.host.invites.watching(86_400)[0].link
+        people = [knock(session, f"W{n}", link) for n in range(MAX_WATCHERS)]
+        for person in people:
+            await person.next(SessionWelcome)
+        ninth = knock(session, "W9", link)
+        await asyncio.sleep(0.8)
+        assert ninth.events == []
+        await session.guest("Alia")
+        # Someone leaves: the one who waited is next.
+        await people[0].stop()
+        await ninth.next(SessionWelcome, timeout=20)
 
 
 async def test_a_decision_about_a_request_that_is_gone_is_an_error(room: Session) -> None:

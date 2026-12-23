@@ -20,6 +20,8 @@ class Invite:
     role: Role
     expires_at: datetime
     link: str
+    # The link anyone may watch with, not one person's invite.
+    watching: bool = False
 
 
 @dataclass(slots=True)
@@ -81,7 +83,8 @@ class InviteBook:
         if watching is not None and hmac.compare_digest(code.encode(), watching[0].encode()):
             if watching[1] <= self._clock.now():
                 raise Unauthorized("this link has expired, ask the host for a new one")
-            return Invite(watching[0], Role.VIEWER, watching[1], self._address.link(invite=code))
+            link = self._address.link(invite=code)
+            return Invite(watching[0], Role.VIEWER, watching[1], link, watching=True)
         invite = self._invites.pop(code, None)
         if invite is None or invite.expires_at <= self._clock.now():
             raise Unauthorized("invite is invalid or expired")

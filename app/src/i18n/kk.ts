@@ -2197,4 +2197,10 @@ export const kk: Record<string, string> = {
   "This computer could not write that file. Check that it is not read-only.": "Файлды жазу мүмкін болмады. Оның тек оқуға арналмағанын тексеріңіз.",
   "Open the ticked projects": "Белгіленген жобаларды ашу",
   "Another folder": "Басқа папка",
+  "There is no room in this session right now. You get in as soon as there is.": "Қазір бұл сессияда орын жоқ. Орын босаған бойда кіресіз.",
+  "Too many connections from this network at once. Plural keeps trying.": "Бұл желіден бірден тым көп қосылым болды. Plural әрекетін жалғастырады.",
+  "too many people are waiting to join, try again in a minute": "Кіруді күтіп тұрған адам тым көп. Plural қайта әрекет етеді.",
+  "The host did not answer in time, ask them again.": "Хост уақытында жауап бермеді, одан қайта сұраңыз.",
+  "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "Бұл сілтеме енді жұмыс істемейді: мерзімі өтті немесе хост оны жаңартты. Хосттан жаңасын сұраңыз.",
+  "The host removed you from this room.": "Хост сізді бұл бөлмеден шығарды.",
 };

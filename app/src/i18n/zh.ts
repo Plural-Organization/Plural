@@ -2208,4 +2208,10 @@ export const zh: Record<string, string> = {
   "This computer could not write that file. Check that it is not read-only.": "无法写入该文件。请检查它是否为只读。",
   "Open the ticked projects": "打开勾选的项目",
   "Another folder": "其他文件夹",
+  "There is no room in this session right now. You get in as soon as there is.": "此会话目前没有空位。一有空位你就会进入。",
+  "Too many connections from this network at once. Plural keeps trying.": "此网络同时连接过多。Plural 会继续尝试。",
+  "too many people are waiting to join, try again in a minute": "等待加入的人太多。Plural 会再次尝试。",
+  "The host did not answer in time, ask them again.": "主持人没有及时回应，请再问一次。",
+  "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "此链接已失效：已过期或被主持人重置。请向主持人索取新链接。",
+  "The host removed you from this room.": "主持人已将你移出此房间。",
 };

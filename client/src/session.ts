@@ -4,10 +4,12 @@ import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
 import { type DeviceKey, proveDevice } from "./device-proof";
-import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, ranOut, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, noRoom, ranOut, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
+// With no place in the room everybody waits for one: rarely, and not all at the same moment.
+const NO_ROOM_DELAY_MS = 10_000;
 const FATAL = new Set<ErrorCode>(["unauthorized", "forbidden", "version_mismatch"]);
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -139,7 +141,7 @@ export class SessionClient implements Session {
             }
             if (error instanceof CommandRejected && error.error.code === "unauthorized" && this.another(error)) throw new ConnectionClosed(error.error.message);
             // Set before the status changes, so a status listener reads it.
-            if (error instanceof CommandRejected) this.refused = error.error.message;
+            this.refused = error instanceof CommandRejected ? error.error.message : (noRoom(error) ?? this.refused);
             throw error;
           }
           this.refused = null;
@@ -159,6 +161,11 @@ export class SessionClient implements Session {
         }
       } catch (error) {
         if (error instanceof HostSilent) this.refused = error.message;
+        const full = noRoom(error);
+        if (full !== null) {
+          this.refused = full;
+          delay = NO_ROOM_DELAY_MS * (1 + Math.random());
+        }
         this.setStatus("offline");
         if (error instanceof CommandRejected && FATAL.has(error.error.code)) {
           throw error;

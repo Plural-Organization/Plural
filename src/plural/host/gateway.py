@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from plural.core.errors import TokenExpired, Unauthorized
+from plural.core.joins import WATCHER_PREFIX, only_watches
 from plural.core.ports import Clock, IdGenerator
 from plural.host.hub_admission import account_of
 from plural.host.invites import InviteBook, RoomLink
@@ -112,7 +113,9 @@ class Gateway:
         if hello.invite is not None:
             invite = self._invites.redeem(hello.invite)
             participant = Participant(
-                id=self._ids.new("p_"), name=hello.name or "guest", role=invite.role
+                id=self._ids.new(WATCHER_PREFIX if invite.watching else "p_"),
+                name=hello.name or "guest",
+                role=invite.role,
             )
             return Admission(participant, self.issue(participant))
         if hello.join is not None:
@@ -132,8 +135,14 @@ class Gateway:
         """A token that ran out says who comes back, and no longer lets them in: the link of an open
         room does, or the host, who is asked as for anyone at the door."""
         person = expired.person
-        if person is None or person.id == HOST_PARTICIPANT_ID or account_of(person.id) is not None:
-            # Theirs is another way in: a link, the computer's own, or a pass from the hub.
+        if (
+            person is None
+            or person.id == HOST_PARTICIPANT_ID
+            or account_of(person.id) is not None
+            or only_watches(person)
+        ):
+            # Theirs is another way in: the computer's own link, a pass from the hub, the link to
+            # watch that the host gives out now.
             raise expired
         if (
             state.admission is AdmissionMode.OPEN

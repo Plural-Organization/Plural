@@ -1,4 +1,5 @@
 import asyncio
+import random
 import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from typing import Final, Self
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from pydantic import ValidationError
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from plural.client.connection import CommandRejected, Wire
 from plural.client.projection import Projection
@@ -17,6 +18,10 @@ from plural.protocol.events import Event, JoinRefused, SessionSnapshot, SessionW
 
 INITIAL_DELAY_S: Final = 0.25
 MAX_DELAY_S: Final = 2.0
+# With no place in the room everybody waits for one: rarely, and not all at the same moment.
+NO_ROOM_DELAY_S: Final = 10.0
+# The relay's close code for one connection too many (`relay/rooms.py`).
+CLOSE_RATE_LIMITED: Final = 4429
 HOST_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 FATAL: Final = frozenset({ErrorCode.UNAUTHORIZED, ErrorCode.FORBIDDEN, ErrorCode.VERSION_MISMATCH})
 
@@ -59,6 +64,13 @@ def ran_out(error: ErrorInfo) -> bool:
     return error.expired or (
         error.code is ErrorCode.UNAUTHORIZED and error.message == "token expired"
     )
+
+
+def _no_room(error: BaseException | None) -> bool:
+    """The relay closed the connection before the host let it in, having no place for it."""
+    if isinstance(error, ConnectionClosed):
+        return error.rcvd is not None and error.rcvd.code == CLOSE_RATE_LIMITED
+    return error is not None and _no_room(error.__cause__)
 
 
 class SessionClient:
@@ -109,8 +121,11 @@ class SessionClient:
                     self._token = None
                 elif error.error.code in FATAL:
                     raise
-            except (OSError, TimeoutError, WebSocketException):
-                pass
+                elif error.error.code is ErrorCode.RATE_LIMITED:
+                    delay = NO_ROOM_DELAY_S * (1 + random.random())
+            except (OSError, TimeoutError, WebSocketException) as error:
+                if _no_room(error):
+                    delay = NO_ROOM_DELAY_S * (1 + random.random())
             finally:
                 self._wire = None
             await asyncio.sleep(delay)

@@ -360,6 +360,7 @@ from plural.protocol.preview import (
     PreviewTarget,
     SiteTarget,
 )
+from plural.protocol.relay import NO_ROOM
 from plural.security import device_proof
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.imports import IMPORTED_AS_OF, exchange_events, newest
@@ -1571,6 +1572,14 @@ class SessionActor:
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
+        if (
+            hello.token is None
+            and hello.device is None
+            and hello.hub is None
+            and joins.is_full(self._state, self._max_participants)
+        ):
+            # Before an invite is spent, and before the host is asked for nothing.
+            raise TryLater(NO_ROOM)
         if hello.device is not None:
             # Before the hub: a device's own key decides, and a hub that is down keeps nobody out.
             return await self._device_hello(connection, hello, envelope_id)
@@ -1736,8 +1745,7 @@ class SessionActor:
         participant_id = admission.participant.id
         known = self._state.participants.get(participant_id)
         self._cancel_disconnect(participant_id)
-        if known is None and self._connected() >= self._max_participants:
-            raise Forbidden("the room is full")
+        joins.take_place(self._state, known or admission.participant, limit=self._max_participants)
         known = known or admission.participant
         if (
             known.role is Role.VIEWER
@@ -1780,9 +1788,6 @@ class SessionActor:
             return
         for record in await self._store.read(after=since):
             self._publisher.deliver_record(connection, record)
-
-    def _connected(self) -> int:
-        return sum(1 for person in self._state.participants.values() if person.connected)
 
     def _room_link_event(self, client_request_id: str | None = None) -> InviteCreated:
         return InviteCreated(
@@ -1834,6 +1839,17 @@ class SessionActor:
             "deny": JoinDecision.DENY,
         }[command.decision]
         resolved = joins.resolve(self._state, command.request_id, decision, host.id)
+        newcomer = any(
+            knock.request_id == command.request_id and knock.need.person is None
+            for knock in self._knocking.values()
+        )
+        if (
+            newcomer
+            and decision is not JoinDecision.DENY
+            and joins.is_full(self._state, self._max_participants)
+        ):
+            # They go on waiting: only the host can make room.
+            raise Conflict("the session is full: someone has to leave before they can come in")
         knock = self._take_knock(command.request_id)
         await self._emit(resolved, actor_id=host.id)
         if knock is None:

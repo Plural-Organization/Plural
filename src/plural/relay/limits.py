@@ -7,7 +7,8 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class RelayLimits:
     max_message_bytes: int = 4 * 1024 * 1024
-    max_guests_per_room: int = 10
+    # Connections, not people: a host lets in 20 people, some with two windows, and others knock.
+    max_guests_per_room: int = 40
     max_rooms: int = 1000
     guest_queue: int = 512
     host_queue: int = 4096

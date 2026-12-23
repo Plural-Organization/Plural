@@ -12,10 +12,16 @@ from tests.e2e.support import free_port
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
-from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
+from plural.protocol.relay import NO_ROOM, RelayClosed, RelayFrame, RelayOpen
 from plural.relay.app import create_app
 from plural.relay.limits import PeerGate, RelayLimits, peer_of
-from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
+from plural.relay.rooms import (
+    CLOSE_NO_HOST,
+    CLOSE_RATE_LIMITED,
+    CLOSE_ROOM_TAKEN,
+    TOO_MANY_REASON,
+    TOO_MUCH_REASON,
+)
 from plural.security.tokens import TokenSigner
 
 
@@ -299,3 +305,17 @@ async def test_the_oldest_room_nobody_holds_makes_way_when_the_relay_keeps_too_m
         # r_0 was forgotten, so another key may open it; r_1 is still kept for its host.
         assert await alive(await relay.host("r_0"))
         assert await closed_with(await relay.host("r_2")) == CLOSE_ROOM_TAKEN
+
+
+async def test_a_full_room_says_so_before_the_guest_is_let_in() -> None:
+    async with running_relay(RelayLimits(max_guests_per_room=1)) as relay:
+        await relay.host("r_1")
+        await settle(relay, 1)
+        first, second = await relay.guest("r_1"), await relay.guest("r_1")
+        with pytest.raises(ConnectionClosed) as refused:
+            await second.recv()
+        assert refused.value.rcvd is not None
+        assert (refused.value.rcvd.code, refused.value.rcvd.reason) == (4429, NO_ROOM)
+        assert await alive(first)
+    # A close reason has 123 bytes.
+    assert all(len(text.encode()) <= 123 for text in (NO_ROOM, TOO_MANY_REASON, TOO_MUCH_REASON))

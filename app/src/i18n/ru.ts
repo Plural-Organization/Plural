@@ -2221,4 +2221,10 @@ export const ru: Record<string, string> = {
   "This computer could not write that file. Check that it is not read-only.": "Не удалось записать файл. Проверьте, что он не только для чтения.",
   "Open the ticked projects": "Открыть отмеченные проекты",
   "Another folder": "Другая папка",
+  "There is no room in this session right now. You get in as soon as there is.": "Сейчас в этой сессии нет места. Вы войдёте, как только оно появится.",
+  "Too many connections from this network at once. Plural keeps trying.": "Слишком много подключений из этой сети сразу. Plural продолжает попытки.",
+  "too many people are waiting to join, try again in a minute": "Слишком много людей ждут входа. Plural попробует ещё раз.",
+  "The host did not answer in time, ask them again.": "Хост не ответил вовремя, попросите его ещё раз.",
+  "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "Эта ссылка больше не работает: она истекла или хост её сбросил. Попросите у хоста новую.",
+  "The host removed you from this room.": "Хост удалил вас из этой комнаты.",
 };
