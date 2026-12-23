@@ -207,7 +207,8 @@ async function countLines(folder: string, rel: string): Promise<{ added: number;
   }
 }
 
-const nowhere = (run: Run) => run.code !== 0 && /^fatal: not a git repository/m.test(run.err);
+// Newer git has words of its own for a `.git` file that leads nowhere.
+const nowhere = (run: Run) => run.code !== 0 && /^(fatal: not a git repository|(fatal|error): gitfile does not point to a valid repository)/m.test(run.err);
 
 /** Whether git found a repository to work in; one it refuses to read says why. */
 function found(run: Run): boolean {
