@@ -862,6 +862,7 @@ export const zh: Record<string, string> = {
   "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "{name} 的配置在你查看之后已更改，因此没有开启。请查看它现在运行的内容，然后重新开启。",
   "All places for members in this organization are taken. Ask whoever invited you for a guest link, or for one more place.": "该组织的成员名额已满。请向邀请你的人索要访客链接，或请其增加一个名额。",
   "You join as {name}.": "你将以 {name} 的名字加入。",
+  "Installed. Whether it is signed in shows when it first answers.": "已安装。是否已登录要到首次回答时才知道。",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "让智能体使用你常用应用中的工具。它们在这台电脑上、在这个项目的会话中运行。",
   "Problem": "出现问题",
   "Not connected": "未连接",

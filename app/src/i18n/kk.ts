@@ -862,6 +862,7 @@ export const kk: Record<string, string> = {
   "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "{name} баптаулары сіз көргеннен бері өзгерді, сондықтан ол қосылмады. Енді не іске қосатынын қарап, қайта қосыңыз.",
   "All places for members in this organization are taken. Ask whoever invited you for a guest link, or for one more place.": "Бұл ұйымда мүшелерге арналған орындардың бәрі толған. Шақырған адамнан қонақ сілтемесін немесе тағы бір орын сұраңыз.",
   "You join as {name}.": "Сіз {name} атымен қосыласыз.",
+  "Installed. Whether it is signed in shows when it first answers.": "Орнатылған. Кіру орындалғаны бірінші жауапта белгілі болады.",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "Агентке өзіңіз қолданатын қолданбалардың құралдарын беріңіз. Олар осы компьютерде, осы жобаның сессияларында жұмыс істейді.",
   "Problem": "Мәселе",
   "Not connected": "Қосылмаған",

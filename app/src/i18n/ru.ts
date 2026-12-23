@@ -851,6 +851,7 @@ export const ru: Record<string, string> = {
   "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "Настройки {name} изменились с тех пор, как вы их видели, поэтому сервер не включён. Посмотрите, что он запускает теперь, и включите его снова.",
   "All places for members in this organization are taken. Ask whoever invited you for a guest link, or for one more place.": "Все места участников в этой организации заняты. Попросите у пригласившего гостевую ссылку или ещё одно место.",
   "You join as {name}.": "Вы войдёте под именем {name}.",
+  "Installed. Whether it is signed in shows when it first answers.": "Установлен. Выполнен ли вход, станет ясно при первом ответе.",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "Дайте агенту инструменты из приложений, которыми вы пользуетесь. Они работают на этом компьютере, в сессиях этого проекта.",
   "Problem": "Проблема",
   "Not connected": "Не подключено",

@@ -1,11 +1,13 @@
 // Small decisions of the setup screens.
 import { expect, test, vi } from "vitest";
 
+vi.stubGlobal("window", { matchMedia: () => ({ matches: false, addEventListener: () => undefined }), addEventListener: () => undefined });
 const saved: unknown[][] = [];
 vi.mock("~/platform", () => ({ reason: String, shell: () => ({ can: {} }), daemon: () => ({ testAgent: async (...asked: unknown[]) => (saved.push(asked), { message: "answers" }) }) }));
 vi.mock("~/i18n", async () => ({ lang: () => "en", ...(await import("./i18nMock.ts")) }));
 const { appeared } = await import("../src/components/setup/AccountCard.tsx");
 const { anyPage } = await import("../src/components/setup/TeamSteps.tsx");
+const { offered } = await import("../src/components/setup/FirstRun.tsx");
 const { agent } = await import("../src/state/agent.ts");
 
 test("a linked computer is seen even after another one was removed", () => {
@@ -32,4 +34,10 @@ test("a typed key is tried without being saved", async () => {
   const outcome = await agent.test(catalog, provider, null, " sk-typed ");
   expect(outcome.ok).toBe(true);
   expect(saved[0]?.[1]).toBe("sk-typed");
+});
+
+test("an agent known to be signed in is offered before one that is only installed", () => {
+  const preset = (id: string, state: string, detail = "") => ({ id, connection: "oauth", readiness: { state, detail, command: null } });
+  const list = [preset("claude", "needs_install"), preset("gemini", "ready", "If it answers with a sign-in error: gemini"), preset("codex", "ready"), preset("other", "needs_install")];
+  expect(offered(list as unknown as Parameters<typeof offered>[0]).map((item) => item.id)).toEqual(["codex", "gemini"]);
 });

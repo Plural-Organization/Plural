@@ -109,9 +109,24 @@ function Engine({ setup, onJoin }: { setup: Setup; onJoin?: () => void }) {
   );
 }
 
+/** Ready, and nothing left to say about it: a CLI whose sign-in nobody can ask about comes with a hint in `detail`. */
+const signedIn = (preset: Preset): boolean => preset.readiness.state === READY && preset.readiness.detail === "";
+
+/** The agents offered first: those signed in, then those only known to be installed. */
+export function offered(presets: readonly Preset[]): Preset[] {
+  const rank = (preset: Preset) => (signedIn(preset) ? 2 : preset.readiness.state === READY ? 1 : 0);
+  // The best known two are always offered; the rest only when this computer has them.
+  return presets
+    .filter((preset) => preset.connection === "oauth" && preset.id !== "demo")
+    .sort((a, b) => rank(b) - rank(a))
+    .filter((preset, index) => index < 2 || rank(preset) > 0)
+    .slice(0, 3);
+}
+
 /** What a found agent still needs, in a word at its end and a sentence under its name. */
 function needs(preset: Preset): { note: string; word: string } {
-  if (preset.readiness.state === READY) return { note: t("Your own subscription, already signed in"), word: t("Ready") };
+  if (signedIn(preset)) return { note: t("Your own subscription, already signed in"), word: t("Ready") };
+  if (preset.readiness.state === READY) return { note: t("Installed. Whether it is signed in shows when it first answers."), word: t("Installed") };
   if (preset.readiness.state === "needs_sign_in") return { note: t("Installed, not signed in yet"), word: t("Sign in") };
   return { note: t("Not on this computer yet"), word: t("Install") };
 }
@@ -119,9 +134,7 @@ function needs(preset: Preset): { note: string; word: string } {
 function Agents({ setup, onProject, onAgents, onLessons, onLater }: { setup: Setup; onProject: () => void; onAgents: () => void; onLessons: () => void; onLater: () => void }) {
   const { catalog } = setup;
   const ready = (preset: Preset) => preset.readiness.state === READY;
-  const apps = (catalog?.presets ?? []).filter((preset) => preset.connection === "oauth" && preset.id !== "demo").sort((a, b) => Number(ready(b)) - Number(ready(a)));
-  // The best known two are always offered; the rest only when this computer has them.
-  const known = apps.filter((preset, index) => index < 2 || ready(preset)).slice(0, 3);
+  const known = offered(catalog?.presets ?? []);
   const inUse = catalog?.presets.find((preset) => preset.id === catalog.current.preset && preset.id !== "demo" && ready(preset)) ?? null;
   // One set up already with a key or a model of its own is offered like the rest.
   const shown = inUse === null || known.includes(inUse) ? known : [inUse, ...known.slice(0, 2)];
