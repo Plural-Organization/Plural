@@ -69,6 +69,14 @@ NAMED_SECRET: Final = re.compile(
 LOGIN: Final = re.compile(r"(://(?:[^\s/?#@:]*:)?)([^\s/?#]+)(?=@)")
 ORIGIN: Final = re.compile(r"(\w+://)?(?:[^/?#]*@)?([^/?#]*).*", re.DOTALL)
 LAUNCH_SHOWN: Final = 500
+# What an interpreter is given to run, by the end of its name.
+SCRIPTS: Final = frozenset(
+    f".{end}"
+    for end in (
+        *("py", "pyz", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "sh", "bash", "zsh"),
+        *("rb", "php", "pl", "lua", "ps1", "bat", "cmd", "go", "rs", "jar", "exe", "wasm"),
+    )
+)
 BROWSER_SERVER: Final = "playwright"
 PLAYWRIGHT_MCP: Final = "@playwright/mcp@0.0.83"
 BUILTINS_OFF: Final = "disabledBuiltins"
@@ -365,6 +373,10 @@ def browser_spec(browser: str, home: Path) -> ServerSpec:
     return ServerSpec(command="npx", args=args)
 
 
+def _runs(path: Path) -> bool:
+    return path.suffix.lower() in SCRIPTS or bool(path.stat().st_mode & 0o111)
+
+
 def tool_name(server: str, tool: str) -> str:
     name = f"mcp__{server}__{UNSAFE.sub('_', tool)}"
     if len(name) <= MAX_TOOL_NAME:
@@ -508,21 +520,28 @@ class McpHub:
                     yield McpTool(self, server.name, info, name)
 
     def _key(self, spec: ServerSpec) -> str:
-        """Names a workspace server's configuration, and the workspace script it runs if any:
+        """Names a workspace server's configuration, and the workspace scripts in its command:
         a changed script needs the host's approval again."""
         scripts = hashlib.sha256()
-        for part in (spec.command, *spec.args[:1]):
-            script = self._script(part)
-            if script is not None:
-                scripts.update(script.read_bytes())
+        launched = (spec.command or "", *spec.args)
+        for index, part in enumerate(launched):
+            for named in (part, part.partition("=")[2]):
+                script = self._script(named)
+                # Past the first argument, or after a "=", may also stand what the server works
+                # on, like a database: it changes all the time, and is no reason to ask again.
+                if script is not None and ((index < 2 and named is part) or _runs(script)):
+                    scripts.update(script.read_bytes())
         return f"{self._workspace}#{spec.digest()}#{scripts.hexdigest()[:24]}"
 
-    def _script(self, part: str | None) -> Path | None:
-        if not part or Path(part).is_absolute():
+    def _script(self, part: str) -> Path | None:
+        if not part:
             return None
         root = self._workspace.resolve()
-        path = (root / part).resolve()
-        return path if path.is_relative_to(root) and path.is_file() else None
+        try:
+            path = (root / part).resolve()
+            return path if path.is_relative_to(root) and path.is_file() else None
+        except (OSError, ValueError):
+            return None  # an argument that is no path at all
 
     def _allowed(self, server: _Server) -> bool:
         return server.scope is not SkillScope.PROJECT or self._key(server.spec) in self._approved

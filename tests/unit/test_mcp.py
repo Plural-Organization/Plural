@@ -786,6 +786,27 @@ async def test_a_changed_workspace_script_needs_approval_again(tmp_path: Path) -
         await changed.close()
 
 
+@pytest.mark.parametrize(
+    "launch",
+    [["tsx", "tools/server.ts"], ["-r", "{ws}/tools/server.ts"], ["--import=./tools/server.ts"]],
+)
+def test_a_script_further_on_in_the_command_counts_too(tmp_path: Path, launch: list[str]) -> None:
+    (tmp_path / "ws" / "tools").mkdir(parents=True)
+    script, data = tmp_path / "ws" / "tools" / "server.ts", tmp_path / "ws" / "data.db"
+    script.write_text("serve()")
+    data.write_text("1")
+    launch = [part.format(ws=tmp_path / "ws") for part in launch]
+    args = [*launch, "--db", "data.db", "x" * 5000, "a\0b"]
+    hub = _workspace_hub(tmp_path, {})
+    spec = ServerSpec(command="npx", args=args)
+    enabled = hub._key(spec)  # pyright: ignore[reportPrivateUsage]
+    # What the server works on changes all the time, and is no reason to ask again.
+    data.write_text("2")
+    assert hub._key(spec) == enabled  # pyright: ignore[reportPrivateUsage]
+    script.write_text("serve(elsewhere)")
+    assert hub._key(spec) != enabled  # pyright: ignore[reportPrivateUsage]
+
+
 async def test_an_approval_keeps_what_another_host_wrote_meanwhile(tmp_path: Path) -> None:
     approvals = tmp_path / "data" / "mcp-approved.json"
     hub = _workspace_hub(tmp_path, {"echo": {"command": sys.executable, "args": [ECHO]}})
