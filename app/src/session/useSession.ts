@@ -5,6 +5,7 @@ import {
   emptyFeed,
   label,
   mentionsMe,
+  parseLink,
   JoinRefused,
   ranOut,
   Projection,
@@ -24,7 +25,7 @@ import { alertMention, alertNotice, flagTitle } from "../lib/alert";
 import { t } from "../i18n";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
-import { forgetRoom, rememberRoom } from "../lib/saved";
+import { forgetRoom, rememberRoom, trustKey } from "../lib/saved";
 import { passFor } from "../state/hub";
 import { hostDevice, offeredDevice } from "../shell/computers";
 import { entered, joined } from "../state/joined";
@@ -211,7 +212,9 @@ export class SessionStore {
           if (event.type === "session.welcome") {
             this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
-            rememberRoom(this.link, event.token, this.name);
+            // A session this computer hosts opens by its own link: its pass would only push out one of a joined session.
+            if (event.participant.role !== "host" || joined().some((item) => item.room === this.link.room)) rememberRoom(this.link, event.token, this.name);
+            else if (this.link.key !== null) trustKey(this.link.room, this.link.key);
             entered(this.link.room);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
@@ -502,6 +505,13 @@ export function previewUrl(roomUrl: string, path: string): string {
  * store, but this component stops rendering for each event. It shows what it last showed and
  * catches up with one render when it comes back.
  */
+/** The link a session hosted here is open by. The host's own link carries a pass that is renewed twice a day: a session that is
+ * open goes on with the pass it has, and the newest link opens it once it ended, or when it has another address or host. */
+export function openedBy(opened: string, newest: string, ended: boolean): string {
+  const [before, now] = [parseLink(opened), parseLink(newest)];
+  return !ended && before.url === now.url && before.key === now.key ? opened : newest;
+}
+
 export function useSession(link: JoinLink, name: string, onFatal: (reason: string) => void, live = true): Session {
   const [store] = useState(() => new SessionStore(link, name, onFatal));
   const shown = useRef<SessionView>(store.snapshot());

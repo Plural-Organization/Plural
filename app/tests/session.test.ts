@@ -4,13 +4,13 @@ import { CommandRejected, JoinRefused, parseLink, SessionClient, type Event, typ
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
-import { forgetRoom } from "../src/lib/saved.ts";
-import { forgetParked, messageOf, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+import { forgetRoom, rememberRoom } from "../src/lib/saved.ts";
+import { forgetParked, messageOf, openedBy, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 import { entered, joined } from "../src/state/joined.ts";
 
 vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
-vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
+vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn(), trustKey: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
 vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
 vi.mock("../src/state/joined", () => ({ joined: vi.fn(() => []), entered: vi.fn() }));
@@ -258,4 +258,23 @@ test("a session whose sign-in ran out says so once, however many commands it ref
   expect(said()).toMatchObject([{ text: "Your sign-in to this session has expired. Open the session again." }]);
   await expect(store.request({ type: "run.abort" })).rejects.toThrow("Open the session again");
   close();
+});
+
+test("a session this computer hosts keeps no pass among those of joined ones, unless it was joined from another computer", async () => {
+  const welcome = (role: Role): Event => ({ type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role, connected: true, sealed: true }, base_policy: [], agent: "", sandbox: false });
+  (await deliver("host", [welcome("host")])).close();
+  expect(rememberRoom).not.toHaveBeenCalled();
+  vi.mocked(joined).mockReturnValue([{ room: "r_1", link: { join: null } } as never]);
+  (await deliver("host", [welcome("host")])).close();
+  vi.mocked(joined).mockReturnValue([]);
+  (await deliver("viewer", [welcome("viewer")])).close();
+  expect(rememberRoom).toHaveBeenCalledTimes(2);
+});
+
+test("a renewed pass in the host's link leaves the open session alone, and opens one that ended", () => {
+  const link = (token: string, port = 1, key = "A".repeat(43)) => `ws://127.0.0.1:${port}/r_1?token=${token}&key=${key}`;
+  expect(openedBy(link("old"), link("new"), false)).toBe(link("old"));
+  expect(openedBy(link("old"), link("new"), true)).toBe(link("new"));
+  expect(openedBy(link("old"), link("new", 2), false)).toBe(link("new", 2));
+  expect(openedBy(link("old"), link("new", 1, "B".repeat(43)), false)).toBe(link("new", 1, "B".repeat(43)));
 });

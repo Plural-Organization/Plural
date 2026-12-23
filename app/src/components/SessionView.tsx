@@ -41,7 +41,7 @@ import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened } from "~/state/rooms";
 import { showTerminals, useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
-import { useSession } from "~/session/useSession";
+import { openedBy, useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
 import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
 import { answersItself, questionPrompt } from "~/session/questions";
@@ -162,10 +162,23 @@ const WATCHING_S = 86_400;
 const shared = (link: string) => shareLink(link, shell().kind === "desktop" ? null : window.location);
 
 export function SessionView(props: SessionViewProps) {
-  const { source } = props;
-  const link = useMemo<JoinLink>(() => (source.kind === "hosted" ? parseLink(source.hosted.hostLink) : source.link), [source.kind === "hosted" ? source.hosted.hostLink : source.room]);
-  // The page keeps one connection per session; a new link means a new host process.
-  return <Connected key={source.kind === "hosted" ? source.hosted.hostLink : source.room} link={link} {...props} />;
+  // The page keeps one connection per session.
+  return props.source.kind === "hosted" ? <Hosting {...props} hostLink={props.source.hosted.hostLink} /> : <Connected key={props.source.room} link={props.source.link} {...props} />;
+}
+
+function Hosting({ hostLink, ...props }: SessionViewProps & { hostLink: string }) {
+  const [opened, setOpened] = useState(hostLink);
+  const [ended, setEnded] = useState(false);
+  const link = openedBy(opened, hostLink, ended);
+  if (link !== opened) {
+    setOpened(link);
+    setEnded(false);
+  }
+  const closed = (reason: string | null) => {
+    setEnded(true);
+    props.onClosed(reason);
+  };
+  return <Connected key={link} link={parseLink(link)} {...props} onClosed={closed} />;
 }
 
 function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {

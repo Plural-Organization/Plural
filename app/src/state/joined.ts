@@ -2,7 +2,7 @@
 // pass the host hands back on welcome lives in lib/saved, so a rejoin is the same person again.
 import { useSyncExternalStore } from "react";
 import type { JoinLink } from "@plural/client";
-import { forgetRoom, knownKey, linkOf, savedRooms, trustKey } from "~/lib/saved";
+import { forgetRoom, knownKey, linkOf, ROOM_LIMIT, savedRooms, trustKey } from "~/lib/saved";
 
 export interface Joined {
   room: string;
@@ -23,7 +23,6 @@ export interface Joined {
 }
 
 const KEY = "plural.desktop.joined";
-const LIMIT = 12;
 
 function load(): Joined[] {
   try {
@@ -69,7 +68,7 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   if (from !== undefined) entry.channel = from;
   const called = title ?? before?.title;
   if (called !== undefined) entry.title = called;
-  save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, LIMIT));
+  save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, ROOM_LIMIT));
   return entry;
 }
 
