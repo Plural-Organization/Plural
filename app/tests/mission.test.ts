@@ -5,7 +5,7 @@ vi.mock("~/lib/analytics", () => ({ trackCommand: vi.fn() }));
 import { attachLive, keepPlaces, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
 
 const card = (room: string, status: Card["status"], lastActivity: number): Card =>
-  ({ room, status, lastActivity, kind: "hosted", title: room, place: "", doing: null, people: [], approvals: [], waitingOnHost: 0, questions: [], joins: [], isHost: true, context: null, askedBy: null, lastPrompt: null, run: null }) satisfies Card;
+  ({ room, status, lastActivity, kind: "hosted", title: room, place: "", doing: null, people: [], approvals: [], waitingOnHost: 0, questions: [], joins: [], isHost: true, context: null, lastPrompt: null, run: null }) satisfies Card;
 
 describe("keepPlaces", () => {
   it("keeps working cards in place while their activity alternates, and still puts an approval first", () => {

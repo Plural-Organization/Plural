@@ -1,7 +1,8 @@
 // Ties the app's lists of sessions to the mission store, and the store to the menu bar icon.
-import { displayName, parseLink, type JoinLink } from "@plural/client";
+import { callText, displayName, parseLink, type JoinLink } from "@plural/client";
 import { useEffect, useMemo } from "react";
 import { t, useLang } from "~/i18n";
+import { warningsOf } from "~/lib/approvals";
 import { savedRooms } from "~/lib/saved";
 import { shell, folderName, type Hosted, type SavedSession, type TrayItem } from "~/platform";
 import { connectLink, type Joined } from "./joined";
@@ -23,13 +24,15 @@ function watchLink(entry: Joined): JoinLink | null {
 export function waitingItems(cards: Card[]): TrayItem[] {
   return cards.flatMap((card): TrayItem[] => [
     ...card.approvals.map((approval): TrayItem => {
-      const label = approval.folder
-        ? t("{who} wants to open {folder}", { who: card.title, folder: approval.folder.folder })
-        : t("{who} wants to run {what}", { who: card.title, what: `${displayName(approval.call.name)}: ${approval.call.subject.split("\n")[0] ?? ""}`.replace(/: $/, "") });
-      return { room: card.room, id: approval.id, kind: "approval", label, folder: approval.folder !== null };
+      const [line = "", ...more] = approval.folder ? [approval.folder.folder] : callText(approval.call).split("\n");
+      const asks = approval.folder
+        ? t("{who} wants to open {folder}", { who: card.title, folder: line })
+        : t("{who} wants to run {what}", { who: card.title, what: `${displayName(approval.call.name)}: ${line}${more.length > 0 ? " …" : ""}`.replace(/: $/, "") });
+      const label = approval.askedBy === null ? asks : `${asks} · ${t("{who}'s prompt started this run", { who: approval.askedBy })}`;
+      return { room: card.room, id: approval.id, kind: "approval", label, folder: approval.folder !== null, whole: more.length === 0 && warningsOf(approval).length === 0 };
     }),
-    ...card.questions.map((question): TrayItem => ({ room: card.room, id: question.id, kind: "question", label: t("{who} asks: {question}", { who: card.title, question: question.items[0].question }), folder: false })),
-    ...card.joins.map((request): TrayItem => ({ room: card.room, id: request.id, kind: "join", label: t("{name} wants to join {who}", { name: request.name, who: card.title }), folder: false })),
+    ...card.questions.map((question): TrayItem => ({ room: card.room, id: question.id, kind: "question", label: t("{who} asks: {question}", { who: card.title, question: question.items[0].question }), folder: false, whole: true })),
+    ...card.joins.map((request): TrayItem => ({ room: card.room, id: request.id, kind: "join", label: t("{name} wants to join {who}", { name: request.name, who: card.title }), folder: false, whole: true })),
   ]);
 }
 

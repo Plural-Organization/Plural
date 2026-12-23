@@ -7,11 +7,11 @@ import { trackCommand } from "~/lib/analytics";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
 import {
+  approvalAskedBy,
   compactionPoint,
   contextShare,
   displayName,
   kindOf,
-  label,
   Projection,
   questionsFor,
   SessionClient,
@@ -48,6 +48,12 @@ export interface Doing {
 
 export type Status = "approval" | "question" | "join" | "running" | "idle" | "offline" | "connecting";
 
+/** An approval as a card shows it, away from its session. */
+export interface CardApproval extends ApprovalView {
+  /** Whose prompt started the run, or null when it is the host's own. */
+  askedBy: string | null;
+}
+
 export interface Card {
   room: string;
   kind: "hosted" | "joined";
@@ -58,7 +64,7 @@ export interface Card {
   doing: Doing | null;
   people: Participant[];
   /** Approvals this person may answer: all of them for the host, none for a guest. */
-  approvals: ApprovalView[];
+  approvals: CardApproval[];
   /** Approvals waiting for someone else (the host), shown for a guest. */
   waitingOnHost: number;
   questions: QuestionView[];
@@ -68,8 +74,6 @@ export interface Card {
   lastActivity: number;
   /** How full the agent's context is, 0..1, or null before the first prompt. */
   context: number | null;
-  /** Who started the run that waits, for the tray's sentence. */
-  askedBy: string | null;
   /** The latest prompt, shown while the session is idle. */
   lastPrompt: string | null;
   /** The agent's run, if one goes on, and whether this person started it. */
@@ -266,7 +270,6 @@ function cardOf(target: Target): Card {
     // To the 10 s: the cards say "a minute ago", and a card that moved on every token would redraw the app on each.
     lastActivity: Math.max(target.updatedAt, Math.floor((touched.get(target.room) ?? 0) / ACTIVITY_STEP) * ACTIVITY_STEP),
     context: null,
-    askedBy: null,
     lastPrompt: null,
     run: null,
   };
@@ -275,15 +278,13 @@ function cardOf(target: Target): Card {
   const state = projection.state;
   const isHost = projection.me?.role === "host";
   const all = Object.values(state.approvals);
-  const approvals = isHost ? all : [];
+  const approvals = (isHost ? all : []).map((approval): CardApproval => ({ ...approval, askedBy: approvalAskedBy(state, approval) }));
   const questions = questionsFor(state, projection.meId);
   const joins = Object.values(state.join_requests);
   const tool = borrowed ? runningTool(borrowed.feed) : (watcher?.tool ?? null);
   const running = state.run !== null;
   const status: Status =
     connection === "offline" ? "offline" : approvals.length > 0 ? "approval" : questions.length > 0 ? "question" : joins.length > 0 ? "join" : running ? "running" : "idle";
-  const initiator = all[0]?.provenance.initiator_id ?? state.run?.provenance.initiator_id ?? null;
-  const asker = initiator ? state.participants[initiator] : undefined;
   return {
     ...base,
     status,
@@ -296,7 +297,6 @@ function cardOf(target: Target): Card {
     isHost,
     context: state.context && state.context.tokens > 0 && compactionPoint(state.context) > 0 ? contextShare(state.context) : null,
     lastPrompt: lastPrompt(state.transcript),
-    askedBy: asker ? label(state, asker) : null,
     run: state.run ? { id: state.run.id, mine: state.run.provenance.initiator_id === projection.meId } : null,
   };
 }

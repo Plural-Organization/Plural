@@ -1,5 +1,5 @@
 import { label } from "./presenter";
-import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, HandoverView, JoinRequestView, ProposalView, SessionState, Command, DelegationView, PeerRequestView, QuestionItem, QuestionView } from "./protocol";
+import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, HandoverView, JoinRequestView, ProposalView, SessionState, Command, DelegationView, PeerRequestView, QuestionItem, QuestionView, ToolCallView } from "./protocol";
 
 // What waits for the host's answer. Each client adds its own kinds on top: the web one a plugin's question, the terminal one a finished plan.
 export type InboxRequest =
@@ -33,6 +33,23 @@ export function handoverRequests(state: SessionState, meId: string | null): Inbo
 export function participantName(state: SessionState, participantId: string): string {
   const participant = state.participants[participantId];
   return participant ? label(state, participant) : participantId;
+}
+
+/** Whose prompt started the run that asks, or null when it is the host's own. */
+export function approvalAskedBy(state: SessionState, approval: ApprovalView): string | null {
+  return approval.provenance.initiator_role === "host" ? null : participantName(state, approval.provenance.initiator_id);
+}
+
+// These act on what their subject names: the command, the file or the folder.
+const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "write", "edit", "multi_edit", "ls", "glob", "grep"]);
+
+/** What a person reads before they allow a call. The subject of the other tools only names what is called
+ * ("github/delete_repo") or is cut short, so the arguments come with it: as JSON, where a line break inside
+ * one cannot pass for the next. */
+export function callText(call: ToolCallView): string {
+  if (call.subject !== "" && SUBJECT_SAYS_ALL.has(call.name)) return call.subject;
+  const args = Object.keys(call.args).length === 0 ? "" : JSON.stringify(call.args, null, 2);
+  return [call.subject, args].filter((part) => part !== "").join("\n");
 }
 
 export interface ApprovalChoice {

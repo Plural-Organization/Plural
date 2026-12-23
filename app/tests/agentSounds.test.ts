@@ -19,7 +19,6 @@ const card = (change: Partial<Card> = {}): Card => ({
   isHost: true,
   lastActivity: 0,
   context: null,
-  askedBy: null,
   lastPrompt: null,
   run: null,
   ...change,

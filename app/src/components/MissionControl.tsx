@@ -1,16 +1,17 @@
 // Every session at a glance: what each agent does, and what waits for this person, answerable
 // from the card. Data comes from state/mission.ts.
-import { displayName, type ApprovalView, type JoinRequestView, type Participant, type QuestionView, type SharedRoom } from "@plural/client";
+import { callText, displayName, type JoinRequestView, type Participant, type QuestionView, type SharedRoom } from "@plural/client";
 import { CircleHelpIcon, DoorOpenIcon, FolderIcon, FolderPlusIcon, LinkIcon, MessageSquareIcon, ShieldAlertIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PersonAvatar } from "./hub/people";
 import { OrgFace } from "./OrgRail";
 import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
+import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
 import { useShortcutKeys } from "~/state/shortcuts";
 import { agoPhrase, shell } from "~/platform";
-import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
+import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type CardApproval, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
 import { BackButton } from "./PhoneBack";
@@ -441,10 +442,10 @@ function Failed({ text }: { text: string | null }) {
   ) : null;
 }
 
-function ApprovalBlock({ room, approval, more }: { room: string; approval: ApprovalView; more: number }) {
+function ApprovalBlock({ room, approval, more }: { room: string; approval: CardApproval; more: number }) {
   const { busy, failed, answer } = useAnswer();
   // The whole command, never a clipped line: this is what the person allows.
-  const subject = approval.folder ? approval.folder.folder : approval.call.subject.trim();
+  const subject = approval.folder ? approval.folder.folder : callText(approval.call).trim();
   return (
     <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
       <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
@@ -452,9 +453,15 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: Appro
         {approval.folder ? t("Wants to open a folder") : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
       </p>
+      {approval.askedBy !== null ? <p className="text-2xs text-muted-foreground">{t("{who}'s prompt started this run", { who: approval.askedBy })}</p> : null}
       {subject ? (
         <pre tabIndex={0} aria-label={t("Full command")} className="max-h-40 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-2xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 outline-none ring-1 ring-foreground/8 focus-visible:ring-2 focus-visible:ring-ring">{subject}</pre>
       ) : null}
+      {warningsOf(approval).map((warning) => (
+        <p key={warning} className="text-2xs text-destructive-foreground">
+          {warning}
+        </p>
+      ))}
       <div className="flex items-center gap-1.5">
         <Button size="xs" disabled={busy} onClick={() => answer(() => respond(room, approval.id, approval.folder ? "read" : "once"))}>
           {busy ? <Spinner size="xs" /> : null}

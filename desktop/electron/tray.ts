@@ -10,6 +10,8 @@ export interface TrayItem {
   label: string;
   /** The approval opens a folder: allowing it means read access. */
   folder: boolean;
+  /** The label holds all that the approval's own card says: only then it can be allowed from the menu. */
+  whole: boolean;
 }
 
 export interface TrayPayload {
@@ -106,7 +108,7 @@ export class PluralTray {
       for (const item of items.slice(0, 12)) {
         const cut = item.label.length > 72;
         const label = cut ? `${item.label.slice(0, 71)}…` : item.label;
-        if (item.kind === "approval" && cut) {
+        if (item.kind === "approval" && (cut || !item.whole)) {
           // Nobody approves what they cannot read: the session shows the whole request.
           template.push({ label, submenu: [{ label: s.open, click: () => this.onAction({ action: "open", room: item.room, id: item.id }) }, { label: s.reject, click: () => this.onAction({ action: "reject", room: item.room, id: item.id }) }] });
         } else if (item.kind === "approval") {

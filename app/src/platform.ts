@@ -195,6 +195,8 @@ export interface TrayItem {
   kind: "approval" | "question" | "join";
   label: string;
   folder: boolean;
+  /** The label holds all that the approval's own card says: only then it can be allowed from the menu. */
+  whole: boolean;
 }
 
 export interface TrayPayload {

@@ -2,9 +2,10 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
-import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
+import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
@@ -52,8 +53,12 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
 function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
   const folder = approval.folder;
-  const who = participantName(state, approval.provenance.initiator_id);
-  const guest = approval.provenance.initiator_role !== "host";
+  const guest = approvalAskedBy(state, approval);
+  const warnings = warningsOf(approval).map((warning) => (
+    <p key={warning} className="text-xs text-destructive-foreground">
+      {warning}
+    </p>
+  ));
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
@@ -80,6 +85,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
     </>
   );
   if (folder) {
+    const who = participantName(state, approval.provenance.initiator_id);
     return (
       <Card
         icon={<FolderOpenIcon />}
@@ -95,7 +101,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         actions={actions}
       >
         <pre className="max-h-24 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{folder.folder}</pre>
-        {folder.broad ? <p className="text-xs text-destructive-foreground">{t("This is your whole disk or home folder, not a project.")}</p> : null}
+        {warnings}
       </Card>
     );
   }
@@ -107,7 +113,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       <Card
         icon={<BrainIcon />}
         title={note === "" ? t("Forget this?") : t("Remember this?")}
-        detail={[guest ? t("{who} asked for it", { who }) : t("Every later session in this project will know it"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].join(" · ")}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : t("Every later session in this project will know it"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].join(" · ")}
         actions={
           <>
             <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
@@ -133,15 +139,11 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
           {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
-      detail={[guest ? t("{who}'s prompt started this run", { who }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
-      {approval.warnings.map((warning) => (
-        <p key={warning} className="text-xs text-destructive-foreground">
-          {t(warning)}
-        </p>
-      ))}
+      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
+      {warnings}
     </Card>
   );
 }
