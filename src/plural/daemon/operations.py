@@ -256,11 +256,12 @@ class Operations:
                 audience=audience,
                 organization=organization,
             )
-        except RoomError as error:
+        except BaseException as error:
             if made is not None:
-                # Nothing was done in it yet.
-                await worktrees.discard(self._state, made)
-            raise Problem(409, error.code, str(error)) from error
+                await worktrees.undo(self._state, made)
+            if isinstance(error, RoomError):
+                raise Problem(409, error.code, str(error)) from error
+            raise
         self._remember_room_agent(room.room, choice)
         return room.public()
 

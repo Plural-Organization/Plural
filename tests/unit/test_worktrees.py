@@ -9,11 +9,11 @@ from typing import cast
 import pytest
 from typer.testing import CliRunner
 
-from plural.agent_setup import AgentSetup
+from plural.agent_setup import AgentSetup, Choice
 from plural.cli.main import app
 from plural.daemon import worktrees
 from plural.daemon.operations import Operations, Problem
-from plural.daemon.rooms import Rooms
+from plural.daemon.rooms import Room, Rooms
 from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
@@ -441,3 +441,60 @@ def test_the_rm_command_clears_the_worktree_away_too(
     assert not gone(made.path)
     assert CliRunner().invoke(app, ["rm", SECOND, "--yes"]).exit_code == 0
     assert gone(made.path)
+
+
+def left_behind(state: Path, repo: Path) -> tuple[list[str], str, int]:
+    folder = state / "worktrees"
+    return (
+        [path.name for path in folder.iterdir()] if folder.exists() else [],
+        run(repo, "branch", "--list", "plural*"),
+        len(run(repo, "worktree", "list").splitlines()) - 1,
+    )
+
+
+async def test_a_worktree_that_takes_too_long_leaves_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, repo: Path
+) -> None:
+    monkeypatch.setattr(worktrees, "CHECKOUT_TIMEOUT_S", 0.0)
+    with pytest.raises(WorktreeError) as refused:
+        await worktrees.create(tmp_path / "state", repo)
+    assert refused.value.code == "git_timeout"
+    assert left_behind(tmp_path / "state", repo) == ([], "", 0)
+
+
+async def test_a_folder_that_is_not_committed_is_refused(tmp_path: Path, repo: Path) -> None:
+    (repo / "new-app").mkdir()
+    (repo / "new-app" / "main.py").write_text("new\n")
+    with pytest.raises(WorktreeError, match="new-app") as refused:
+        await worktrees.create(tmp_path / "state", repo / "new-app")
+    assert refused.value.code == "folder_not_committed"
+    assert left_behind(tmp_path / "state", repo) == ([], "", 0)
+
+
+async def test_a_branch_named_plural_is_no_obstacle(tmp_path: Path, repo: Path) -> None:
+    run(repo, "branch", "plural")
+    made = await worktrees.create(tmp_path / "state", repo)
+    assert made.branch.startswith("plural-")
+    commit(made.path, "notes.md")
+    assert await worktrees.merge(made, "Notes") == 1
+
+
+async def test_a_start_that_is_broken_off_leaves_nothing(tmp_path: Path, repo: Path) -> None:
+    class Slow(Rooms):
+        async def start(self, *_: object, **__: object) -> Room:
+            begun.set()
+            await asyncio.sleep(60)
+            raise AssertionError
+
+    class Agent:
+        def config(self, _: Choice) -> None: ...
+
+    begun = asyncio.Event()
+    ops = Operations(tmp_path / "state", Slow(["false"], warm=False), cast("AgentSetup", Agent()))
+    choice = Choice(preset="demo")
+    asked = asyncio.create_task(ops.start(repo, None, name="me", choice=choice, worktree=True))
+    await begun.wait()
+    asked.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asked
+    assert left_behind(tmp_path / "state", repo) == ([], "", 0)

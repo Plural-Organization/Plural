@@ -10,6 +10,8 @@ import asyncio
 import json
 import re
 import secrets
+import shutil
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
@@ -24,6 +26,8 @@ from plural.storage.sessions import list_sessions
 ROOT: Final = "worktrees"
 BRANCH_PREFIX: Final = "plural/"
 GIT_TIMEOUT_S: Final = 60.0
+# Writing out a large repository. The app waits three minutes for the folder and its host.
+CHECKOUT_TIMEOUT_S: Final = 110.0
 _HEADS: Final = "refs/heads/"
 NAMED: Final = 3
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -81,11 +85,13 @@ async def git(folder: Path | str, *args: str) -> tuple[int, str, str]:
     return status, out, _last_line(err)
 
 
-async def _whole(folder: Path | str, *args: str) -> tuple[int, str, str]:
+async def _whole(
+    folder: Path | str, *args: str, timeout: float = GIT_TIMEOUT_S
+) -> tuple[int, str, str]:
     """Without the repository's hooks: they are the person's programs, and run when the person
     commits, not when the daemon does."""
     try:
-        return await safe_git.git(folder, *args, timeout=GIT_TIMEOUT_S)
+        return await safe_git.git(folder, *args, timeout=timeout)
     except TimeoutError:
         raise WorktreeError("git_timeout", f"git {args[0]} took too long") from None
     except OSError as error:
@@ -166,9 +172,10 @@ async def create(state: Path, folder: Path) -> Worktree:
     base = await _checked_out(repo)
     tag = secrets.token_hex(4)
     path = state / ROOT / f"{repo.name}-{tag}"
-    branch = f"{BRANCH_PREFIX}{tag}"
+    # Git keeps branches as files: beside one named "plural" there is no room for "plural/…".
+    taken = await _resolves(repo, f"{_HEADS}{BRANCH_PREFIX.rstrip('/')}")
+    branch = f"{BRANCH_PREFIX.replace('/', '-') if taken else BRANCH_PREFIX}{tag}"
     await asyncio.to_thread(_private_dir, path.parent)
-    await _must(repo, "worktree_failed", "worktree", "add", "-b", branch, str(path), head)
     made = Worktree(
         path=str(path),
         repo=str(repo),
@@ -176,8 +183,33 @@ async def create(state: Path, folder: Path) -> Worktree:
         base=base or head,
         inside=await asyncio.to_thread(_inside, repo, folder),
     )
-    await asyncio.to_thread(_write_note, _note(state, path), made)
+    add = ("worktree", "add", "--no-checkout", "-b", branch, str(path), head)
+    write = ("checkout", "--force", "--quiet", "--no-recurse-submodules")
+    try:
+        await _must(repo, "worktree_failed", *add)
+        # By itself: stopped at the limit, `worktree add` leaves the git it started writing on.
+        status, _, err = await _whole(path, *write, timeout=CHECKOUT_TIMEOUT_S)
+        if status != 0:
+            raise WorktreeError("worktree_failed", _last_line(err) or "git checkout failed")
+        if not await asyncio.to_thread(made.workspace.is_dir):
+            raise WorktreeError(
+                "folder_not_committed",
+                f"nothing in {made.inside} is committed yet, so a worktree would not have it:"
+                " commit it first",
+            )
+        await asyncio.to_thread(_write_note, _note(state, path), made)
+    except BaseException:
+        await undo(state, made)
+        raise
     return made
+
+
+async def undo(state: Path, worktree: Worktree) -> None:
+    """Take back a worktree no session worked in yet, however far it was made."""
+    await asyncio.to_thread(shutil.rmtree, worktree.path, ignore_errors=True)
+    with suppress(WorktreeError):
+        # Twice: git locks a worktree while it is being made.
+        await _remove(state, worktree, "--force", "--force")
 
 
 def _inside(repo: Path, folder: Path) -> str:
