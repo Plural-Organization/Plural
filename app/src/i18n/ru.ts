@@ -2233,4 +2233,7 @@ export const ru: Record<string, string> = {
   "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "Эта ссылка больше не работает: она истекла или хост её сбросил. Попросите у хоста новую.",
   "The host removed you from this room.": "Хост удалил вас из этой комнаты.",
   "this room is shared in a channel: stop sharing it there first": "Комната показана в канале: сначала уберите её оттуда",
+  "{name} changed this page while your text was not saved yet.": "{name}: страница изменена, пока ваш текст ещё не был сохранён.",
+  "Show the new one": "Показать новый",
+  "Back to mine": "Вернуться к моему",
 };

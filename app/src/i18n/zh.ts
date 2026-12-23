@@ -2220,4 +2220,7 @@ export const zh: Record<string, string> = {
   "This link no longer works: it expired or the host reset it. Ask the host for a new one.": "此链接已失效：已过期或被主持人重置。请向主持人索取新链接。",
   "The host removed you from this room.": "主持人已将你移出此房间。",
   "this room is shared in a channel: stop sharing it there first": "此房间正在频道中共享：请先停止共享",
+  "{name} changed this page while your text was not saved yet.": "{name} 在你的文字尚未保存时更改了此页面。",
+  "Show the new one": "显示新版本",
+  "Back to mine": "返回我的版本",
 };

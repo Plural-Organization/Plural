@@ -7,12 +7,14 @@ import { DialogSheet } from "~/components/ui/dialog";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
 import { ConfirmDelete } from "../ConfirmDelete";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { usePhoneBack } from "~/lib/device";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
+import { changedMeanwhile, dropPage, pageDraft, pageKey, savePage, usePageDraft, writePage, type PageText } from "~/state/pageDrafts";
 import { between, idempotency, pageFrom, pageTree, PINNED_MAX, pinnedSize, trail, useContextEntries, useContextHistory, useContextSearch, type ContextScope, type PageNode } from "~/state/knowledge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -21,8 +23,9 @@ import { PageEditor } from "./context/PageEditor";
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const titled = (entry: { title: string }): string => entry.title.trim() || t("Untitled");
 const ICONS = ["📄", "📌", "📘", "📗", "📙", "🧭", "🗺️", "🧠", "💡", "✅", "⚖️", "🔑", "🔒", "🛠️", "⚙️", "🧪", "🐛", "🚀", "📦", "🗄️", "🌐", "📈", "💬", "👥", "🏷️", "📅", "⏱️", "⚠️", "❤️", "⭐"];
-// Typing is sent this long after the last key.
+// Typing is sent this long after the last key, and again this long after a hub that did not answer.
 const QUIET_MS = 700;
+const RETRY_MS = 10_000;
 
 export interface ContextPanelProps {
   organization: { id: string; name: string };
@@ -286,6 +289,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
           ) : current ? (
             <Page
               key={current.id}
+              kept={pageKey(organization.id, current.id)}
               entry={current}
               path={trail(pages ?? [], current.id)}
               fresh={open?.kind === "page" && open.fresh === true}
@@ -598,6 +602,8 @@ function Cover({ icon, editable, onPick }: { icon: string | null; editable: bool
 
 interface PageProps {
   entry: ContextEntry;
+  /** Where its unsent text is kept (state/pageDrafts). */
+  kept: string;
   path: ContextEntry[];
   fresh: boolean;
   /** The page is gone for good: the panel closes it. */
@@ -615,50 +621,60 @@ interface PageProps {
   onError: (message: string | null) => void;
 }
 
-function Page({ entry, path, fresh, channel, version, writes, archives, room, nameOf, onOpen, onSaved, onChange, onDeleted, onError }: PageProps) {
+function Page({ entry, kept, path, fresh, channel, version, writes, archives, room, nameOf, onOpen, onSaved, onChange, onDeleted, onError }: PageProps) {
   const editable = writes && entry.status !== "archived";
-  const [title, setTitle] = useState(entry.title);
-  const [icon, setIcon] = useState(entry.icon ?? null);
-  const [state, setState] = useState<"saved" | "waiting" | "saving" | "failed">("saved");
+  const stored = usePageDraft(kept);
+  // Text for a page that may no longer be changed waits until it may.
+  const draft = editable ? stored : null;
+  const conflict = draft !== null && changedMeanwhile(draft, entry);
+  const { title, body, icon = null } = { ...entry, ...draft?.mine };
   const [versions, setVersions] = useState(false);
   const [looking, setLooking] = useState<ContextRevision | null>(null);
   const [removing, setRemoving] = useState(false);
   const editor = useRef<Editor | null>(null);
-  const waiting = useRef<ContextChange>({});
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const body = useRef(entry.body);
+  const latest = useRef(entry);
+  latest.current = entry;
+  const going = useRef(Promise.resolve());
 
-  const flush = useCallback(async () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    const update = waiting.current;
-    waiting.current = {};
-    if (Object.keys(update).length === 0) return;
-    setState("saving");
-    try {
-      onSaved(await hub().changeContext(entry.id, update));
-      setState(Object.keys(waiting.current).length > 0 ? "waiting" : "saved");
-    } catch (error) {
-      waiting.current = { ...update, ...waiting.current };
-      setState("failed");
-      onError(reason(error));
-    }
-  }, [entry.id, onSaved, onError]);
+  const save = useCallback(
+    (over = false): Promise<void> =>
+      (going.current = going.current.then(() =>
+        savePage(
+          kept,
+          latest.current,
+          hub().changeContext,
+          (saved) => {
+            latest.current = saved;
+            // Drawn before the draft goes: the page would otherwise show the text from before for a moment.
+            flushSync(() => onSaved(saved));
+          },
+          over,
+        ),
+      )),
+    [kept, onSaved],
+  );
+  const typed = (text: PageText) => writePage(kept, latest.current, text);
 
-  const typed = (update: ContextChange) => {
-    waiting.current = { ...waiting.current, ...update };
-    setState("waiting");
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), QUIET_MS);
-  };
-
-  // What is still waiting goes out when the page closes.
-  useEffect(() => () => void flush(), [flush]);
-  // Somebody else renamed it: take their title, unless this person is typing one.
+  const problem = draft?.problem ?? null;
   useEffect(() => {
-    if (!("title" in waiting.current)) setTitle(entry.title);
-    if (!("icon" in waiting.current)) setIcon(entry.icon ?? null);
-  }, [entry.title, entry.icon]);
+    if (draft === null || draft.saving || conflict) return;
+    const status = (problem as { status?: number } | null)?.status ?? 0;
+    // What the hub refused it refuses again, until the text is another one.
+    if (problem !== null && status > 0 && status < 500) return;
+    const timer = setTimeout(() => void save(), problem === null ? QUIET_MS : RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [draft, conflict, problem, save]);
+  useEffect(() => {
+    if (problem === null) return;
+    onError(reason(problem));
+    return () => {
+      if (pageDraft(kept)?.problem == null) onError(null);
+    };
+  }, [problem, kept, onError]);
+  // What is still waiting goes out when the page closes.
+  const mayWrite = useRef(editable);
+  mayWrite.current = editable;
+  useEffect(() => () => void (mayWrite.current && save()), [save]);
 
   const history = useContextHistory(versions ? entry.id : null, version + entry.version);
   const pinTooBig = !entry.pinned && entry.title.length + entry.body.length > room;
@@ -666,7 +682,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
   const ready = useCallback((made: Editor) => {
     editor.current = made;
   }, []);
-  const settle = (then: ContextChange) => void flush().then(() => onChange(then));
+  const settle = (then: ContextChange) => void save().then(() => onChange(then));
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -688,7 +704,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
             </li>
           </ol>
           <span className="me-1 shrink-0 text-2xs text-muted-foreground" aria-live="polite">
-            {state === "saving" || state === "waiting" ? t("Saving…") : state === "failed" ? t("Not saved") : ""}
+            {draft === null ? "" : conflict || problem !== null ? t("Not saved") : t("Saving…")}
           </span>
           {entry.status === "active" && writes ? (
             <Button size="icon-sm" variant="ghost" disabled={pinTooBig} title={entry.pinned ? t("Unpin: agents find it by search") : pinTooBig ? t("Not enough room among pinned pages") : t("Pin: every agent reads it in whole")} aria-pressed={entry.pinned} onClick={() => settle({ pinned: !entry.pinned })}>
@@ -713,6 +729,34 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
             </Button>
           ) : null}
         </header>
+
+        {conflict ? (
+          <div role="alert" className="mx-auto mt-1 flex w-[calc(100%-3rem)] max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
+            <span className="min-w-0 grow basis-48">{t("{name} changed this page while your text was not saved yet.", { name: nameOf(entry.updated_by) })}</span>
+            <Button size="sm" variant="ghost" aria-pressed={looking !== null} onClick={() => setLooking(looking === null ? { ...entry, edited_by: entry.updated_by, edited_at: entry.updated_at } : null)}>
+              {looking === null ? t("Show the new one") : t("Back to mine")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setLooking(null);
+                dropPage(kept);
+              }}
+            >
+              {t("Drop mine, show the new one")}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setLooking(null);
+                void save(true);
+              }}
+            >
+              {t("Replace it with mine")}
+            </Button>
+          </div>
+        ) : null}
 
         {entry.status === "proposed" ? (
           <div className="mx-auto mt-1 flex w-[calc(100%-3rem)] max-w-3xl items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
@@ -771,7 +815,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
                   <Button size="sm" variant="ghost" onClick={() => setLooking(null)}>
                     {t("Back to the page")}
                   </Button>
-                  {editable ? (
+                  {editable && looking.version !== entry.version ? (
                     <Button
                       size="sm"
                       onClick={() => {
@@ -795,20 +839,14 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
                 <Cover
                   icon={icon}
                   editable={editable}
-                  onPick={(picked) => {
-                    setIcon(picked);
-                    typed({ icon: picked });
-                  }}
+                  onPick={(picked) => typed({ icon: picked })}
                 />
                 <Title
                   value={title}
                   editable={editable}
                   autoFocus={fresh}
                   onDown={focusBody}
-                  onChange={(value) => {
-                    setTitle(value);
-                    typed({ title: value });
-                  }}
+                  onChange={(value) => typed({ title: value })}
                 />
                 <p className="mt-1 mb-5 text-xs text-muted-foreground">
                   {t("Added by {name}", { name: nameOf(entry.created_by) })} · {when(entry.created_at)}
@@ -816,15 +854,13 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
                   {entry.version > 1 ? ` · ${t("changed by {name}", { name: nameOf(entry.updated_by) })} · ${when(entry.updated_at)}` : ""}
                 </p>
                 <PageEditor
-                  body={entry.body}
+                  body={body}
                   editable={editable}
                   channel={channel}
                   onReady={ready}
                   onLeaveTop={() => document.querySelector<HTMLTextAreaElement>("textarea[data-page-title]")?.focus()}
                   onChange={(markdown) => {
-                    if (markdown === body.current) return;
-                    body.current = markdown;
-                    typed({ body: markdown });
+                    if (markdown !== (pageDraft(kept)?.mine.body ?? latest.current.body)) typed({ body: markdown });
                   }}
                   onError={onError}
                 />
@@ -844,7 +880,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
               <ul className="flex flex-col gap-0.5">
                 {history.map((revision) => (
                   <li key={revision.version}>
-                    <button type="button" onClick={() => setLooking(revision.version === entry.version ? null : revision)} className={cn("flex w-full flex-col rounded-md px-2.5 py-1.5 text-start", (looking?.version ?? entry.version) === revision.version ? "bg-accent" : "hover:bg-accent/60")}>
+                    <button type="button" onClick={() => setLooking(revision.version === entry.version && !conflict ? null : revision)} className={cn("flex w-full flex-col rounded-md px-2.5 py-1.5 text-start", (looking?.version ?? entry.version) === revision.version ? "bg-accent" : "hover:bg-accent/60")}>
                       <span className="flex items-center justify-between text-sm font-medium">
                         {t("Version {n}", { n: revision.version })}
                         {revision.version === entry.version ? <span className="text-2xs font-normal text-muted-foreground">{t("Current")}</span> : null}
