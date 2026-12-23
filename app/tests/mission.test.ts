@@ -28,6 +28,8 @@ describe("keepPlaces", () => {
 describe("mission store", () => {
   afterEach(() => {
     setTargets([]);
+    // What is pending ends on the clock it was started with.
+    vi.runOnlyPendingTimers();
     vi.useRealTimers();
   });
 
