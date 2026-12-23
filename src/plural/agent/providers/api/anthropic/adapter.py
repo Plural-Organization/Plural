@@ -2,7 +2,6 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Iterable
 from typing import Final, Literal, cast
-from urllib.parse import urlparse
 
 import anthropic
 from anthropic import AsyncAnthropic, omit
@@ -47,6 +46,7 @@ from plural.agent.providers.base import (
     no_connection,
     retry_after_s,
 )
+from plural.agent.providers.preset import is_anthropic
 from plural.agent.providers.windows import WINDOW_RETRY_S
 from plural.protocol.models import Usage
 
@@ -75,12 +75,6 @@ _STOP_REASONS: Final[dict[str, StopReason]] = {
 }
 
 
-def _is_anthropic(base_url: str) -> bool:
-    """Whether the address is Anthropic's own, by its host, not by a substring of the address."""
-    host = urlparse(base_url).hostname or ""
-    return host == "anthropic.com" or host.endswith(".anthropic.com")
-
-
 # A run waits for the answer, so a slow one goes without.
 WINDOW_TIMEOUT_S: Final = 5.0
 
@@ -105,7 +99,7 @@ class AnthropicProvider:
         self._window: int | None = None
         self._window_asked = False
         self._window_retry = 0.0
-        self._own = base_url is None or _is_anthropic(base_url)
+        self._own = base_url is None or is_anthropic(base_url)
         # Anthropic reads a PDF itself; a service that only speaks its API may not.
         self.supports_documents = self._own
 

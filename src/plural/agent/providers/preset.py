@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from typing import Final, Literal, get_args
+from urllib.parse import urlparse
 
 from plural.agent.providers.base import Effort
 
@@ -22,6 +23,12 @@ CLI_ADAPTERS: Final[tuple[CliAdapter, ...]] = get_args(CliAdapter)
 Adapter = Literal["fake", "anthropic", "openai"] | CliAdapter
 Connection = Literal["api_key", "oauth", "local"]
 EFFORTS: Final[tuple[Effort, ...]] = get_args(Effort)
+
+
+def is_anthropic(base_url: str) -> bool:
+    """Whether the address is Anthropic's own, by its host, not by a substring of the address."""
+    host = urlparse(base_url).hostname or ""
+    return host == "anthropic.com" or host.endswith(".anthropic.com")
 
 
 @dataclass(frozen=True, slots=True)

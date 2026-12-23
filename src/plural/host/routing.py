@@ -13,7 +13,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from plural.agent.providers.base import LLMProvider
-from plural.agent.providers.preset import CLI_ADAPTERS
+from plural.agent.providers.preset import CLI_ADAPTERS, is_anthropic
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError, build_provider, provider_secrets, resolve_api_key
 
@@ -43,6 +43,8 @@ def fast_settings(settings: HostSettings, environ: Mapping[str, str]) -> HostSet
         return None
     match provider:
         case "anthropic":
+            if settings.base_url is not None and not is_anthropic(settings.base_url):
+                return None  # another vendor's models behind Anthropic's API
             return settings.model_copy(update={"model": ANTHROPIC_FAST})
         case "openai":
             model = _openai_fast(settings.base_url)

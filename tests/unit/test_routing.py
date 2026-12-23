@@ -42,6 +42,14 @@ def test_the_fast_role_uses_a_cheaper_model_the_host_can_reach(
             HostSettings(provider="openai", model="x", base_url="https://openrouter.ai/api/v1"),
             NO_ENV,
         ),
+        (
+            HostSettings(
+                provider="anthropic",
+                model="MiniMax-M2.7",
+                base_url="https://api.minimax.io/anthropic",
+            ),
+            NO_ENV,
+        ),
         (HostSettings(provider="claude_code"), NO_ENV),
         (HostSettings(provider="fake"), NO_ENV),
     ],
