@@ -1713,11 +1713,14 @@ export function App() {
         initial={shared}
         joinedRooms={joinedList.map((item) => item.room)}
         onJoin={(read, name) => {
-          addJoined(read.link, name);
-          if (browser) rememberName(name);
           clearShared();
           setJoining(false);
           setProblem(null);
+          const own = hosted.find((entry) => entry.room === read.link.room);
+          // The link of a session that runs here: as one joined it would hide the person's own.
+          if (own !== undefined) return void open(own.folder, own.room);
+          addJoined(read.link, name);
+          if (browser) rememberName(name);
           // A room joined by a link is listed among one's own, not in a channel.
           chooseOrganization(null);
           openJoined(read.link.room);

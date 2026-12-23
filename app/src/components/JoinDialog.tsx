@@ -44,7 +44,6 @@ export function JoinDialog({
     setText("");
     setTouched(false);
     setFromClipboard(false);
-    setWho((current) => current || name);
     if (initial !== "") {
       setText(initial);
       return;
@@ -61,7 +60,12 @@ export function JoinDialog({
         }
       })
       .catch(() => undefined);
-  }, [open, name, initial]);
+  }, [open, initial]);
+
+  // The account's name can come in while the form is open; what was typed stays.
+  useEffect(() => {
+    if (open) setWho((current) => current || name);
+  }, [open, name]);
 
   const read = useMemo<{ ok: ReadLink } | { error: string } | null>(() => {
     if (text.trim() === "") return null;
