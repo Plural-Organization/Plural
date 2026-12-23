@@ -15,7 +15,7 @@ Each service shows what to do in it first (Telegram: [@BotFather](https://t.me/B
 
 1. Add a service and save. The status shows *Connected* with the bot's name.
 2. Press **Open Telegram** (or, on Discord, **Open Discord**) next to the code. Telegram opens the private chat with the bot: press *Start*, and you are its owner. Discord has no such link, so send `/pair <code>` there. *Add another owner* shows a new code. A code works once and for ten minutes, and only the settings and `plural bridge pair` make one. Removing an owner also unlinks their private chat.
-3. Start `plural` in a project folder as usual.
+3. Start a session as usual, in an app or with `plural host`.
 
 That is all for yourself. In your private chat with the bot, write to it: it follows the session running on your computer by itself, and moves to the next one when that session ends. With several sessions running it asks which. To share a session with a group, press **Add to a group or server** (it adds the bot with the right permissions), then send `/link` there and pick the session.
 
@@ -39,7 +39,7 @@ An owner's private chat with the bot gets a message for sessions that chat does 
 - Each service runs one bot, and the bot serves every chat it is in. Telegram and Discord can run side by side, and a session can be followed from both.
 - A chat follows one session at a time. A private chat with an owner follows the running session by itself. In a Telegram group with topics, each topic is a chat of its own, so one group can follow several sessions, a topic each. On Discord a channel (or a thread, which is a channel of its own) is a chat.
 - Several chats can follow the same session, and the desktop and web apps keep working alongside them. What happens in the session shows up in every chat that follows it, whoever asked.
-- A link survives restarts: when the session's host stops, the chat says so, and when `plural -c` brings the session back, the chat follows it again on its own.
+- A link survives restarts: when the session's host stops, the chat says so, and when you open the session again, the chat follows it again on its own.
 
 ## Who can do what
 

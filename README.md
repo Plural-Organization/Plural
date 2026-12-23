@@ -43,7 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/ins
 
 it downloads the latest `Plural-Code-<arch>.dmg`, checks its checksum and copies `Plural.app` to `/Applications` (or `~/Applications`). the app is not notarized yet, and a file saved by `curl` has no quarantine mark, so macos does not stop it the way it stops one downloaded in a browser.
 
-**linux, and windows through wsl.** install the engine and work in the [web app](https://plrl.host/app):
+**windows and linux.** the desktop app is on the [releases page](https://github.com/Plural-Organization/Plural/releases/latest): an installer for windows, a `.deb` and an AppImage for linux. see [download](desktop/README.md#download) for what each needs.
+
+**command line and web app.** on macos, linux or wsl, install the engine and work in the [web app](https://plrl.host/app):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh
@@ -51,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/ins
 
 ## quick start
 
-1. open the Mac app, or [plrl.host/app](https://plrl.host/app) after linking your computer with `plural login`.
+1. open the desktop app, or [plrl.host/app](https://plrl.host/app) after linking your computer with `plural login`.
 2. start a room in a project folder, with the agent you choose.
 3. share it to a channel of your organization, or send its link. you let in whoever comes by link.
 
@@ -62,7 +64,7 @@ a guest needs nothing installed: the room link opens in a browser. details on pr
 | part | where | what it does |
 | --- | --- | --- |
 | host | `src/plural/` | runs the agent on your computer and decides what it may do and what leaves the machine |
-| apps | `app/`, `desktop/` | one UI for the browser and the Mac |
+| apps | `app/`, `desktop/` | one UI for the browser and the desktop |
 | client and protocol | `client/`, `src/plural/protocol/` | the typed wire contract and the shared logic |
 | hub and relay | our service | organizations, channels, chat and context; the relay carries room traffic and stores none of it |
 

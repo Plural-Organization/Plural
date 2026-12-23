@@ -4,7 +4,7 @@ The desktop app for [Plural](https://plrl.host), the shared coding-agent room.
 
 ![A Plural Code session: the conversation with the agent, a file edit as a diff, and the sidebar of projects](docs/images/session.png)
 
-Plural lets a team work with one coding agent together. The host runs a session on their computer, in a project folder. Teammates join with a link. Everyone prompts the same agent (Claude Code, Codex, or a model behind an API key) and sees the same work as it happens, and the host approves what the agent may change. Plural Code is the desktop client for this: it hosts sessions on your Mac, joins sessions other people host, and keeps an eye on all of them at once.
+Plural lets a team work with one coding agent together. The host runs a session on their computer, in a project folder. Teammates join with a link. Everyone prompts the same agent (Claude Code, Codex, or a model behind an API key) and sees the same work as it happens, and the host approves what the agent may change. Plural Code is the desktop client for this: it hosts sessions on your computer, joins sessions other people host, and keeps an eye on all of them at once.
 
 It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout and UI primitives are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT License, see [../app/THIRD_PARTY_NOTICES.md](../app/THIRD_PARTY_NOTICES.md)). The sessions themselves run in Plural's engine, `plural`.
 
@@ -130,11 +130,9 @@ The token count under the message box opens what the session spent: tokens in an
 
 ![The usage popover with spending by model and by sub-agent](docs/images/usage.png)
 
-### Join and teams
+### Join a session
 
 ![The join dialog with a pasted link and its preview](docs/images/join.png)
-
-![The team dialog: join a team with an invite code or create one](docs/images/team.png)
 
 ### Settings and themes
 
@@ -150,7 +148,7 @@ More on each feature in [docs/features.md](docs/features.md).
 
 ### Prerequisites
 
-- macOS. The app is built and tested on macOS for now; the code has Windows and Linux branches, but they are not packaged or tested.
+- macOS, Windows or Linux. What Windows and Linux do not have yet is under [Download](#download).
 - Node.js 22 or newer.
 - Plural's engine, `plural`. Either install Plural:
 
