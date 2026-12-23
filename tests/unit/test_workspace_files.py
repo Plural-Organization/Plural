@@ -1,9 +1,13 @@
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
 from tests.system_env import full_disk, unix_only
 
+from plural.storage import workspace_files
 from plural.storage.workspace_files import SHOWN_BYTES, NotShown, read_in, write_in
 
 
@@ -140,3 +144,29 @@ def test_a_file_a_change_would_damage_has_no_version(tmp_path: Path) -> None:
     (tmp_path / "old.txt").write_bytes(b"caf\xe9\n")
     assert read_in(tmp_path, "big.txt").version is None
     assert read_in(tmp_path, "old.txt").version is None
+
+
+def test_of_two_that_save_one_version_at_once_the_second_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.md").write_text("old")
+    version = read_in(tmp_path, "a.md").version
+    assert version is not None
+    write, both = workspace_files.write_file, threading.Barrier(2)
+
+    def slowly(path: Path, data: bytes) -> None:
+        # Where the other one would be let in, if it could.
+        with suppress(threading.BrokenBarrierError):
+            both.wait(0.3)
+        write(path, data)
+
+    def save(text: str) -> str:
+        try:
+            write_in(tmp_path, "a.md", text, version)
+        except NotShown as refused:
+            return refused.code
+        return "saved"
+
+    monkeypatch.setattr(workspace_files, "write_file", slowly)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(save, ("one", "two"))) == ["file_changed", "saved"]

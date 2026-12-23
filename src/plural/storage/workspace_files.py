@@ -3,6 +3,7 @@ its host changed it there."""
 
 import hashlib
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -15,6 +16,8 @@ SHOWN_BYTES: Final = 512 * 1024
 MAX_MATCHES: Final = 50
 # shortcut: a file past this many others is not found by name, raise it if folders get larger
 MAX_WALKED: Final = 200_000
+# shortcut: one for every file, a lock for each if saves ever wait on a slow disk
+_saving: Final = threading.Lock()
 SKIPPED: Final = frozenset({".git", ".hg", ".venv", "node_modules", "__pycache__"})
 
 
@@ -82,10 +85,12 @@ def write_in(workspace: Path, path: str, text: str, version: str) -> str:
         raise NotShown("no_file", "the folder has no such file")
     if _denied(root, target):
         raise NotShown("protected", "this file is protected and not changed")
-    if _version(target.read_bytes()) != version:
-        raise NotShown("file_changed", "the file changed after it was opened")
     data = text.encode()
-    write_file(target, data)
+    # Two that save the same version at once: the second is told.
+    with _saving:
+        if _version(target.read_bytes()) != version:
+            raise NotShown("file_changed", "the file changed after it was opened")
+        write_file(target, data)
     return _version(data)
 
 
