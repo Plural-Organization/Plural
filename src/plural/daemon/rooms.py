@@ -356,15 +356,30 @@ class Rooms:
             process = await self._spawn(arguments)
         except OSError as error:
             raise RoomError("host_missing", f"could not run {self._command[0]}: {error}") from error
-        assert process.stdout is not None
+        try:
+            return await self._greet(process, folder, title, agent, takeover, organization, local)
+        except BaseException:
+            # Also when whoever asked is gone (a phone that lost its connection): nobody would
+            # know this host, and it holds the session.
+            await self._stop(process)
+            raise
+
+    async def _greet(
+        self,
+        process: asyncio.subprocess.Process,
+        folder: Path,
+        title: str | None,
+        agent: AgentConfig | None,
+        takeover: str | None,
+        organization: str | None,
+        local: bool,
+    ) -> Room:
+        """The room of a host that was just started, once it is ready and runs its agent."""
         try:
             ready = await asyncio.wait_for(
                 self._read_ready(process), TAKEOVER_TIMEOUT_S if takeover else READY_TIMEOUT_S
             )
-        except (TimeoutError, RoomError) as error:
-            await self._stop(process)
-            if isinstance(error, RoomError):
-                raise
+        except TimeoutError as error:
             raise RoomError("host_timeout", "the host did not start in time") from error
         room = Room(
             room=str(ready["room"]),
@@ -381,11 +396,7 @@ class Rooms:
         )
         room.control.on_links = room.readdress
         if agent is not None:
-            try:
-                room.agent = await room.control.configure(agent)
-            except RoomError:
-                await self._stop(process)
-                raise
+            room.agent = await room.control.configure(agent)
         self._rooms[room.room] = room
         room.watcher = asyncio.create_task(self._forget_when_done(room))
         return room

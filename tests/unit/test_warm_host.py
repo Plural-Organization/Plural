@@ -1,11 +1,13 @@
 import asyncio
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
 
 from plural.daemon import rooms as rooms_module
 from plural.daemon.rooms import Rooms
+from plural.host.control import AgentConfig
 
 # `warm` waits for one line of arguments and then is the host; `host` is a cold start.
 FAKE = """
@@ -80,3 +82,34 @@ def test_a_computer_with_little_memory_keeps_no_idle_host(
 def test_the_memory_reading_is_the_real_one() -> None:
     memory = rooms_module.memory_bytes()
     assert memory is None or memory > 2**30
+
+
+# Says it is ready or stays silent, never answers, and leaves a file when its stdin ends.
+STUCK = """
+import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+if "ready" in sys.argv:
+    print(json.dumps({"type": "ready", "room": "r_1", "guest_link": "g", "host_link": "h"}),
+          flush=True)
+(here / "started").touch()
+sys.stdin.read()
+(here / "ended").touch()
+"""
+
+
+@pytest.mark.parametrize("title", ["silent", "ready"])
+async def test_a_host_nobody_waits_for_any_more_is_stopped(tmp_path: Path, title: str) -> None:
+    script = tmp_path / "stuck.py"
+    script.write_text(STUCK)
+    rooms = Rooms([sys.executable, str(script)], warm=False)
+    agent = AgentConfig(preset="demo")
+    asked = asyncio.create_task(rooms.start(tmp_path, title, agent=agent))
+    async with asyncio.timeout(10):
+        while not await asyncio.to_thread((tmp_path / "started").exists):
+            await asyncio.sleep(0.02)
+    await asyncio.sleep(0.1)
+    asked.cancel()
+    with suppress(asyncio.CancelledError):
+        await asked
+    assert await asyncio.to_thread((tmp_path / "ended").exists)
+    assert rooms.listing() == []
