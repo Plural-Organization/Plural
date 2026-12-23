@@ -111,3 +111,19 @@ test("a room's link somebody has just opened asks the host only when the pass of
   expect(await hellos(opened, {})).toMatchObject([{ token: "old" }]);
   expect(await hellos(opened, { token: REMOVED })).toMatchObject([{ token: "old" }, { token: null, join: "code" }]);
 });
+
+test("what was being written and who was typing is taken anew after a break", () => {
+  const known = new Projection();
+  known.ready = true;
+  known.streaming = { m_1: "first drain the queue, " };
+  known.typing = new Set(["p_ann"]);
+  const client = new SessionClient(link, { name: "Me", client: CLIENT, projection: known });
+  const hear = (type: string, payload: object) => client["absorb"]({ v: 1, id: "e", kind: "evt", type, payload } as never);
+  hear("session.welcome", { room: "r_1", token: "t", participant: { id: "p_me" }, base_policy: [], agent: "" });
+  // All that a host before 0.4.15 says.
+  expect([...known.typing]).toEqual([]);
+  hear("session.live", { streaming: { m_1: "first drain the queue, then check the backup, " }, typing: ["p_bob"] });
+  hear("message.delta", { message_id: "m_1", text: "and migrate.", thinking: false });
+  expect(known.streaming).toEqual({ m_1: "first drain the queue, then check the backup, and migrate." });
+  expect([...known.typing]).toEqual(["p_bob"]);
+});

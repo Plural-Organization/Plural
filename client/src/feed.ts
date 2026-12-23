@@ -328,6 +328,11 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
         ...feed,
         items: [...feed.items, { kind: "assistant", id: event.message_id, text: "", streaming: true }],
       };
+    case "session.live":
+      return {
+        ...feed,
+        items: feed.items.map((item) => (item.kind === "assistant" && item.streaming ? { ...item, text: event.streaming[item.id] ?? item.text } : item)),
+      };
     case "message.delta": {
       if (event.thinking) {
         return feed;

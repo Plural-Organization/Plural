@@ -654,6 +654,14 @@ class SessionSnapshot(TransientEvent):
     typing: tuple[str, ...] = ()
 
 
+class SessionLive(TransientEvent):
+    """What the events replayed after `since` leave out: replies being written and who is typing."""
+
+    type: Literal["session.live"] = "session.live"
+    streaming: dict[str, str] = Field(default_factory=dict[str, str])
+    typing: tuple[str, ...] = ()
+
+
 class InviteCreated(TransientEvent):
     type: Literal["invite.created"] = "invite.created"
     code: str
@@ -841,6 +849,7 @@ Event = Annotated[
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised,

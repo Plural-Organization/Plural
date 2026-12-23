@@ -14,7 +14,7 @@ from plural.client.projection import Projection
 from plural.protocol.codec import ProtocolError, decode_event, decode_record
 from plural.protocol.commands import ClientInfo, Command, HubProof, SessionHello
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
-from plural.protocol.events import Event, JoinRefused, SessionSnapshot, SessionWelcome
+from plural.protocol.events import Event, JoinRefused, SessionLive, SessionSnapshot, SessionWelcome
 
 INITIAL_DELAY_S: Final = 0.25
 MAX_DELAY_S: Final = 2.0
@@ -172,6 +172,8 @@ class SessionClient:
                 self.projection.base_policy = base
             case SessionSnapshot(state=state, streaming=streaming):
                 self.projection.load(state, streaming)
+            case SessionLive(streaming=streaming):
+                self.projection.streaming = dict(streaming)
             case _:
                 self.projection.observe(event)
         return event

@@ -84,6 +84,11 @@ export class Projection {
   }
 
   observe(event: Event): void {
+    if (event.type === "session.live") {
+      this.streaming = { ...event.streaming };
+      this.typing = new Set(event.typing);
+      return;
+    }
     if (event.type === "context.compacting") {
       this.compacting = { tokens: event.tokens_before, since: Date.now() };
       return;

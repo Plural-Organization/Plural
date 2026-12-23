@@ -257,6 +257,9 @@ export class SessionClient implements Session {
         this.projection.basePolicy = event.base_policy;
         this.projection.agent = event.agent;
         this.projection.sandbox = event.sandbox ?? false;
+        // Who stopped typing while this was away is never told; who types now comes after this, but not from a host
+        // before 0.4.15 when only the missed events are asked for.
+        this.projection.typing.clear();
         break;
       case "session.snapshot":
         this.projection.load(withDefaults(event.state), event.streaming, event.typing);

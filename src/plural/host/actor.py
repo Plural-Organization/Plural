@@ -297,6 +297,7 @@ from plural.protocol.events import (
     RunEnded,
     RunStarted,
     SessionForked,
+    SessionLive,
     SessionSnapshot,
     SessionSwitch,
     SessionWelcome,
@@ -1830,6 +1831,10 @@ class SessionActor:
             return
         for record in missed:
             self._publisher.deliver_record(connection, record)
+        self._publisher.deliver(
+            connection,
+            SessionLive(streaming=dict(self._streaming), typing=tuple(self._typing)),
+        )
 
     def _room_link_event(self, client_request_id: str | None = None) -> InviteCreated:
         return InviteCreated(

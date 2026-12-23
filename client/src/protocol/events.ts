@@ -308,6 +308,7 @@ export interface EventsSchema {
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised;
@@ -1909,6 +1910,19 @@ export interface TranscriptEntry {
   via: string | null;
 }
 /**
+ * What the events replayed after `since` leave out: replies being written and who is typing.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "SessionLive".
+ */
+export interface SessionLive {
+  streaming: {
+    [k: string]: string;
+  };
+  type: "session.live";
+  typing: string[];
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "InviteCreated".
  */
@@ -2040,6 +2054,7 @@ export interface EventRecord {
     | AttachmentAdded
     | SessionWelcome
     | SessionSnapshot
+    | SessionLive
     | InviteCreated
     | ImportLinkShown
     | ErrorRaised;

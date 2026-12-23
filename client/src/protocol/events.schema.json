@@ -1760,6 +1760,7 @@
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
               "session.forked": "#/$defs/SessionForked",
               "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
+              "session.live": "#/$defs/SessionLive",
               "session.pending": "#/$defs/JoinPending",
               "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
               "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -2065,6 +2066,9 @@
             },
             {
               "$ref": "#/$defs/SessionSnapshot"
+            },
+            {
+              "$ref": "#/$defs/SessionLive"
             },
             {
               "$ref": "#/$defs/InviteCreated"
@@ -4198,6 +4202,35 @@
       ],
       "type": "object"
     },
+    "SessionLive": {
+      "description": "What the events replayed after `since` leave out: replies being written and who is typing.",
+      "properties": {
+        "streaming": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "session.live",
+          "default": "session.live",
+          "type": "string"
+        },
+        "typing": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "streaming",
+        "typing"
+      ],
+      "type": "object"
+    },
     "SessionSnapshot": {
       "properties": {
         "state": {
@@ -5443,6 +5476,7 @@
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
           "session.forked": "#/$defs/SessionForked",
           "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
+          "session.live": "#/$defs/SessionLive",
           "session.pending": "#/$defs/JoinPending",
           "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
           "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -5748,6 +5782,9 @@
         },
         {
           "$ref": "#/$defs/SessionSnapshot"
+        },
+        {
+          "$ref": "#/$defs/SessionLive"
         },
         {
           "$ref": "#/$defs/InviteCreated"

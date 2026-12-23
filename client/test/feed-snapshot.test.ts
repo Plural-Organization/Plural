@@ -19,3 +19,13 @@ describe("a second snapshot", () => {
     expect(second.items).toHaveLength(1);
   });
 });
+
+test("after a break an answer in progress is shown as the host has it, and goes on from there", () => {
+  const projection = new Projection();
+  const hear = (feed: ReturnType<typeof emptyFeed>, event: object) => absorb(feed, event as Event, projection);
+  let feed = hear(emptyFeed(), { type: "message.started", run_id: "r", message_id: "m_1" });
+  feed = hear(feed, { type: "message.delta", message_id: "m_1", text: "first drain, ", thinking: false });
+  feed = hear(feed, { type: "session.live", streaming: { m_1: "first drain, then back up, " }, typing: [] });
+  feed = hear(feed, { type: "message.delta", message_id: "m_1", text: "and migrate.", thinking: false });
+  expect(feed.items).toMatchObject([{ id: "m_1", text: "first drain, then back up, and migrate.", streaming: true }]);
+});

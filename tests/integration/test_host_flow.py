@@ -39,6 +39,7 @@ from plural.protocol.events import (
     PromptAccepted,
     ProposalCreated,
     RunEnded,
+    SessionLive,
     SessionSnapshot,
     SessionWelcome,
     ToolEnded,
@@ -283,6 +284,31 @@ async def test_someone_who_missed_very_much_gets_the_session_as_it_is(
         await connect(host, again, SessionHello(client=CLIENT, token=host.host_token, since=since))
         await eventually(lambda again=again: len(again.sent) >= 3)
         assert (again.first(SessionSnapshot) is not None) is whole
+
+
+async def test_reconnect_gives_what_is_written_and_typed_now(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    welcome = await connect(
+        host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia")
+    )
+    send(host, guest, TypingSet(typing=True))
+    await eventually(lambda: owner.first(ParticipantTyping) is not None)
+    host.actor._streaming["m_1"] = "half an answer"  # pyright: ignore[reportPrivateUsage]
+    host.inbox.put(Disconnected(owner))
+    again = MemoryConnection("c_host_2")
+    await connect(
+        host,
+        again,
+        SessionHello(client=CLIENT, token=host.host_token, since=host.actor.state.last_seq),
+    )
+    await eventually(lambda: again.first(SessionLive) is not None)
+    live = again.first(SessionLive)
+    assert live is not None
+    assert live.streaming == {"m_1": "half an answer"}
+    assert live.typing == (welcome.participant.id,)
 
 
 async def test_a_short_disconnect_does_not_write_leave_and_join_events(host: Host) -> None:
