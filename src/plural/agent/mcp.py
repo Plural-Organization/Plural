@@ -700,6 +700,9 @@ class McpHub:
         try:
             if server.parked:
                 await self._wake(server)
+            elif server.task is not None:
+                # Another call of the same moment may have just started it.
+                await server.up.wait()
             if server.client is None or server.status is not McpStatus.READY:
                 raise ToolError(f"the {server_name} MCP server is not connected")
             try:
