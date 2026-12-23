@@ -368,6 +368,8 @@ async def test_a_connection_that_drops_on_the_way_does_not_end_a_takeover(
         # The command arrived, the word that it did was lost with the connection.
         if self is taking._client and command.type not in lost:  # pyright: ignore[reportPrivateUsage]
             lost.add(command.type)
+            assert self._wire is not None  # pyright: ignore[reportPrivateUsage]
+            await self._wire.close()  # pyright: ignore[reportPrivateUsage]
             raise ConnectionError("connection closed")
 
     taking = Takeover(link_for(room, alia), room.settings("Alia"))
