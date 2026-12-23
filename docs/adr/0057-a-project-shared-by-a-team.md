@@ -148,8 +148,9 @@ A person who took a task may give it to their coordinator of ADR 0056, which spl
 | 6 | `@Plural` as the coordinator | the same evaluation set as slice 5 |
 | 6a | "sort the tasks out" | on a list of a hundred with known duplicates and finished ones, nothing is closed that should not be |
 | 7 | the connector: sign-in, `channel_list`, `task_list`, `task_create`, a link to a task | with the computer off, a task made in the Claude app and in Claude Code is in the channel, and its link opens it in Plural |
+| 8 | reviewing a change by seeing it (ADR 0059): what changed, the page, comments on it | a colleague reviews a change to the front end inside Plural without fetching the branch |
 
-Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056; slices 6a and 7 need only 1 to 4, so they may come before the coordinators.
+Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056; slices 6a, 7 and 8 need only 1 to 4, so they may come before the coordinators.
 
 ## Open
 

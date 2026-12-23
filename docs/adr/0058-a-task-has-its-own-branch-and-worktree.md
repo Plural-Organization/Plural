@@ -49,6 +49,8 @@ A session can already work in a worktree of its own (ADR 0044). It was made for 
 4. a pull request is opened with the person's `gh` when it is signed in, else the page to open one is offered;
 5. the task goes to `review` with the link.
 
+How a reviewer sees the change, with a description of what is different, is ADR 0059.
+
 What reviewers ask for is done in the same thread, worktree and branch, and "Send" pushes again. Tests are not run by us here: the repository's own checks are what counts.
 
 ### The end
