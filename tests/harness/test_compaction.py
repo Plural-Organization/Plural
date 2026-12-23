@@ -13,7 +13,7 @@ from plural.agent.context.compaction import (
     extract_summary,
 )
 from plural.agent.context.meter import estimate_tokens
-from plural.agent.loop.events import AgentEvent, Compacted, MessageEnd, RunEnd
+from plural.agent.loop.events import AgentEvent, Compacted, Compacting, MessageEnd, RunEnd
 from plural.agent.loop.hooks import NoHooks
 from plural.agent.loop.loop import FALLBACK_WINDOW, AgentLoop, LoopLimits
 from plural.agent.loop.messages import (
@@ -225,6 +225,24 @@ async def test_abort_while_summarizing_ends_the_run(tmp_path: Path) -> None:
     events = await asyncio.wait_for(task, 2)
     assert last(events).reason is RunEndReason.ABORTED
     assert compacted(events) == []
+
+
+@pytest.mark.parametrize("asked", ["by hand", "by an overflow"])
+async def test_stop_during_a_summary_is_a_stop_and_not_a_failure(
+    tmp_path: Path, asked: str
+) -> None:
+    overflow = ContextOverflow("prompt is too long")
+    provider = ScriptedProvider([STALL] if asked == "by hand" else [overflow, STALL])
+    loop = build(tmp_path, provider)
+    loop.restore([turn("before"), AssistantTurn(text="ok")])
+    cancel = asyncio.Event()
+    events: list[AgentEvent] = []
+    run = loop.compact(cancel=cancel) if asked == "by hand" else loop.run(turn("go"), cancel=cancel)
+    async for event in run:
+        if isinstance(event, Compacting):
+            asyncio.get_running_loop().call_later(0.05, cancel.set)
+        events.append(event)
+    assert (last(events).reason, last(events).error) == (RunEndReason.ABORTED, None)
 
 
 async def test_compaction_that_cannot_shrink_the_prompt_is_not_repeated(tmp_path: Path) -> None:

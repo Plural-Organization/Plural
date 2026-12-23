@@ -378,6 +378,10 @@ class AgentLoop:
         try:
             yield await self._compact(None, cancel, reason=reason)
         except CompactionFailed as error:
+            if cancel.is_set():
+                self._end(span, RunEndReason.ABORTED, "")
+                yield RunEnd(RunEndReason.ABORTED, self._usage)
+                return
             self._end(span, RunEndReason.ERROR, str(error))
             yield RunEnd(RunEndReason.ERROR, self._usage, f"compaction failed: {error}")
             return
@@ -537,7 +541,10 @@ class AgentLoop:
                         yield await self._compact(prompt, cancel, "overflow")
                         yield self.fill()
                     except CompactionFailed as failure:
-                        if not cancel.is_set() and self._drop_images(str(error)):
+                        if cancel.is_set():
+                            yield RunEnd(RunEndReason.ABORTED, self._usage)
+                            return
+                        if self._drop_images(str(error)):
                             continue
                         yield RunEnd(RunEndReason.ERROR, self._usage, f"context is full: {failure}")
                         return
