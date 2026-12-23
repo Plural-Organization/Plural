@@ -2,6 +2,7 @@
 // pass the host hands back on welcome lives in lib/saved, so a rejoin is the same person again.
 import { useSyncExternalStore } from "react";
 import type { JoinLink } from "@plural/client";
+import { onOtherTab } from "~/lib/otherTabs";
 import { forgetRoom, knownKey, linkOf, ROOM_LIMIT, savedRooms, trustKey } from "~/lib/saved";
 
 export interface Joined {
@@ -35,6 +36,10 @@ function load(): Joined[] {
 
 let current = load();
 const listeners = new Set<() => void>();
+onOtherTab([KEY], () => {
+  current = load();
+  listeners.forEach((listener) => listener());
+});
 
 function save(next: Joined[]): void {
   current = next;

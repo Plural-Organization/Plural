@@ -5,6 +5,8 @@ vi.mock("~/lib/analytics", () => ({ trackSetting: vi.fn(), track: vi.fn() }));
 vi.mock("~/platform", () => ({ clientInfo: () => ({}), shell: () => ({ kind: "browser" }) }));
 afterEach(() => vi.unstubAllGlobals());
 
+const link = (room: string) => ({ url: `wss://relay.example/${room}`, room, invite: null, token: null, join: null, key: null });
+
 test("what one tab changes is kept when the other one writes", async () => {
   const data = new Map<string, string>();
   const tabs: ((event: { key: string }) => void)[][] = [];
@@ -19,15 +21,16 @@ test("what one tab changes is kept when the other one writes", async () => {
   const open = async () => {
     vi.resetModules();
     tabs.push([]);
-    return { ...(await import("../src/state/preferences")), ...(await import("../src/session/lend")), ...(await import("../src/state/roomVisits")), ...(await import("../src/lib/branches")), ...(await import("../src/state/inboxRules")) };
+    return { ...(await import("../src/state/preferences")), ...(await import("../src/session/lend")), ...(await import("../src/state/roomVisits")), ...(await import("../src/lib/branches")), ...(await import("../src/state/inboxRules")), ...(await import("../src/state/joined")) };
   };
   const all = [await open(), await open()];
   const [first, second] = all as [(typeof all)[0], (typeof all)[0]];
   const inTab = (at: number, act: () => void) => ((writing = at), act());
 
-  inTab(0, () => (first.setPreferences({ notify: "off" }), first.setLending("r_1", { folder: "/a" }), first.visit("r_1"), first.rememberBranch("r_1", { parent: "r_0" } as never), first.setRule("a_1", "draft" as never), first.markHandled("i_1")));
-  inTab(1, () => (second.setPreferences({ sounds: false }), second.setLending("r_2", { folder: "/b" }), second.visit("r_2"), second.rememberBranch("r_2", { parent: "r_0" } as never), second.setRule("a_2", "draft" as never), second.markHandled("i_2")));
+  inTab(0, () => (first.setPreferences({ notify: "off" }), first.setLending("r_1", { folder: "/a" }), first.visit("r_1"), first.rememberBranch("r_1", { parent: "r_0" } as never), first.setRule("a_1", "draft" as never), first.markHandled("i_1"), first.addJoined(link("r_1"), "Alia")));
+  inTab(1, () => (second.setPreferences({ sounds: false }), second.setLending("r_2", { folder: "/b" }), second.visit("r_2"), second.rememberBranch("r_2", { parent: "r_0" } as never), second.setRule("a_2", "draft" as never), second.markHandled("i_2"), second.addJoined(link("r_2"), "Alia")));
 
+  expect(first.joined().map((item) => item.room)).toEqual(["r_2", "r_1"]);
   expect(first.preferences()).toMatchObject({ notify: "off", sounds: false });
   const kept = (key: string) => JSON.parse(data.get(key)!) as unknown;
   expect(kept("plural.desktop.preferences")).toMatchObject({ notify: "off", sounds: false });

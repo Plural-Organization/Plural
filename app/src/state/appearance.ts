@@ -3,6 +3,7 @@
 import { WALLPAPERS } from "~/lib/wallpapers";
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
+import { onOtherTab } from "~/lib/otherTabs";
 
 export type Mode = "system" | "light" | "dark";
 
@@ -76,6 +77,11 @@ export function applyAppearance(appearance: Appearance = current): void {
   root.style.setProperty("--primary-foreground", accent.id === "mono" && dark ? "oklch(0.16 0.004 286)" : "white");
 }
 
+onOtherTab([KEY], () => {
+  current = load();
+  applyAppearance();
+  listeners.forEach((listener) => listener());
+});
 media.addEventListener("change", () => {
   applyAppearance();
   listeners.forEach((listener) => listener());
