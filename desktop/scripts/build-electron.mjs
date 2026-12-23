@@ -1,7 +1,7 @@
 // Bundles the main process and the preload into CommonJS files Electron loads, and on a Mac with
 // Swift, the on-device speech helper the composer's mic falls back to (a universal binary).
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { build } from "esbuild";
@@ -23,6 +23,18 @@ try {
 if (ptySource !== null) {
   for (const file of ["package.json", "LICENSE"]) cpSync(join(ptySource, file), join(pty, file));
   cpSync(join(ptySource, "lib"), join(pty, "lib"), { recursive: true, filter: (path) => !/\.map$|\.test\.js$/.test(path) });
+  // A paste longer than the program has read waits for room: node-pty asks again on every turn of the event loop,
+  // which holds a whole core for as long as the program reads nothing. A hundred times a second is enough.
+  const writer = join(pty, "lib", "unixTerminal.js");
+  let code = readFileSync(writer, "utf8");
+  for (const [from, to] of [
+    ["setImmediate(function () { return _this._processWriteQueue(); })", "setTimeout(function () { return _this._processWriteQueue(); }, 10)"],
+    ["clearImmediate(this._writeImmediate)", "clearTimeout(this._writeImmediate)"],
+  ]) {
+    if (code.split(from).length !== 2) throw new Error(`node-pty changed: ${from} is not in unixTerminal.js once`);
+    code = code.replace(from, to);
+  }
+  writeFileSync(writer, code);
   // Built on this computer (Linux has no prebuilt one), else the prebuilt ones of this system, every architecture.
   if (existsSync(join(ptySource, "build", "Release", "pty.node"))) cpSync(join(ptySource, "build", "Release", "pty.node"), join(pty, "build", "Release", "pty.node"));
   for (const arch of ["arm64", "x64"]) {
