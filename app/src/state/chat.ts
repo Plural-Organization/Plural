@@ -35,6 +35,8 @@ export interface ChatSnapshot {
   consents: ConnectorConsent[];
   /** This person's direct messages, the latest first. */
   conversations: Conversation[];
+  /** Chats whose last page did not load; asked again while on screen. */
+  failed: Record<string, boolean>;
   live: boolean;
   error: Error | null;
 }
@@ -45,7 +47,7 @@ export interface Ping {
   direct: boolean;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], failed: {}, live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -81,6 +83,8 @@ export class OrgChat {
   private alive = false;
   private cursor: string | null = null;
   private typedAt = 0;
+  /** The people are to be asked for, for the first time or again. */
+  private peopleDue = false;
   /** The chat on screen: its messages are seen as they come. */
   private looking = new Set<string>();
   /** Told of each message for this person that is not on screen, or is while the window is hidden. */
@@ -131,10 +135,12 @@ export class OrgChat {
       try {
         if (this.cursor === null) {
           this.cursor = (await api.events(this.organization)).cursor;
-          await this.loadPeople();
+          this.peopleDue = true;
           this.set({ live: true, error: null });
         }
-        const page: HubEventPage = await api.events(this.organization, this.cursor, 25);
+        // Messages come all the same while the people did not load; they are asked for again soon.
+        if (this.peopleDue) await this.loadPeople().then(() => (this.peopleDue = false), (error: unknown) => console.warn("people not loaded", error));
+        const page: HubEventPage = await api.events(this.organization, this.cursor, this.peopleDue ? RETRY_MS / 1000 : 25);
         if (!this.alive) return;
         if (page.reset) {
           this.cursor = page.cursor;
@@ -144,6 +150,7 @@ export class OrgChat {
         this.apply(page);
         this.cursor = page.cursor;
         if (!this.state.live) this.set({ live: true, error: null });
+        for (const key of this.looking) if (this.state.threads[key] === undefined) void this.open(key);
       } catch (error) {
         if (!this.alive) return;
         this.set({ live: false, error: error instanceof Error ? error : new Error(String(error)) });
@@ -154,11 +161,11 @@ export class OrgChat {
 
   /** After falling too far behind: everything open is asked again. */
   private async reload(): Promise<void> {
-    await this.loadPeople();
+    this.peopleDue = true;
     const threads = Object.keys(this.state.threads);
     this.set({ threads: {} });
     await Promise.all(threads.map((key) => this.open(key)));
-    await Promise.all(Object.keys(this.state.topics).map((channel) => this.loadTopics(channel)));
+    await Promise.all(Object.keys(this.state.topics).map((channel) => this.loadTopics(channel).catch(() => undefined)));
     this.onRoster();
   }
 
@@ -236,7 +243,7 @@ export class OrgChat {
   /** Loads a chat's newest page, once. */
   async open(key: string): Promise<void> {
     if (this.state.threads[key] !== undefined) return;
-    this.set({ threads: { ...this.state.threads, [key]: { items: [], before: null, loading: true } } });
+    this.set({ threads: { ...this.state.threads, [key]: { items: [], before: null, loading: true } }, failed: { ...this.state.failed, [key]: false } });
     try {
       const page = key.startsWith("t:") ? await hub().topicMessages(key.slice(2)) : await hub().messages(key);
       const thread: Thread | undefined = this.snapshot().threads[key];
@@ -245,19 +252,22 @@ export class OrgChat {
       this.set({ threads: { ...this.state.threads, [key]: { items, before: page.before ?? null, loading: false } } });
     } catch (error) {
       const { [key]: _, ...rest } = this.state.threads;
-      this.set({ threads: rest, error: error instanceof Error ? error : new Error(String(error)) });
+      this.set({ threads: rest, failed: { ...this.state.failed, [key]: true }, error: error instanceof Error ? error : new Error(String(error)) });
     }
   }
 
   async older(key: string): Promise<void> {
     const thread = this.state.threads[key];
     if (thread === undefined || thread.before === null || thread.loading) return;
-    this.set({ threads: { ...this.state.threads, [key]: { ...thread, loading: true } } });
-    const page = await (key.startsWith("t:") ? hub().topicMessages(key.slice(2), thread.before) : hub().messages(key, thread.before)).catch((error: unknown) => {
-      // Scrolling to the top again asks again.
-      this.set({ threads: { ...this.state.threads, [key]: { ...(this.state.threads[key] ?? thread), loading: false } } });
-      throw error;
-    });
+    this.set({ threads: { ...this.state.threads, [key]: { ...thread, loading: true } }, failed: { ...this.state.failed, [key]: false } });
+    let page;
+    try {
+      page = key.startsWith("t:") ? await hub().topicMessages(key.slice(2), thread.before) : await hub().messages(key, thread.before);
+    } catch (error) {
+      const left = this.state.threads[key];
+      if (left !== undefined) this.set({ threads: { ...this.state.threads, [key]: { ...left, loading: false } }, failed: { ...this.state.failed, [key]: true }, error: error instanceof Error ? error : new Error(String(error)) });
+      return;
+    }
     const now = this.state.threads[key] ?? thread;
     const known = new Set(now.items.map((item) => item.id));
     this.set({ threads: { ...this.state.threads, [key]: { items: [...page.items.filter((item) => !known.has(item.id)), ...now.items], before: page.before ?? null, loading: false } } });

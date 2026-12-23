@@ -8,7 +8,6 @@ import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type Or
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
-import { report } from "~/state/problems";
 import { MAX_VOICE_MS, prepare, record, type Pending, type Recording } from "~/state/attachments";
 import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
@@ -365,7 +364,7 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
     const el = top.current;
     if (el === null) return;
     const seen = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) chat.older(thread).catch((error: unknown) => report(reason(error), { key: "chat.older" }));
+      if (entry?.isIntersecting) void chat.older(thread);
     }, { root: box.current });
     seen.observe(el);
     return () => seen.disconnect();
@@ -376,7 +375,14 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
     <div ref={box} onScroll={follow.onScroll} className="min-h-0 flex-1 overflow-y-auto pb-4">
       <div>
       <div ref={top} />
-      {loaded === undefined || (loaded.loading && items.length === 0) ? (
+      {state.failed[thread] ? (
+        <div role="alert" className="flex items-center justify-center gap-2 px-4 py-3 text-xs text-muted-foreground">
+          {t("Could not load")}
+          <Button size="xs" variant="outline" onClick={() => void (loaded === undefined ? chat.open(thread) : chat.older(thread))}>
+            {t("Try again")}
+          </Button>
+        </div>
+      ) : loaded === undefined || (loaded.loading && items.length === 0) ? (
         <ListSkeleton rows={5} avatar className="px-3 pt-4" />
       ) : null}
       {loaded !== undefined && loaded.before === null && !loaded.loading ? intro : null}
@@ -658,10 +664,16 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
-    void chat.open(thread);
+    const open = () => void chat.open(thread);
+    open();
     chat.look(thread, true);
     setReplying(null);
-    return () => chat.look(thread, false);
+    setProblem(null);
+    window.addEventListener("focus", open);
+    return () => {
+      window.removeEventListener("focus", open);
+      chat.look(thread, false);
+    };
   }, [chat, thread]);
 
   const typing = typers(state, thread, now);
