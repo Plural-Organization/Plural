@@ -6,14 +6,21 @@ export type Part = "solo" | "team";
 /** Where a step's button is: the app's own lists, an organization, an open session, or the page of plans in Settings. */
 export type Place = "home" | "organization" | "session" | "plans";
 
+/** Said instead of the step while its button is missing, beside the first of `at` that is there. */
+export interface Wait {
+  title: string;
+  text: string;
+  at: { mark: string; side: Side }[];
+}
+
 export interface LessonStep {
   mark: string;
   at: Place;
   side: Side;
   title: string;
   text: string;
-  /** Said while the button is not on the screen: how to get to it. */
-  wait?: string;
+  /** What to do first while the button is not on the screen. */
+  wait?: Wait;
   when?: (who: Learner) => boolean;
 }
 
@@ -38,8 +45,11 @@ export interface Learner {
   manages: boolean;
 }
 
-const OPEN_SESSION = "Open a session on the left or start a new one, and we go on there.";
-const OPEN_ORGANIZATION = "Choose an organization on the left or create one with the plus, and we go on there.";
+const OPEN_SESSION: Wait = { title: "First open a session", text: "Press here, and we go on in it.", at: [{ mark: "session", side: "right" }, { mark: "new", side: "right" }] };
+const OPEN_ORGANIZATION: Wait = { title: "First choose an organization", text: "Choose one here or create it with the plus, and we go on there.", at: [{ mark: "orgs", side: "right" }] };
+const RUN_ORGANIZATION: Wait = { title: "First choose an organization you run", text: "Or create one with the plus: only those who run it can invite.", at: [{ mark: "orgs", side: "right" }] };
+const OPEN_PEOPLE: Wait = { title: "First open the details", text: "Press here and choose the first tab: the people of the session.", at: [{ mark: "details", side: "bottom" }] };
+const PICK_PLAN: Wait = { title: "First choose an organization you run", text: "Its people show beside it.", at: [{ mark: "plans-list", side: "right" }] };
 
 export const LESSONS: Lesson[] = [
   {
@@ -96,7 +106,7 @@ export const LESSONS: Lesson[] = [
     note: "Create an organization, invite people",
     steps: [
       { mark: "orgs", at: "home", side: "right", title: "Your organizations", text: "An organization is your team. The plus creates a new one or joins one you were invited to." },
-      { mark: "invite", at: "organization", side: "bottom", title: "Invite people", text: "Send them the link. Members share their own sessions, guests watch and help for free.", wait: "Choose an organization you run or create one with the plus, and the invite button shows at the top." },
+      { mark: "invite", at: "organization", side: "bottom", title: "Invite people", text: "Send them the link. Members share their own sessions, guests watch and help for free.", wait: RUN_ORGANIZATION },
     ],
   },
   {
@@ -117,7 +127,7 @@ export const LESSONS: Lesson[] = [
     hosts: true,
     steps: [
       { mark: "details", at: "session", side: "bottom", title: "Open the session's details", text: "They show everyone who is in the session now.", wait: OPEN_SESSION },
-      { mark: "people", at: "session", side: "left", title: "Give it to a colleague", text: "When they are in the session, choose “Hand over the host” in the menu beside their name. It goes on at their computer, with their agent.", wait: "Press the button of the details at the top right, and the list of people opens." },
+      { mark: "people", at: "session", side: "left", title: "Give it to a colleague", text: "When they are in the session, choose “Hand over the host” in the menu beside their name. It goes on at their computer, with their agent.", wait: OPEN_PEOPLE },
     ],
   },
   {
@@ -129,7 +139,7 @@ export const LESSONS: Lesson[] = [
       { mark: "plans", at: "plans", side: "right", title: "All plans are here", text: "Each organization has a plan of its own, and its owner pays for it." },
       { mark: "plans-total", at: "plans", side: "bottom", title: "What you pay in all", text: "Only for the organizations you own, with the date of the next charge.", when: (who) => who.organizations > 0 },
       { mark: "plans-list", at: "plans", side: "right", title: "Choose an organization", text: "Beside it you see its plan, its price and until when it is paid.", when: (who) => who.organizations > 0 },
-      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", wait: "Choose an organization you run, and its people show here.", when: (who) => who.manages },
+      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", wait: PICK_PLAN, when: (who) => who.manages },
       { mark: "plans-price", at: "plans", side: "top", title: "Work out the price", text: "Add members and see what it costs. Up to three there is nothing to pay.", when: (who) => who.organizations === 0 },
     ],
   },
@@ -138,6 +148,24 @@ export const LESSONS: Lesson[] = [
 /** The lessons for this person, each with the steps that make sense for them. */
 export function lessonsFor(who: Learner): Lesson[] {
   return LESSONS.filter((lesson) => who.hosts || lesson.hosts !== true).map((lesson) => ({ ...lesson, steps: lesson.steps.filter((step) => step.when?.(who) ?? true) }));
+}
+
+/** The step to go on with when what this one waits for is skipped: the next in another place. Null: none. */
+export function afterWait(steps: readonly LessonStep[], index: number): number | null {
+  const next = steps.findIndex((step, at) => at > index && step.at !== steps[index]?.at);
+  return next === -1 ? null : next;
+}
+
+/** The lesson that follows: the next not done yet, or simply the next for someone who repeats them all. */
+export function lessonAfter(lessons: readonly Lesson[], id: string, done: readonly string[]): Lesson | null {
+  const rest = lessons.slice(lessons.findIndex((lesson) => lesson.id === id) + 1);
+  const repeats = lessons.every((lesson) => done.includes(lesson.id));
+  return rest.find((lesson) => repeats || !done.includes(lesson.id)) ?? null;
+}
+
+/** Where going through all of them begins. */
+export function firstLesson(lessons: readonly Lesson[], done: readonly string[]): Lesson | null {
+  return lessons.find((lesson) => !done.includes(lesson.id)) ?? lessons[0] ?? null;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem">;

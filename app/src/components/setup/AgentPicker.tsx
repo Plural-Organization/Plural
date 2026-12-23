@@ -10,6 +10,7 @@ import { agent, signInCommand } from "~/state/agent";
 import { ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { CopyBox } from "./CopyBox";
 
 type Group = "apps" | "keys" | "local";
 
@@ -157,6 +158,9 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
     }
   };
 
+  // What Plural cannot do here itself is done in a terminal, with this.
+  const byHand = tool === null ? null : !tool.installed ? (tool.canInstall ? null : tool.command) : signInCommand(tool) === null && state !== "ready" ? tool.login : null;
+
   const modelChanged = model !== (preset.saved?.model || preset.models[0] || "");
   const useIt = async () => {
     if (preset.needsKey && key.trim() !== "") {
@@ -196,6 +200,8 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
         </div>
       </div>
       {preset.readiness.detail && state !== "ready" ? <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning-foreground">{preset.readiness.detail}</p> : null}
+
+      {byHand ? <CopyBox text={byHand} label="Copy the command" /> : null}
 
       {preset.needsKey ? (
         <TextField value={key} onChange={setKey} type="password" name={`key-${preset.id}`}>
@@ -239,7 +245,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
         ) : null}
         {tool !== null && tool.installed && signInCommand(tool) !== null ? (
           <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} title={tool.login} onClick={() => void act("sign", () => agent.signIn(tool.id), false)}>
-            {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {t("Sign in again")}
+            {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {state === "needs_sign_in" ? t("Sign in") : t("Sign in again")}
           </Button>
         ) : null}
         {state === "needs_sdk" && preset.extra ? (

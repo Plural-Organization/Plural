@@ -1,10 +1,10 @@
 // Settings → Learning: short lessons shown on the app itself, in two parts, for working alone and with a team. They
 // stay here after the first run, with what is done ticked, so the next step can always be found.
 import type { OrganizationView } from "@plural/client";
-import { ArrowRightIcon, CheckIcon, CreditCardIcon, RotateCcwIcon, UserIcon, UsersIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon, CreditCardIcon, PlayIcon, RotateCcwIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { t } from "~/i18n";
-import { lessonsDone, lessonsFor, type Lesson, type Part } from "~/lib/lessons";
+import { lessonsDone, type Lesson, type Part } from "~/lib/lessons";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import type { HubAsk } from "../HubDialogs";
@@ -19,7 +19,11 @@ export interface LearningOf {
   organizations: readonly OrganizationView[];
   /** The organization on screen, whose first steps are shown when this person runs it. */
   current: string | null;
+  /** The lessons for this person, in their order. */
+  lessons: readonly Lesson[];
   onStart: (lesson: Lesson) => void;
+  /** All of them in a row, without coming back here. */
+  onAll: () => void;
   /** Something of an organization's first steps, done in the organization itself. */
   onAsk: (organization: string, ask: HubAsk) => void;
   onContext: (organization: string) => void;
@@ -30,20 +34,19 @@ const PARTS: { id: Part; title: string; note: string; icon: typeof UserIcon }[] 
   { id: "team", title: "With a team", note: "Shared channels, sessions and a plan.", icon: UsersIcon },
 ];
 
-export function Learning({ organizations, current, signedIn, onStart, onAsk, onContext, onPlans, onSignIn }: LearningOf & { signedIn: boolean; onPlans: () => void; onSignIn: () => void }) {
+export function Learning({ organizations, current, lessons, signedIn, onStart, onAll, onAsk, onContext, onPlans, onSignIn }: LearningOf & { signedIn: boolean; onPlans: () => void; onSignIn: () => void }) {
   const [done] = useState(lessonsDone);
   const runs = organizations.filter((view) => view.me.role !== "member");
-  const lessons = lessonsFor({ hosts: shell().can.host, desktop: shell().can.terminal, organizations: organizations.length, manages: runs.length > 0 });
   const shown = runs.find((view) => view.organization.id === current) ?? runs[0];
-  const parts = PARTS.map((part) => ({ ...part, lessons: lessons.filter((lesson) => lesson.part === part.id) })).filter((part) => part.id === "solo" || shell().can.hub);
+  const parts = PARTS.map((part) => ({ ...part, lessons: lessons.filter((lesson) => lesson.part === part.id) })).filter((part) => part.lessons.length > 0);
   const passed = lessons.filter((lesson) => done.includes(lesson.id)).length;
   // The picture, the heading and each lesson are rows both cards share, so they are of one size, line for line.
   const rows = 2 + Math.max(...parts.map((part) => part.lessons.length));
   return (
-    <Page title="Get at home in Plural" note="Short lessons right on the buttons you will use. Nothing is locked: do it along with them or only look.">
+    <Page title="Get at home in Plural" note="Short lessons right on the buttons you will use. Nothing is locked: do it along with them or only look." action={<Button className="me-2" onClick={onAll}><PlayIcon /> {t("Go through all the lessons")}</Button>}>
       <div className="grid gap-5 @4xl:grid-cols-2">
         {parts.map((part) => (
-          <PartCard key={part.id} {...part} rows={rows} done={done} next={lessons.find((lesson) => !done.includes(lesson.id))?.id ?? null} onStart={onStart} />
+          <PartCard key={part.id} {...part} rows={rows} done={done} onStart={onStart} />
         ))}
       </div>
       <p role="status" className="-mt-3 text-center text-xs text-muted-foreground">{passed === lessons.length ? t("All lessons are done. Repeat any of them whenever you like.") : t("Lessons done: {done} of {all}", { done: passed, all: lessons.length })}</p>
@@ -68,7 +71,7 @@ export function Progress({ done, all, className }: { done: number; all: number; 
   );
 }
 
-function PartCard({ id, title, note, icon: Icon, lessons, rows, done, next, onStart }: { id: Part; title: string; note: string; icon: typeof UserIcon; lessons: Lesson[]; rows: number; done: readonly string[]; next: string | null; onStart: (lesson: Lesson) => void }) {
+function PartCard({ id, title, note, icon: Icon, lessons, rows, done, onStart }: { id: Part; title: string; note: string; icon: typeof UserIcon; lessons: Lesson[]; rows: number; done: readonly string[]; onStart: (lesson: Lesson) => void }) {
   const passed = lessons.filter((lesson) => done.includes(lesson.id)).length;
   return (
     <section aria-label={t(title)} style={{ "--rows": `span ${rows}` } as CSSProperties} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card @4xl:grid @4xl:[grid-row:var(--rows)] @4xl:grid-rows-subgrid @4xl:gap-0">
@@ -95,7 +98,7 @@ function PartCard({ id, title, note, icon: Icon, lessons, rows, done, next, onSt
                 <span className="block text-sm leading-snug font-medium text-pretty">{t(lesson.title)}</span>
                 <span className="block text-xs text-pretty text-muted-foreground">{t(lesson.note)}</span>
               </span>
-              <Button size="sm" variant={ticked ? "ghost" : lesson.id === next ? "default" : "outline"} className="shrink-0 phone:h-10" aria-label={`${ticked ? t("Repeat") : t("Start")}: ${t(lesson.title)}`} onClick={() => onStart(lesson)}>
+              <Button size="sm" variant={ticked ? "ghost" : "outline"} className="shrink-0 phone:h-10" aria-label={`${ticked ? t("Repeat") : t("Start")}: ${t(lesson.title)}`} onClick={() => onStart(lesson)}>
                 {ticked ? <RotateCcwIcon /> : null}
                 {ticked ? t("Repeat") : t("Start")}
               </Button>

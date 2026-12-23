@@ -1,6 +1,6 @@
 // The one window a new person meets, over the app itself: which agent will do the work, then straight to a project.
 // While the engine is missing it is about that instead, and stays until the engine is there: nothing runs without it.
-import { CheckIcon, ChevronRightIcon, FolderPlusIcon, GlobeIcon, KeyRoundIcon, RotateCcwIcon, ShieldIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, FolderPlusIcon, GlobeIcon, GraduationCapIcon, KeyRoundIcon, RotateCcwIcon, ShieldIcon } from "lucide-react";
 import { useState } from "react";
 import { lang, LANGUAGES, setLang, t } from "~/i18n";
 import { HEARD_FROM, setHeardFrom, track, useAnalytics, type HeardFrom } from "~/lib/analytics";
@@ -18,13 +18,15 @@ import { BrowserEngineSetup, EngineInstall } from "./EngineSetup";
 
 const READY = "ready";
 
-export function FirstRun({ setup, engine, onProject, onAgents, onLater, onJoin }: {
+export function FirstRun({ setup, engine, onProject, onAgents, onLessons, onLater, onJoin }: {
   setup: Setup;
   /** The engine is what is missing. */
   engine: boolean;
   onProject: () => void;
   /** Opens the settings of agents, where one is installed, signed in or given a key. */
   onAgents: () => void;
+  /** Goes through the lessons first. */
+  onLessons: () => void;
   onLater: () => void;
   /** A browser with no engine can still open a session by its link. */
   onJoin?: () => void;
@@ -34,7 +36,7 @@ export function FirstRun({ setup, engine, onProject, onAgents, onLater, onJoin }
       <DialogPopup className="max-w-[30rem] overflow-hidden" showCloseButton={false}>
         <Scene />
         <DialogPanel className="flex flex-col gap-5 space-y-0 p-6 max-sm:p-5">
-          {engine ? <Engine setup={setup} onJoin={onJoin} /> : <Agents setup={setup} onProject={onProject} onAgents={onAgents} onLater={onLater} />}
+          {engine ? <Engine setup={setup} onJoin={onJoin} /> : <Agents setup={setup} onProject={onProject} onAgents={onAgents} onLessons={onLessons} onLater={onLater} />}
         </DialogPanel>
       </DialogPopup>
     </Dialog>
@@ -106,7 +108,7 @@ function needs(preset: Preset): { note: string; word: string } {
   return { note: t("Not on this computer yet"), word: t("Install") };
 }
 
-function Agents({ setup, onProject, onAgents, onLater }: { setup: Setup; onProject: () => void; onAgents: () => void; onLater: () => void }) {
+function Agents({ setup, onProject, onAgents, onLessons, onLater }: { setup: Setup; onProject: () => void; onAgents: () => void; onLessons: () => void; onLater: () => void }) {
   const { catalog } = setup;
   const ready = (preset: Preset) => preset.readiness.state === READY;
   const apps = (catalog?.presets ?? []).filter((preset) => preset.connection === "oauth" && preset.id !== "demo").sort((a, b) => Number(ready(b)) - Number(ready(a)));
@@ -192,7 +194,10 @@ function Agents({ setup, onProject, onAgents, onLater }: { setup: Setup; onProje
           {busy ? <Spinner size="sm" /> : chosen !== null ? <FolderPlusIcon /> : null}
           {chosen !== null || catalog === null ? t("Open the first project") : t("Set up an agent")}
         </Button>
-        <Button variant="ghost" className="w-full" disabled={busy} onClick={onLater}>{t("Set up later")}</Button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button variant="outline" disabled={busy} onClick={onLessons}><GraduationCapIcon /> {t("Show me around")}</Button>
+          <Button variant="ghost" disabled={busy} onClick={onLater}>{t("Set up later")}</Button>
+        </div>
       </div>
       <p className="text-center text-xs text-pretty text-muted-foreground">{t("Short lessons are always in Settings, under Learning.")}</p>
       <Heard />

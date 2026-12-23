@@ -56,7 +56,7 @@ import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
 import { firstWindow, markSeen, visitOf } from "./lib/firstWindow";
-import { finishLesson, LESSONS, type Lesson, type Place as LessonPlace } from "./lib/lessons";
+import { finishLesson, firstLesson, lessonAfter, LESSONS, lessonsDone, lessonsFor, type Lesson, type Place as LessonPlace } from "./lib/lessons";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
@@ -1042,6 +1042,10 @@ export function App() {
     waiting: setup.loading,
     busy: invited !== null || joining || settings !== null,
   });
+  const lessons = lessonsFor({ hosts, desktop: shell().can.terminal, organizations: organizations.data?.length ?? 0, manages: organizations.data?.some((item) => item.me.role !== "member") ?? false }).filter((item) => item.part === "solo" || shell().can.hub);
+  const nextLesson = lesson === null ? null : lessonAfter(lessons, lesson.id, lessonsDone());
+  // All of them in a row, from the first not done yet: each ends with a button to the next.
+  const startLessons = () => setLesson(firstLesson(lessons, lessonsDone()));
   // Brings the place a lesson's step is about on screen. The step itself says how to get to what is not there yet.
   const showPlace = (place: LessonPlace) => {
     setMission(false);
@@ -1076,12 +1080,17 @@ export function App() {
         <Guide
           key={lesson.id}
           lesson={lesson}
+          number={lessons.findIndex((item) => item.id === lesson.id) + 1}
+          count={lessons.length}
+          more={nextLesson !== null}
+          session={active}
           onPlace={showPlace}
-          onEnd={({ done, lessons }) => {
+          onEnd={({ done, then }) => {
             if (done) finishLesson(lesson.id);
+            if (then === "next") return setLesson(nextLesson);
             setLesson(null);
             // The list again, with this one ticked: after a lesson about the settings the person is in them already.
-            if (lessons || (done && settings !== null)) setSettings("learning");
+            if (then === "list" || (done && settings !== null)) setSettings("learning");
           }}
         />
       </Suspense>
@@ -1286,7 +1295,9 @@ export function App() {
                 learning={{
                   organizations: organizations.data ?? [],
                   current: view?.organization.id ?? null,
+                  lessons,
                   onStart: setLesson,
+                  onAll: startLessons,
                   onAsk: (id, ask) => {
                     switchOrganization(id);
                     setSettings(null);
@@ -1565,6 +1576,10 @@ export function App() {
               void openFolder();
             }}
             onAgents={() => setSettings("ai")}
+            onLessons={() => {
+              firstRunOver();
+              startLessons();
+            }}
             onLater={firstRunOver}
             onJoin={
               browser
@@ -1582,7 +1597,7 @@ export function App() {
           <WhatsNew
             onTry={() => {
               firstRunOver();
-              setSettings("learning");
+              startLessons();
             }}
             onClose={firstRunOver}
           />
@@ -1659,6 +1674,7 @@ export function App() {
           ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
           { label: t("Learning"), run: () => setSettings("learning") },
+          { label: t("Go through all the lessons"), run: startLessons },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
       />

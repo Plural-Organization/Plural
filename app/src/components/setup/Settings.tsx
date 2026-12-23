@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BugIcon, BotIcon, CableIcon, GraduationCapIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BugIcon, BotIcon, CableIcon, GraduationCapIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, GaugeIcon, InfoIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -12,11 +12,9 @@ import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
 import { DialogSheet } from "../ui/dialog";
 import { cn } from "~/lib/utils";
-import { agent, signInCommand } from "~/state/agent";
 import { notReady, type Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { ProviderLogo } from "../ProviderLogo";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -35,7 +33,7 @@ import { USAGE_TEXT } from "../UsageNotice";
 import { openReport } from "~/state/bugReport";
 import { askForUpdate, useUpdate } from "~/state/update";
 
-export type Section = "learning" | "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "plans" | "privacy" | "about";
+export type Section = "learning" | "general" | "appearance" | "chat" | "ai" | "usage" | "connectors" | "messengers" | "computers" | "account" | "plans" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -58,8 +56,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
   {
     title: "Agents",
     items: [
-      { id: "ai", label: "AI provider", icon: BotIcon, words: "model claude codex gemini openai anthropic api key ollama" },
-      { id: "apps", label: "Agent apps", icon: WrenchIcon, words: "install sign in claude code codex cli" },
+      { id: "ai", label: "AI provider", icon: BotIcon, words: "model claude codex gemini openai anthropic api key ollama agent apps install sign in cli" },
       { id: "usage", label: "Usage and budget", icon: GaugeIcon, words: "budget spend cost money price tokens limit usage dollars" },
     ],
   },
@@ -84,7 +81,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
 /** Remote control: the desktop app sets this computer up, a browser build with `VITE_REMOTE=true` also controls others. */
 const remote = () => shell().can.remote || shell().kind === "desktop";
 const available = (item: Entry) => (item.id !== "plans" || shell().can.hub) && (item.id !== "computers" || remote()) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
-const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", "messengers"]);
+const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "connectors", "messengers"]);
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
@@ -221,7 +218,6 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
               {section === "plans" ? <Plans {...plans} signedIn={setup.account?.linked === true} onSignIn={() => setSection("account")} /> : null}
               {section === "computers" && remote() ? <Computers setup={setup} onOpen={onOpenRoom} /> : null}
               {section === "ai" ? <AiProvider setup={setup} /> : null}
-              {section === "apps" ? <AgentApps setup={setup} /> : null}
               {section === "usage" ? <Usage /> : null}
               {section === "connectors" ? <Connectors /> : null}
               {section === "messengers" ? <ChatApps /> : null}
@@ -473,117 +469,6 @@ function AiProvider({ setup }: { setup: Setup }) {
         <LoadError reason={setup.catalogError} onRetry={setup.refreshCatalog} />
       ) : (
         <Loading label="Checking which agents this computer has…" />
-      )}
-    </Page>
-  );
-}
-
-function AgentApps({ setup }: { setup: Setup }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, { ok: boolean; message: string }>>({});
-  const [copied, setCopied] = useState<string | null>(null);
-  const tools = setup.catalog?.tools ?? [];
-  const presetOf = (tool: string) => setup.catalog?.presets.find((preset) => preset.tool === tool);
-  const installed = tools.filter((tool) => tool.installed).length;
-  const run = async (id: string, work: () => Promise<{ ok: boolean; message: string }>, refresh: boolean) => {
-    setBusy(id);
-    setNotes(({ [id]: _drop, ...rest }) => rest);
-    try {
-      const done = await work();
-      setNotes((all) => ({ ...all, [id]: done }));
-      if (refresh) await setup.refreshCatalog();
-    } catch (error) {
-      setNotes((all) => ({ ...all, [id]: { ok: false, message: error instanceof Error ? error.message : String(error) } }));
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <Page title="Agent apps" note="Command line agents Plural can drive. Install one, sign in with its own account, then pick it under AI provider.">
-      {setup.catalog === null ? (
-        setup.catalogError ? (
-          <LoadError reason={setup.catalogError} onRetry={setup.refreshCatalog} />
-        ) : (
-          <Loading label="Checking which agents this computer has…" />
-        )
-      ) : (
-        <Section title="Command line agents" aside={<span className="text-xs text-muted-foreground tabular-nums">{t("{installed} of {total} installed", { installed, total: tools.length })}</span>}>
-          {tools.map((tool) => {
-            const preset = presetOf(tool.id);
-            const note = notes[tool.id];
-            // Installed: what signs it in. A daemon that cannot run it shows how, as it says it.
-            const signIn = signInCommand(tool);
-            const command = tool.installed ? (signIn ?? tool.login) : tool.command;
-            // The app is ready when a provider that runs on it is; "needs_sign_in" says it is not.
-            const signedIn = tool.installed && (setup.catalog?.presets ?? []).some((item) => item.tool === tool.id && item.readiness.state === "ready");
-            return (
-              <Row
-                key={tool.id}
-                media={<ProviderLogo id={preset?.id ?? tool.id} label={tool.label} size={32} />}
-                title={tool.label}
-                badge={
-                  !tool.installed ? (
-                    <Badge variant="outline" size="sm">
-                      {t("Not installed")}
-                    </Badge>
-                  ) : signedIn ? (
-                    <Badge variant="success" size="sm">
-                      {t("Ready")}
-                    </Badge>
-                  ) : (
-                    <Badge variant="warning" size="sm">
-                      {t("Needs sign-in")}
-                    </Badge>
-                  )
-                }
-                note={
-                  command ? (
-                    <span className="flex min-w-0 items-center gap-1">
-                      <code className="min-w-0 truncate font-mono text-2xs">{command}</code>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-label={t("Copy the command")}
-                        title={t("Copy the command")}
-                        onClick={() => {
-                          void shell().copy(command);
-                          setCopied(tool.id);
-                          setTimeout(() => setCopied((current) => (current === tool.id ? null : current)), 1400);
-                        }}
-                      >
-                        {copied === tool.id ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
-                      </button>
-                    </span>
-                  ) : null
-                }
-                footer={note ? <Outcome tone={note.ok ? "success" : "danger"}>{note.message || (note.ok ? t("Done.") : t("That did not work."))}</Outcome> : null}
-              >
-                {tool.installed && signIn === null ? null : tool.installed ? (
-                  <Button
-                    size="sm"
-                    title={tool.login}
-                    variant={signedIn ? "ghost-muted" : "outline"}
-                    disabled={busy !== null}
-                    aria-busy={busy === tool.id}
-                    onClick={() => void run(tool.id, () => agent.signIn(tool.id), false)}
-                  >
-                    {busy === tool.id ? <Spinner size="xs" /> : <LogInIcon />} {signedIn ? t("Sign in again") : t("Sign in")}
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    disabled={busy !== null || !tool.canInstall}
-                    aria-busy={busy === tool.id}
-                    title={tool.canInstall ? undefined : t("Install it from a terminal with the command shown.")}
-                    onClick={() => void run(tool.id, () => agent.install(tool.id), true)}
-                  >
-                    {busy === tool.id ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install")}
-                  </Button>
-                )}
-              </Row>
-            );
-          })}
-        </Section>
       )}
     </Page>
   );
