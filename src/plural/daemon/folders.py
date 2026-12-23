@@ -8,7 +8,9 @@ from typing import Protocol
 
 from plural.security.paths import real_path
 
-MAX_FOLDERS = 50
+# More than the lists of sessions, rooms and other agents' sessions name between them: an id a list
+# gave out has to work when it is clicked.
+MAX_FOLDERS = 1000
 
 
 class FolderPickerUnavailable(Exception):
@@ -69,7 +71,7 @@ class Folders:
 
     def __init__(self, picker: FolderPicker | None = None) -> None:
         self._picker = picker or SystemFolderPicker()
-        self._chosen: OrderedDict[str, Path] = OrderedDict()
+        self._chosen: OrderedDict[Path, str] = OrderedDict()
         self._asking = asyncio.Lock()
 
     async def pick(self) -> tuple[str, Path] | None:
@@ -84,15 +86,11 @@ class Folders:
     def remember(self, path: Path) -> tuple[str, Path]:
         """A folder's id: the same one each time it is named, while the daemon runs."""
         resolved = real_path(path)
-        for folder_id, known in self._chosen.items():
-            if known == resolved:
-                self._chosen.move_to_end(folder_id)
-                return folder_id, known
-        folder_id = f"f_{secrets.token_urlsafe(9)}"
-        self._chosen[folder_id] = resolved
+        folder_id = self._chosen.setdefault(resolved, f"f_{secrets.token_urlsafe(9)}")
+        self._chosen.move_to_end(resolved)
         while len(self._chosen) > MAX_FOLDERS:
             self._chosen.popitem(last=False)
         return folder_id, resolved
 
     def get(self, folder_id: str) -> Path | None:
-        return self._chosen.get(folder_id)
+        return next((path for path, known in self._chosen.items() if known == folder_id), None)
