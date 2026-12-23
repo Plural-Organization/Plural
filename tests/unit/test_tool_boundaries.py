@@ -271,6 +271,24 @@ def test_a_disk_named_through_this_computers_own_share_is_the_disk() -> None:
     assert local_disk(shared, computer="mypc") == shared
 
 
+def test_the_sign_ins_of_the_agents_are_credential_stores_wherever_they_are_kept(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for store in (".codex/auth.json", ".gemini/oauth_creds.json", ".config/github-copilot/a"):
+        assert is_credential_store(home / store), store
+    assert not is_credential_store(home / ".codex" / "config.toml")
+
+    moved = tmp_path / "elsewhere"
+    assert not is_credential_store(moved / "auth.json")
+    monkeypatch.setenv("CODEX_HOME", str(moved))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+
+    assert is_credential_store(moved / "auth.json")
+    assert is_credential_store(tmp_path / "data" / "opencode" / "auth.json")
+    assert not is_credential_store(moved / "config.toml")
+    assert not is_credential_store(tmp_path / "data" / "notes.txt")
+
+
 def test_the_windows_stores_of_keys_and_browsers_are_credential_stores(
     tmp_path: Path, home: Path
 ) -> None:

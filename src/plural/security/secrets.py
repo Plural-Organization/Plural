@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from fnmatch import fnmatchcase
 from functools import cache
 from itertools import pairwise
@@ -116,6 +116,27 @@ CREDENTIAL_STORES: Final = tuple(
         ".config/google-chrome",
         ".config/chromium",
         ".config/BraveSoftware",
+        # The sign-ins of the agents Plural drives.
+        ".claude/.credentials.json",
+        ".claude/.claude.json",
+        ".claude.json",
+        ".codex/auth.json",
+        ".codex/.credentials.json",
+        ".gemini/oauth_creds.json",
+        ".gemini/gemini-credentials.json",
+        ".gemini/mcp-oauth-tokens.json",
+        ".gemini/mcp-oauth-tokens-v2.json",
+        ".qwen/oauth_creds.json",
+        ".qwen/mcp-oauth-tokens.json",
+        ".kimi/credentials",
+        ".grok/auth.json",
+        ".copilot/config.json",
+        ".config/github-copilot",
+        ".config/cursor/auth.json",
+        ".local/share/opencode/auth.json",
+        ".local/share/opencode/mcp-auth.json",
+        ".local/share/amp/secrets.json",
+        "AppData/Local/github-copilot",
         # Windows keeps the same things under AppData.
         "_netrc",
         "AppData/Roaming/GitHub CLI",
@@ -138,8 +159,16 @@ CREDENTIAL_STORES: Final = tuple(
         "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
     )
 )
-# The two halves of AppData can be moved off the home folder; where they are now is in these.
-_APPDATA_ROOTS: Final = (("APPDATA", "appdata/roaming/"), ("LOCALAPPDATA", "appdata/local/"))
+# Folders of the list that can be kept somewhere else; where they are now is in these.
+_MOVED: Final = (
+    ("APPDATA", "appdata/roaming/"),
+    ("LOCALAPPDATA", "appdata/local/"),
+    ("XDG_CONFIG_HOME", ".config/"),
+    ("XDG_DATA_HOME", ".local/share/"),
+    ("CLAUDE_CONFIG_DIR", ".claude/"),
+    ("CODEX_HOME", ".codex/"),
+    ("GROK_HOME", ".grok/"),
+)
 
 
 def windows_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
@@ -188,27 +217,24 @@ def is_write_protected(path: PurePath) -> bool:
     )
 
 
+def credential_folders(home: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:
+    """Each folder that holds credential stores, and the stores by their path in it."""
+    yield home, CREDENTIAL_STORES
+    for variable, usual in _MOVED:
+        if moved := os.environ.get(variable):
+            there = [store for store in CREDENTIAL_STORES if store.startswith(usual)]
+            yield _resolved(Path(moved)), tuple(store.removeprefix(usual) for store in there)
+
+
 def is_credential_store(path: Path) -> bool:
     """An absolute path that is, or is inside, a credential store of the home folder."""
     path = local_disk(path)
-    home = _resolved(Path.home())
-    if path.is_relative_to(home):
-        inside = "/".join(_as_written(path.relative_to(home)))
-        if _in_a_store(inside):
-            return True
-    for variable, prefix in _APPDATA_ROOTS:
-        # Only Windows sets these; a half of AppData that was moved is still what it was.
-        if (moved := os.environ.get(variable)) and isinstance(path, PureWindowsPath):
-            root = _resolved(Path(moved))
-            if path.is_relative_to(root):
-                inside = prefix + "/".join(_as_written(path.relative_to(root)))
-                if _in_a_store(inside.rstrip("/")):
-                    return True
+    for folder, stores in credential_folders(_resolved(Path.home())):
+        if path.is_relative_to(folder):
+            inside = "/".join(_as_written(path.relative_to(folder)))
+            if any(inside == store or inside.startswith(f"{store}/") for store in stores):
+                return True
     return False
-
-
-def _in_a_store(inside: str) -> bool:
-    return any(inside == store or inside.startswith(f"{store}/") for store in CREDENTIAL_STORES)
 
 
 def local_disk[P: PurePath](path: P, computer: str | None = None) -> P:

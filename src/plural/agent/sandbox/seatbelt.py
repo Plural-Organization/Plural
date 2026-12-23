@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Final
 
 from plural.security.secrets import (
-    CREDENTIAL_STORES,
     DENIED_DIRECTORIES,
     SAFE_ENV_SUFFIXES,
     WRITE_DENIED_DIRECTORIES,
     WRITE_DENIED_NAMES,
+    credential_folders,
 )
 
 SANDBOX_EXEC: Final = "/usr/bin/sandbox-exec"
@@ -30,6 +30,9 @@ SERVICES: Final = (
 )
 # git reads its settings from these, and settings name programs to run.
 GIT_RUNS: Final = ("hooks", "config", "config.worktree", "commondir", "gitdir")
+# Where Apple's tools were found and what clang made of the system's headers. Without the first,
+# each `git` or `clang` of the system looks for itself for seconds.
+XCODE_CACHES: Final = "^/private/var/folders/[^/]+/[^/]+/(T/xcrun_db|C/clang/)"
 ENV_FILE: Final = "[.]env([.][^/]*)?"
 SECRET_NAMES: Final = (
     r"[^/]*[.]pem",
@@ -75,34 +78,67 @@ def _plainly(names: Iterable[str]) -> list[str]:
     return [_plain(name) for name in sorted(names)]
 
 
-def profile(home: Path) -> str:
+def _closed(names: Iterable[str], places: Mapping[str, Path]) -> str:
+    """Folders so named and what is in them, wherever they are. A project may itself stand in one
+    (the worktree of a session is in `.plural`): in those places only a folder of theirs counts."""
+    rules: list[str] = []
+    for name in sorted(names):
+        word = _any_case(_plain(name))
+        anywhere = _regex(f"/{word}(/|$)")
+        above = {
+            place: [part.casefold() for part in path.parts[:-1]].count(name)
+            for place, path in places.items()
+        }
+        if not any(above.values()):
+            rules.append(anywhere)
+            continue
+        elsewhere = " ".join(f'(require-not (subpath (param "{place}")))' for place in places)
+        rules.append(f"(require-all {elsewhere} {anywhere})")
+        for place, times in above.items():
+            further = _regex("/" + f"{word}/(.*/)?" * times + f"{word}(/|$)")
+            rules.append(f'(require-all (subpath (param "{place}")) {further})')
+    return "\n  ".join(rules)
+
+
+def profile(home: Path, root: Path, git: Path) -> str:
     """The rules, of which the last that matches a file holds. ROOT, HOME, TMP and the rest are
     given beside it, so that no path is read as a rule."""
     own = _plain(str(home))
+    places = {"ROOT": root, "GIT": git}
     services = " ".join(f'(global-name "{name}")' for name in SERVICES)
+    stores = "\n  ".join(
+        _named(*_plainly(names), under=_plain(str(folder)))
+        for folder, names in credential_folders(home)
+        if names
+    )
     examples = [f"[.]env[.]([^/]*[.])?{suffix}" for suffix in sorted(SAFE_ENV_SUFFIXES)]
     return f"""(version 1)
 (deny default)
 (allow process-exec process-fork)
 (allow signal (target same-sandbox))
+; Another program's environment, where its keys are, is told to who may read either of the two,
+; and denying by default leaves the first open.
+(deny process-info*)
 (allow process-info* (target same-sandbox))
 (allow sysctl-read)
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
 (allow ipc-posix-sem)
 (allow pseudo-tty)
 (allow file-ioctl)
 (allow file-map-executable)
 (allow mach-lookup {services})
 ; Reading: the system, and the tools under the home folder's dot folders, not what the person
-; keeps in the others or on other disks.
+; keeps in the others or on other disks, nor what other programs keep in temporary folders.
 (allow file-read*)
-(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath (param "HOME")))
-(allow file-read-data {_regex(f"^{own}/[.][^/]+")})
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath (param "HOME"))
+  (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders"))
+(allow file-read-data {_regex(f"^{own}/[.][^/]+")} {_regex(XCODE_CACHES)})
 (allow file-read-data (subpath (param "ROOT")) (subpath (param "TMP")) (subpath (param "GIT"))
   (subpath (param "TOOLS0")) (subpath (param "TOOLS1"))
   (subpath (param "TOOLS2")) (subpath (param "TOOLS3")))
 (deny file-read-data
-  {_named(*_plainly(DENIED_DIRECTORIES))}
-  {_named(*_plainly(CREDENTIAL_STORES), under=own)}
+  {_closed(DENIED_DIRECTORIES, places)}
+  {stores}
   {_named(*SECRET_NAMES, ENV_FILE, inside=False)})
 (allow file-read-data
   {_named(*examples, inside=False)})
@@ -111,7 +147,7 @@ def profile(home: Path) -> str:
 (allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (subpath (param "GIT"))
   (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))
 (deny file-write*
-  {_named(*_plainly(WRITE_DENIED_DIRECTORIES - {".git"}), *_plainly(DENIED_DIRECTORIES))}
+  {_closed(WRITE_DENIED_DIRECTORIES - {".git"} | DENIED_DIRECTORIES, places)}
   {_named(*_plainly(WRITE_DENIED_NAMES), "[.]git", "[.]github", ENV_FILE, inside=False)}
   {_named("[.]github/workflows")}
   {_named(*(f"[.]git/(.*/)?{name}" for name in _plainly(GIT_RUNS)))})
@@ -161,8 +197,8 @@ class Seatbelt:
     def __init__(self, root: Path, *, home: Path | None = None) -> None:
         self._root = root.resolve()
         self._home = (home or Path.home()).resolve()
-        self._profile = profile(self._home)
-        self._git = git_folder(self._root)
+        self._git = git_folder(self._root) or self._root
+        self._profile = profile(self._home, self._root, self._git)
         self._folder = tempfile.TemporaryDirectory(prefix="plural-box-", ignore_cleanup_errors=True)
         self._tmp = Path(self._folder.name).resolve()
 
@@ -174,7 +210,7 @@ class Seatbelt:
             "ROOT": self._root,
             "HOME": self._home,
             "TMP": self._tmp,
-            "GIT": self._git or self._root,
+            "GIT": self._git,
             **{f"TOOLS{n}": tools[n] if n < len(tools) else self._root for n in range(4)},
         }
         params = (part for key, value in given.items() for part in ("-D", f"{key}={value}"))
@@ -195,6 +231,7 @@ def build_box(root: Path) -> Seatbelt | None:
     if sys.platform != "darwin" or not Path(SANDBOX_EXEC).is_file():
         return None
     home = Path.home().resolve()
-    if home.is_relative_to(root.resolve()) or set(str(home)) & set('"\\^[]'):
+    folders = "".join(str(folder) for folder, _ in credential_folders(home))
+    if home.is_relative_to(root.resolve()) or set(folders) & set('"\\^[]'):
         return None
     return Seatbelt(root)

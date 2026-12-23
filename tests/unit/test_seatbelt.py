@@ -3,6 +3,7 @@
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -88,10 +89,90 @@ def test_it_goes_no_further(home: Path, command: str) -> None:
 
 
 @mac
+def test_it_reads_no_sign_in_of_an_agent(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    moved = home / ".agents" / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(moved))
+    for kept in (home / ".codex", home / ".gemini", moved):
+        kept.mkdir(parents=True)
+        (kept / "settings.txt").write_text("a setting")
+    for file in (home / ".codex/auth.json", home / ".gemini/oauth_creds.json", moved / "auth.json"):
+        file.write_text("SECRET")
+        code, said = boxed(home, f"cat {file}")
+        assert code != 0, file
+        assert "SECRET" not in said, file
+        assert boxed(home, f"cat {file.parent}/settings.txt") == (0, "a setting")
+
+
+@mac
 def test_what_is_made_for_reading_is_read(home: Path) -> None:
     root = home / "work" / "app"
     (root / ".env.example").write_text("KEY=")
     assert boxed(home, f"cat .env.example {home}/.tool/lib.txt") == (0, "KEY=a tool")
+
+
+@mac
+@pytest.mark.parametrize("place", [".plural/worktrees/app-1", "work/app/.claude/worktrees/one"])
+def test_a_project_may_stand_in_a_folder_that_is_closed(home: Path, place: str) -> None:
+    """The worktree of a session is in Plural's own folder, others keep theirs in `.claude`."""
+    (home / ".plural" / "worktrees").mkdir(parents=True)
+    (home / ".plural" / "credentials.json").write_text("SECRET")
+    app = home / "work" / "app"
+    who = "-c user.name=t -c user.email=t@example.com"
+    first = f"git init -q . && echo 1 > a && git add a && git {who} commit -qm one"
+    subprocess.run(
+        ["bash", "-c", f"{first} && git worktree add -q {home / place}"], cwd=app, check=True
+    )
+    root = home / place
+    code, said = boxed(home, f"cat a && echo 2 > b && git add b && git {who} commit -qm two", root)
+    assert (code, said) == (0, "1\n")
+    (root / ".plural").mkdir()
+    (root / ".plural" / "memory.md").write_text("SECRET")
+    for command in (
+        "cat .plural/memory.md",
+        "echo x > .plural/memory.md",
+        "mkdir .claude",
+        f"cat {home}/.plural/credentials.json",
+        f"echo x > {home}/.plural/worktrees/x",
+        f"echo x > {app}/.claude/settings.json",
+    ):
+        code, said = boxed(home, command, root)
+        assert code != 0, command
+        assert "SECRET" not in said
+
+
+@mac
+def test_it_reads_no_other_programs_environment(home: Path) -> None:
+    ask = (
+        "my $all = qq(\\0) x 1048576; my $size = pack(q(Q), length $all);"
+        "syscall(202, pack(q(i3), 1, 49, shift), 3, $all, $size, 0, 0) == 0 or exit 1;"
+        "print $all =~ /CANARY=\\w+/ ? $& : q(nothing)"
+    )
+    # Not a program of the system: of those nobody is told the environment.
+    wait = [sys.executable, "-c", "print(flush=True); input()"]
+    pipe = subprocess.PIPE
+    with subprocess.Popen(wait, env={"CANARY": "SECRET"}, stdin=pipe, stdout=pipe) as other:
+        try:
+            assert other.stdout is not None
+            other.stdout.readline()
+            command = f"perl -e '{ask}' {other.pid}"
+            open_to_all = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+            assert open_to_all.stdout == "CANARY=SECRET"
+            code, said = boxed(home, command)
+        finally:
+            other.kill()
+    assert code != 0
+    assert "SECRET" not in said
+
+
+@mac
+@pytest.mark.parametrize("shared", ["/private/tmp", tempfile.gettempdir()])
+def test_it_reads_no_temporary_files_of_others(home: Path, shared: str) -> None:
+    with tempfile.TemporaryDirectory(dir=shared) as folder:
+        (Path(folder) / "note").write_text("SECRET")
+        for command in (f"cat {folder}/note", f"ls {folder}", f"ls {shared}"):
+            code, said = boxed(home, command)
+            assert code != 0, command
+            assert "SECRET" not in said
 
 
 @mac
