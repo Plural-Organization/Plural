@@ -336,9 +336,11 @@ async def test_only_files_with_contents_are_read(ctx: ToolCtx) -> None:
     with pytest.raises(OSError, match="not a file with contents"):
         await asyncio.wait_for(run(ctx, "read", path="pipe"), 2)
     assert "(no matches)" in await run(ctx, "grep", pattern="x")
-    (root / "log.txt").write_text("private\n")
+    # Outside the project: on Linux the name of an open file leads to the file itself.
+    log = root.parent / f"{root.name}.log"
+    log.write_text("private\n")
     opened = replace(ctx, workspace=ctx.workspace.granting(Path("/dev"), write=False))
-    with (root / "log.txt").open("rb") as held:
+    with log.open("rb") as held:
         for name in (f"/dev/fd/{held.fileno()}", "/dev/zero"):
             with pytest.raises((OSError, PathOutsideWorkspace)):
                 await run(opened, "read", path=name)
