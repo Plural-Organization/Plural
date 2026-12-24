@@ -16,7 +16,7 @@ const task = (id: string, given: Partial<TeamTask> = {}): TeamTask =>
   ({ id, organization_id: "org_1", channel_id: "ch_1", number: 7, title: `Title ${id}`, text: "", text_version: 1, repo: "github.com/acme/shop", state: "open", shelf: "now", created_by: "a_bob", text_by: "a_bob", written_by: "person", offered_to: null, offered_by: null, taken_by: null, after: [], waits_for: [], room_id: null, branch: null, pull_request: null, archived_at: null, created_at: "2026-12-24T08:00:00Z", updated_at: "2026-12-24T08:00:00Z", updated_by: "a_bob", ...given }) as TeamTask;
 
 const people: ChatPeople = { me: "a_me", members: [{ account_id: "a_me", name: "Me" }, { account_id: "a_bob", name: "Bob" }] as unknown as ChatPeople["members"], profiles: {}, manages: false, onEditProfile: () => undefined };
-const host = (given: Partial<TaskHost> = {}): TaskHost => ({ take: async () => true, folders: [], pickFolder: async () => null, sessionOf: () => null, onProject: () => undefined, ...given });
+const host = (given: Partial<TaskHost> = {}): TaskHost => ({ take: async () => true, prepare: null, folders: [], pickFolder: async () => null, sessionOf: () => null, onProject: () => undefined, ...given });
 const row = (item: TeamTask, given: Partial<TaskHost> = {}) => renderToStaticMarkup(<TaskRow task={item} people={people} host={host(given)} titleOf={(id) => (id === "first" ? "The first one" : undefined)} onOpen={() => undefined} />);
 
 test("each task is listed once, under what matters about it to this person", () => {

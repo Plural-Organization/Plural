@@ -482,6 +482,21 @@ export function App() {
     return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
   };
 
+  // A session in which this person's agent reads their clone to write a task (ADR 0057). It is not opened, stays on
+  // this computer and goes when the task is written.
+  const prepareHost = {
+    start: async (folder: string) => {
+      if (roomsToEnd(await listHosted(), null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+      const entry = await withFolder(folder, (at) => startRoom(at, null, true));
+      return { room: entry.room, link: parseLink(entry.hostLink) };
+    },
+    end: async (room: string) => {
+      await deleteSession(room);
+      setHosted((current) => current.filter((item) => item.room !== room));
+      void refresh();
+    },
+  };
+
   // Takes a team's task as it was read and starts its session (ADR 0057). The task's own window says how it goes
   // and stays until the session is there: fetching the base can take a while. False when the person kept what runs.
   const takeTask = async (task: TeamTask, folder: string, mode: TaskMode): Promise<boolean> => {
@@ -1584,6 +1599,7 @@ export function App() {
                           onShow: (shown) => setChatAt({ channel: chatAt.channel, topic: null, ...(shown ? { tasks: true as const } : {}) }),
                           // Its session reaches a remote with this person's own sign-in: only the app on their computer starts one.
                           take: shell().kind === "desktop" && !engineMissing ? takeTask : null,
+                          prepare: shell().kind === "desktop" && !engineMissing ? prepareHost : null,
                           folders: folders.slice(0, 12),
                           pickFolder,
                           sessionOf: sessionOfTask,

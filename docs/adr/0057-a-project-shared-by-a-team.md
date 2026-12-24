@@ -29,6 +29,7 @@ A task has a title, a text of up to 8,000 characters, a repository, who made it 
 `proposed` → `open` → `taken` → `review` → `done`; or `dropped`. A taken one also shows if its thread is working, waits for its person, or is offline, as a room's status does today.
 
 - **What an agent writes by itself is `proposed`.** A member makes it `open`, one at a time or a list at once. What a person asked their own agent to add, and saw before it was sent, is `open` (below).
+- **A person's agent may prepare a task from one line.** It reads their clone in a session that can change nothing, asks at most three questions, and writes the text or proposes to split it. The person reads and creates it; nothing reaches the hub before that.
 - **Offering a task to a person puts a `task` in their inbox.** They take it, decline it or leave it. An open task may be taken by any member. Two who take it at once: the hub gives it to the first.
 - **A person closes a task,** by hand or by merging its pull request. Neither a coordinator nor the thread that did it does.
 - A task and its text are read by every member of the channel, and are kept on the hub in plain text, as the chat is.

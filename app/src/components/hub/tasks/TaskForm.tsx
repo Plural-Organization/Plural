@@ -1,8 +1,10 @@
 // A new task, or a change to one: what to do and when it is done, where its code is, and to whom it is offered.
 import type { HubChannel, TeamTask } from "@plural/client";
+import { SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
-import { repoName } from "~/lib/tasks";
+import type { PreparedTask } from "~/lib/prepareTask";
+import { cloneChoice, likelyFolder, repoName } from "~/lib/tasks";
 import { hub } from "~/state/hub";
 import { Button } from "../../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../../ui/dialog";
@@ -12,14 +14,17 @@ import { Textarea } from "../../ui/textarea";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
 import { once, personName, Pick, taskProblem } from "./parts";
+import { PrepareTask } from "./PrepareTask";
+import type { TaskHost } from "./TasksTab";
 
 const NONE = "";
 
-export function TaskForm({ channel, people, task, onSaved, onClose }: {
+export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
   channel: HubChannel;
   people: ChatPeople;
   /** The task to change; null for a new one. */
   task: TeamTask | null;
+  host: Pick<TaskHost, "prepare" | "folders" | "pickFolder">;
   onSaved: (task: TeamTask) => void;
   onClose: () => void;
 }) {
@@ -32,6 +37,9 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
   const [now, setNow] = useState(false);
   const [others, setOthers] = useState<TeamTask[]>([]);
   const [busy, setBusy] = useState(false);
+  // The person's clone their agent reads now, or null; and whether the words are its own.
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [written, setWritten] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // One new task however often the button is pressed: the hub answers the same key with the same task.
   const key = useRef(once());
@@ -54,7 +62,7 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
     setProblem(null);
     try {
       if (task === null) {
-        onSaved(await hub().addTask(channel.id, { title: title.trim(), text: text.trim(), repo: repo || null, offerTo: offer || null, after, ...(now ? { shelf: "now" as const } : {}) }, key.current));
+        onSaved(await hub().addTask(channel.id, { title: title.trim(), text: text.trim(), repo: repo || null, offerTo: offer || null, after, ...(written ? { writtenBy: "agent" as const } : {}), ...(now ? { shelf: "now" as const } : {}) }, key.current));
       } else {
         const same = after.length === (task.after ?? []).length && after.every((id) => task.after?.includes(id));
         onSaved(await hub().changeTask(task.id, { textVersion: task.text_version, title: title.trim(), text: text.trim(), repo: repo || null, ...(same ? {} : { after }) }));
@@ -69,6 +77,25 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
     }
   };
 
+  const prepare = async () => {
+    setProblem(null);
+    const folder = likelyFolder(repo, cloneChoice(repo)?.folder, host.folders) ?? (await host.pickFolder());
+    if (folder !== null) setPreparing(folder);
+  };
+  // One key for each part, so a second try after a failure adds only what is missing.
+  const partKeys = useRef<string[]>([]);
+  const createParts = async (parts: PreparedTask[]) => {
+    let first: TeamTask | null = null;
+    let last: TeamTask | null = null;
+    for (const [at, part] of parts.entries()) {
+      partKeys.current[at] ??= once();
+      last = await hub().addTask(channel.id, { ...part, writtenBy: "agent", offerTo: at === 0 ? offer || null : null, after: last === null ? after : [last.id], ...(now ? { shelf: "now" as const } : {}) }, partKeys.current[at]!);
+      first ??= last;
+    }
+    if (first !== null) onSaved(first);
+    onClose();
+  };
+
   const field = "flex min-w-0 flex-col gap-1.5 text-xs font-medium";
   // The repository of an older task may have left the channel's list since.
   const known = repo !== NONE && !repos.some((item) => item.id === repo) ? [...repos.map((item) => item.id), repo] : repos.map((item) => item.id);
@@ -79,7 +106,21 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
           <DialogTitle>{task === null ? t("New task") : t("Edit the task")}</DialogTitle>
           <DialogDescription>{t("The whole team reads this text, and the agent of whoever takes the task starts from it.")}</DialogDescription>
         </DialogHeader>
-        <form
+        {preparing !== null && host.prepare !== null ? (
+          <PrepareTask
+            asked={{ title: title.trim(), text: text.trim(), repo, repos: repos.map((item) => item.id), goal: channel.goal ?? null }}
+            folder={preparing}
+            host={host.prepare}
+            onWritten={(task) => {
+              setTitle(task.title);
+              setText(task.text);
+              setWritten(true);
+              setPreparing(null);
+            }}
+            onSplit={createParts}
+            onBack={() => setPreparing(null)}
+          />
+        ) : <form
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
@@ -133,9 +174,15 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
                 {t("Do it next, not later")}
               </label>
             ) : null}
+            {written ? <p className="text-xs text-muted-foreground">{t("Your agent wrote this. Read it, and change what is not right.")}</p> : null}
             {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
           </DialogPanel>
           <DialogFooter>
+            {task === null && host.prepare !== null ? (
+              <Button type="button" variant="outline" className="sm:me-auto" disabled={busy || title.trim() === "" || repo === NONE} title={repo === NONE ? t("Choose the repository first") : t("Your agent reads the code, asks what is unclear and writes the text")} onClick={() => void prepare()}>
+                <SparklesIcon /> {t("Prepare with your agent")}
+              </Button>
+            ) : null}
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {t("Cancel")}
             </Button>
@@ -144,7 +191,7 @@ export function TaskForm({ channel, people, task, onSaved, onClose }: {
               {task === null ? t("Create task") : t("Save")}
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogPopup>
     </Dialog>
   );

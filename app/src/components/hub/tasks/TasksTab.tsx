@@ -17,6 +17,7 @@ import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
 import { once, personName, Pick, StateMark, taskProblem } from "./parts";
+import type { PrepareHost } from "./PrepareTask";
 import { ProjectDialog } from "./ProjectDialog";
 import { TaskDialog } from "./TaskDialog";
 import { TaskForm } from "./TaskForm";
@@ -25,6 +26,8 @@ import { TaskForm } from "./TaskForm";
 export interface TaskHost {
   /** Takes it as it was read and starts its session; false when the person changed their mind. Null where no session can start. */
   take: ((task: TeamTask, folder: string, mode: TaskMode) => Promise<boolean>) | null;
+  /** Lets this person's agent write a task from a line. Null where no session can start. */
+  prepare: PrepareHost | null;
   folders: string[];
   pickFolder: () => Promise<string | null>;
   /** The session it is worked on in, when this person can open it. */
@@ -336,8 +339,8 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
         )}
       </div>
       {opened !== null ? <TaskDialog key={opened.id} task={opened} at={at} channel={channel} people={people} host={host} onEdit={(task) => { setOpened(null); setEditing(task); }} onOpenTask={setOpened} onClose={() => setOpened(null)} /> : null}
-      {creating ? <TaskForm channel={channel} people={people} task={null} onSaved={setAdded} onClose={() => onCreating(false)} /> : null}
-      {editing !== null ? <TaskForm channel={channel} people={people} task={editing} onSaved={setOpened} onClose={() => setEditing(null)} /> : null}
+      {creating ? <TaskForm channel={channel} people={people} task={null} host={host} onSaved={setAdded} onClose={() => onCreating(false)} /> : null}
+      {editing !== null ? <TaskForm channel={channel} people={people} task={editing} host={host} onSaved={setOpened} onClose={() => setEditing(null)} /> : null}
       {project ? <ProjectDialog channel={channel} onSaved={host.onProject} onClose={() => setProject(false)} /> : null}
     </div>
   );

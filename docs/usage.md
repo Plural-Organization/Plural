@@ -83,6 +83,10 @@ Its Changes tab shows the branch and how far it is from yours. Merge commits wha
 
 Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
 
+### Preparing a task with your agent
+
+In "New task", write one line, choose the repository and press "Prepare with your agent". Your agent reads your clone of it in a session that can change nothing and stays on your computer. It asks up to three questions that only a person can answer, then writes what to do, when it is done and where to look. If the work is more than one pull request, it offers to split it into tasks that follow each other. You read the text and create the task; until then the team sees nothing. The session is deleted afterwards. This needs the desktop app.
+
 ### A task offered to you
 
 When a colleague offers you a task, Plural makes a sound and shows a system alert, and the inbox in the title bar counts it. The task stays there until you answer: "Look and take" opens the whole text, and "Not now" puts it back in the channel's "Later" list. It also goes by itself when somebody else takes it. Alerts come only while Plural is open; Settings > Alerts turns them off.
