@@ -22,11 +22,11 @@ import { SendForReview } from "./SendForReview";
 const settled = (standing: WorktreeStanding): boolean => standing.ahead === 0 && !standing.dirty && standing.unknown !== true;
 
 /** What there is to merge, in words. */
-export function standingText(standing: WorktreeStanding): string {
+export function standingText(standing: WorktreeStanding, inReview = true): string {
   const commits = standing.ahead === 1 ? t("1 commit") : t("{count} commits", { count: standing.ahead });
   if (standing.gone) return standing.ahead > 0 ? t("Its folder is gone. {commits} left on its branch", { commits }) : t("Its folder is gone");
   if (standing.unknown) return t("Could not compare it with {base}", { base: standing.base });
-  if (standing.sent === true && standing.ahead > 0) return t("All of it is sent for review");
+  if (standing.sent === true && standing.ahead > 0) return inReview ? t("All of it is sent for review") : t("All of it is pushed");
   if (standing.ahead > 0 && standing.dirty) return t("{commits} and changes not committed yet", { commits });
   if (standing.ahead > 0) return t("{commits} ahead of {base}", { commits, base: standing.base });
   return standing.dirty ? t("Changes not committed yet") : t("From {base}. Nothing to merge yet", { base: standing.base });
@@ -53,6 +53,8 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
   const [sending, setSending] = useState(false);
   const [handing, setHanding] = useState(false);
   const [task, setTask] = useState<TeamTask | null>(null);
+  // A colleague has the task now: this copy only shows what it was.
+  const [lost, setLost] = useState(false);
   const [heir, setHeir] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
@@ -93,13 +95,21 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
   useEffect(() => {
     if (taskId === undefined) return;
     let current = true;
-    hub().task(taskId).then((found) => current && setTask(found), () => undefined);
+    void hub().task(taskId).then(async (found) => {
+      const working = found.state === "taken" || found.state === "review";
+      const passed = working && waitingHandoff(found) === null && (found.handoff != null || found.last_from != null);
+      // The engine knows whose sign-in this computer has, and refuses to send what is not theirs.
+      const refused = passed && (await daemon().outgoingTask(room).then(() => false, (error: unknown) => error instanceof DaemonError && error.code === "not_yours"));
+      if (!current) return;
+      setTask(found);
+      setLost(refused);
+    }, () => undefined);
     return () => {
       current = false;
     };
-  }, [taskId, seen, running]);
+  }, [room, taskId, seen, running]);
   const handoff = task === null ? null : waitingHandoff(task);
-  const to = handoff?.to ?? null;
+  const to = handoff?.to ?? (lost ? task?.taken_by : null) ?? null;
   const organization = task?.organization_id;
   useEffect(() => {
     if (to === null || organization === undefined) return;
@@ -167,22 +177,23 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
       {/* Beside each other while the words keep a readable width; else the button takes a line of its own. */}
       <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-[999_1_10rem] text-2xs text-pretty text-muted-foreground" aria-live="polite">
-          {merged ?? standingText(standing)}
+          {merged ?? standingText(standing, task === null || task.state !== "taken")}
         </p>
         {/* A team's task goes to the others for review, not into this folder (ADR 0058). */}
         {standing.task === undefined ? <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
-        </Button> : (
+        </Button> : lost ? null : (
           <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || allSent || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
             <GitPullRequestIcon /> {t("Send for review")}
           </Button>
         )}
-        {standing.task === undefined || handoff !== null ? null : (
+        {standing.task === undefined || handoff !== null || lost ? null : (
           <Button size="xs" variant="outline" className="flex-[1_0_auto]" disabled={standing.gone || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setHanding(true)}>
             <ForwardIcon /> {t("Hand over")}
           </Button>
         )}
       </div>
+      {lost ? <p role="status" className="mt-2 rounded-lg bg-muted px-2 py-1.5 text-2xs">{heir === null ? t("A colleague has this task now. Nothing is sent from here.") : t("{name} has this task now. Nothing is sent from here.", { name: heir })}</p> : null}
       {handoff === null ? null : (
         <div role="status" className="mt-2 flex items-center gap-2 rounded-lg bg-warning-surface px-2 py-1.5 text-2xs">
           <span className="min-w-0 flex-1">{to === null || heir === null ? t("Waits for whoever takes it first") : t("Waits for {name} to take it", { name: heir })}</span>

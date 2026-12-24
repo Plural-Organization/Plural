@@ -26,6 +26,7 @@ test("another session starts in the repository the list named, in a worktree whe
 test("a task's work that is on its branch already is said to be sent", () => {
   const at = { branch: "plural/t1", base: "main", ahead: 2, dirty: false, gone: false, task: "tsk_1" };
   expect(standingText({ ...at, sent: true })).toBe("All of it is sent for review");
+  expect(standingText({ ...at, sent: true }, false)).toBe("All of it is pushed");
   expect(standingText({ ...at, sent: false })).toBe("2 commits ahead of main");
 });
 

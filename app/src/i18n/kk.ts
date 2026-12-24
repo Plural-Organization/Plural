@@ -3530,4 +3530,9 @@ export const kk: Record<string, string> = {
   "answered in {seconds}s": "{seconds} с ішінде жауап берді",
   "The agent stopped before it finished this answer.": "Агент бұл жауапты аяқтамай тоқтады.",
   "{name} sent the work again. This is what was there before.": "{name} жұмысты қайта жіберді. Мұнда бұрынғысы көрсетілген.",
+  "All of it is pushed": "Бәрі тармаққа жіберілді",
+  "A colleague has this task now. Nothing is sent from here.": "Тапсырма енді әріптесте. Бұл жерден ештеңе жіберілмейді.",
+  "{name} has this task now. Nothing is sent from here.": "Тапсырма енді осы адамда: {name}. Бұл жерден ештеңе жіберілмейді.",
+  "The task was not handed over": "Тапсырма берілмеді",
+  "Not committed yet, will be committed and go with it": "Әлі коммитте жоқ: коммитке қосылып, тапсырмамен бірге кетеді",
 };

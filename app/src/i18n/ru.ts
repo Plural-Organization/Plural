@@ -3541,4 +3541,9 @@ export const ru: Record<string, string> = {
   "answered in {seconds}s": "ответил за {seconds} с",
   "The agent stopped before it finished this answer.": "Агент остановился, не закончив этот ответ.",
   "{name} sent the work again. This is what was there before.": "{name}: работа отправлена ещё раз. Здесь то, что было раньше.",
+  "All of it is pushed": "Всё отправлено в ветку",
+  "A colleague has this task now. Nothing is sent from here.": "Задача теперь у коллеги. Отсюда ничего не отправляется.",
+  "{name} has this task now. Nothing is sent from here.": "Теперь задачу ведёт {name}. Отсюда ничего не отправляется.",
+  "The task was not handed over": "Задача не передана",
+  "Not committed yet, will be committed and go with it": "Ещё не в коммите: попадёт в коммит и уйдёт вместе с задачей",
 };

@@ -53,7 +53,7 @@ export function AskedHandoverCard({ asked }: { asked: AskedHandover }) {
       <p tabIndex={0} aria-label={t("Note with the work")} className="max-h-72 overflow-y-auto rounded-lg border border-foreground/[0.08] bg-background/60 px-3 py-2.5 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"><Words text={asked.note} /></p>
       {asked.files.length > 0 ? (
         <>
-          <p className="text-xs text-muted-foreground">{t("Not committed yet, will be committed and sent")}</p>
+          <p className="text-xs text-muted-foreground">{t("Not committed yet, will be committed and go with it")}</p>
           <AskedFileList asked={asked} />
         </>
       ) : null}

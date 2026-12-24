@@ -53,7 +53,7 @@ export function HandOverForm({ outgoing, colleagues, drafted, writing, busy, fai
         </label>
         {outgoing !== null && outgoing.uncommitted.length > 0 ? (
           <section>
-            <h3 className="text-xs font-medium">{t("Not committed yet, will be committed and sent")}</h3>
+            <h3 className="text-xs font-medium">{t("Not committed yet, will be committed and go with it")}</h3>
             <ul className="mt-1.5 max-h-32 overflow-y-auto rounded-lg border">
               {outgoing.uncommitted.map((path) => <li key={path} className="truncate px-2.5 py-1.5 font-mono text-xs" title={path}>{path}</li>)}
             </ul>

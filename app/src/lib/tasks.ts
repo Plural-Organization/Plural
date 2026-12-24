@@ -198,6 +198,10 @@ export const lengthOf = (text: string): number => [...text.trim()].length;
 /** Whether there is anything in it that can be seen: spaces and characters drawn as nothing are not a title. */
 export const hasWords = (text: string): boolean => shownText(text).some((piece) => !piece.hidden && /\S/.test(piece.text));
 
+/** The session here that was made for a task last: one that came back has an older one too, which holds what it was then. A room's id begins with when it was made. */
+export const lastRoomOf = (task: string, sessions: readonly { room: string; worktree?: { task?: string } }[]): string | null =>
+  sessions.reduce<string | null>((last, { room, worktree }) => (worktree?.task === task && (last === null || room > last) ? room : last), null);
+
 const CHOICES = "plural.tasks.clones";
 
 /** What this person last chose for a repository on this computer: their clone, and what the agent may do unasked. */

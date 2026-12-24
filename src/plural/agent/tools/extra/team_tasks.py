@@ -420,7 +420,7 @@ class TaskHandOverTool(TypedTool[HandOverArgs]):
         self._redact = redact
 
     def subject(self, args: HandOverArgs) -> str:
-        return f"{args.task or 'the task of this session'} to {args.to or 'whoever takes it first'}"
+        return " ".join(part for part in (args.task, "→", args.to or "anyone") if part)
 
     async def check(self, args: HandOverArgs, ctx: ToolCtx) -> None:
         """What goes along is named before the person is asked, so that they see it."""

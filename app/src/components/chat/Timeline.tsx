@@ -33,7 +33,7 @@ import { DocCard, OpenDoc } from "./DocCard";
 import { AddedTaskList } from "../hub/tasks/AgentTasks";
 import { FileLinkButton, SentFile } from "../hub/files/parts";
 import { linkedParts, namedFiles, SEND_FILE } from "~/lib/files";
-import { addedTasks, CREATE_TASKS, namesTasks } from "~/lib/taskCalls";
+import { addedTasks, CREATE_TASKS, HAND_OVER, namesTasks } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
@@ -481,7 +481,7 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "text-foreground", failed && "text-destructive-foreground")}>
-          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : failed && item.call.name === CREATE_TASKS ? (addedTasks(item.output).length > 0 ? t("Added only some of the tasks") : t("No task was added")) : verb(item.call.name, running)}
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : failed && item.call.name === CREATE_TASKS ? (addedTasks(item.output).length > 0 ? t("Added only some of the tasks") : t("No task was added")) : failed && item.call.name === HAND_OVER ? t("The task was not handed over") : verb(item.call.name, running)}
         </span>
         {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={subject}>{subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}

@@ -3533,4 +3533,9 @@ export const zh: Record<string, string> = {
   "answered in {seconds}s": "已在 {seconds} 秒内回应",
   "The agent stopped before it finished this answer.": "代理没有完成这条回答就停止了。",
   "{name} sent the work again. This is what was there before.": "{name} 重新提交了工作。这里显示的是之前的内容。",
+  "All of it is pushed": "已全部推送",
+  "A colleague has this task now. Nothing is sent from here.": "此任务现由同事负责，这里不会再发送任何内容。",
+  "{name} has this task now. Nothing is sent from here.": "此任务现由 {name} 负责，这里不会再发送任何内容。",
+  "The task was not handed over": "任务未转交",
+  "Not committed yet, will be committed and go with it": "尚未提交，将提交并随任务一起转交",
 };

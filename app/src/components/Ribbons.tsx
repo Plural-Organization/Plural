@@ -92,9 +92,12 @@ export function Ribbons({ still }: { still: boolean }) {
         return;
       }
       // Moved here and not by the stylesheet, whose animation would have the window drawn 120 times a second.
+      // A frame may still come after the page was left.
+      const flare = sun.current;
+      if (flare === null) return;
       const breath = along(BREATH, seconds);
-      sun.current!.style.transform = `scale(${0.94 + 0.12 * breath})`;
-      sun.current!.style.opacity = String(0.8 + 0.2 * breath);
+      flare.style.transform = `scale(${0.94 + 0.12 * breath})`;
+      flare.style.opacity = String(0.8 + 0.2 * breath);
     };
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");

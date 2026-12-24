@@ -81,7 +81,7 @@ import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, 
 import { handoverNote, sendTaskStart } from "./state/taskRun";
 import { OpenTask } from "./components/hub/tasks/AgentTasks";
 import { taskProblem } from "./components/hub/tasks/parts";
-import type { TaskMode } from "./lib/tasks";
+import { lastRoomOf, type TaskMode } from "./lib/tasks";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -1062,8 +1062,7 @@ export function App() {
     return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room], visits.finished[room]), go };
   };
   // Where a task is worked on: this person's own session for it, or a colleague's that they can enter.
-  // The session here whose worktree was made for it.
-  const ownRoomOf = (task: TeamTask): string | undefined => hosted.find((entry) => entry.worktree?.task === task.id)?.room ?? sessions.find((entry) => entry.worktree?.task === task.id)?.room;
+  const ownRoomOf = (task: TeamTask) => lastRoomOf(task.id, [...hosted, ...sessions]);
   const sessionOfTask = (task: TeamTask) => {
     if (task.state !== "taken" && task.state !== "review") return null;
     const own = ownRoomOf(task);
@@ -1676,7 +1675,7 @@ export function App() {
                           folders: folders.slice(0, 12),
                           pickFolder,
                           sessionOf: sessionOfTask,
-                          workOf: (task) => ownRoomOf(task) ?? null,
+                          workOf: ownRoomOf,
                           onProject: organization.refresh,
                           open: chatAt.task,
                           onOpened: () => setChatAt((at) => (at === null ? null : { channel: at.channel, topic: at.topic, ...(at.tasks ? { tasks: true as const } : {}) })),
