@@ -45,6 +45,7 @@ from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.extra.steps import StepsTool
+from plural.agent.tools.extra.team_tasks import TaskCreateTool, TaskListTool
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
@@ -96,10 +97,11 @@ from plural.host.providers import (
     resolve_api_key,
 )
 from plural.host.publisher import Publisher
-from plural.host.repo import git_branch
+from plural.host.repo import git_branch, repo_facts
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator, wait_until
+from plural.host.team_tasks import HubTasks
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.host.transport.relay_switch import RelaySwitch
@@ -298,6 +300,10 @@ class Host:
         await self.store.close()
         if self.lock is not None:
             self.lock.release()
+
+
+async def _repo_id(root: Path) -> str | None:
+    return (await repo_facts(root)).repo_id
 
 
 async def _code_mode(tools: ToolRegistry) -> Closable:
@@ -562,6 +568,14 @@ async def _assemble(
         AskColleagueTool(HubColleagues(hub_client), room if shared else None),
         exposure=Exposure.DEFERRED,
     )
+    # The tasks of any channel of the account's organizations, from a private room too (ADR 0057).
+    team_tasks = HubTasks(hub_client, lambda: _repo_id(workspace.root))
+    # Signed in, the agent sees `task_create` at once: a person names a channel and expects it.
+    signed_in = await asyncio.to_thread(lambda: hub_client.account) is not None
+    tools.register(
+        TaskCreateTool(team_tasks), exposure=Exposure.CORE if signed_in else Exposure.DEFERRED
+    )
+    tools.register(TaskListTool(team_tasks), exposure=Exposure.DEFERRED)
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
     # ...and the team chat of that channel, so a short request can be read in its light.
@@ -734,6 +748,7 @@ async def _assemble(
     if org_context is not None and shown is not None:
         presence = shown
         org_context.follow(lambda: presence.channel)
+        team_tasks.follow(lambda: presence.channel)
         if channel_chat is not None:
             channel_chat.follow(lambda: presence.channel)
         if connectors is not None:

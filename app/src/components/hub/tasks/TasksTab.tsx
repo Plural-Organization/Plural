@@ -31,6 +31,10 @@ export interface TaskHost {
   sessionOf: (task: TeamTask) => { open: () => void; state: RoomState } | null;
   /** The channel's goal or repositories were changed. */
   onProject: () => void;
+  /** A task to open with the tab, by its id: one an agent has just added. */
+  open?: string | undefined;
+  /** It is on screen, or it could not be. */
+  onOpened?: () => void;
 }
 
 type Shelf = "later" | "done" | "archived";
@@ -231,6 +235,25 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
   const [problem, setProblem] = useState<string | null>(null);
   // What was just added goes to a list that may be shut: it is said where.
   const [added, setAdded] = useState<TeamTask | null>(null);
+  useEffect(() => {
+    if (host.open === undefined) return;
+    let current = true;
+    hub().task(host.open).then(
+      (task) => {
+        if (!current) return;
+        setOpened(task);
+        host.onOpened?.();
+      },
+      (error: unknown) => {
+        if (!current) return;
+        setProblem(taskProblem(error));
+        host.onOpened?.();
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [host.open]);
   const repos = channel.repos ?? [];
   const items = list.items ?? [];
   const titleOf = (id: string) => items.find((task) => task.id === id)?.title;

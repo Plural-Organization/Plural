@@ -5,7 +5,7 @@ import { PERMISSION_LABELS } from "@plural/client";
 import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
-import { baseOf, cloneChoice, likelyFolder, may, mayEdit, rememberClone, repoName, shownText, TASK_MODES, type TaskMode } from "~/lib/tasks";
+import { baseOf, cloneChoice, likelyFolder, may, mayEdit, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
 import { isMacPlatform, sentenceCase } from "~/lib/utils";
 import { folderName } from "~/platform";
 import { hub } from "~/state/hub";
@@ -17,7 +17,7 @@ import { Spinner } from "../../ui/spinner";
 import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
-import { once, personName, Pick, StateMark, taskProblem } from "./parts";
+import { once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
 import type { TaskHost } from "./TasksTab";
 
 const MODE_NOTES: Record<TaskMode, string> = {
@@ -27,17 +27,11 @@ const MODE_NOTES: Record<TaskMode, string> = {
   auto: "It decides itself what needs a question",
 };
 
-/** The text as it is, a character that would not be seen standing as its code. */
+/** The text as it is. */
 export function TaskText({ text }: { text: string }) {
   return (
     <div className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
-      {shownText(text).map((piece, at) =>
-        piece.hidden ? (
-          <mark key={at} title={t("A character that is not seen")} className="mx-px rounded bg-warning/20 px-1 font-mono text-2xs text-warning-foreground">{piece.text}</mark>
-        ) : (
-          <span key={at}>{piece.text}</span>
-        ),
-      )}
+      <Words text={text} />
     </div>
   );
 }

@@ -87,7 +87,7 @@ async def test_a_link_in_its_place_is_left_alone(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("mode", [PermissionMode.AUTO, PermissionMode.DANGER])
 def test_the_host_is_asked_in_every_mode(mode: PermissionMode) -> None:
-    for name in ("remember", "skill_install"):
+    for name in ("remember", "skill_install", "task_create"):
         call = ToolInvocation(name=name, risk=ToolRisk.WRITE, subject="x")
         for role in (Role.HOST, Role.PARTICIPANT):
             decision = evaluate(Policy(mode=mode), call, direct("p_1", role))

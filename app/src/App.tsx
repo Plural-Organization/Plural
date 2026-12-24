@@ -75,6 +75,8 @@ import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
 import { sendTaskStart } from "./state/taskRun";
+import { OpenTask } from "./components/hub/tasks/AgentTasks";
+import { taskProblem } from "./components/hub/tasks/parts";
 import type { TaskMode } from "./lib/tasks";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -591,7 +593,7 @@ export function App() {
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
-  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true } | null>(null);
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true; task?: string } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
@@ -694,6 +696,22 @@ export function App() {
     }
     chooseOrganization(id);
   };
+  // A task an agent added, from its session: it may be in another organization than the one on screen.
+  const showTask = (id: string) => {
+    void hub().task(id).then(
+      (task) => {
+        if (task.organization_id !== orgId) chooseOrganization(task.organization_id);
+        setSettings(null);
+        setMission(false);
+        setProblem(null);
+        setChatAt({ channel: task.channel_id, topic: null, tasks: true, task: task.id });
+      },
+      (error: unknown) => setProblem(taskProblem(error)),
+    );
+  };
+  const showTaskNow = useRef(showTask);
+  showTaskNow.current = showTask;
+  const openTask = useCallback((id: string) => showTaskNow.current(id), []);
   const openedOrg = useRef(false);
   useEffect(() => {
     const first = organizations.data?.[0];
@@ -1447,6 +1465,7 @@ export function App() {
               <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
                   <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
+                  <OpenTask value={openTask}>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
                     onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
@@ -1475,6 +1494,7 @@ export function App() {
                     versions={versions}
                     active={shown}
                   />
+                  </OpenTask>
                   </RoomAccounts>
                 </ErrorBoundary>
               </SessionSlot>
@@ -1561,6 +1581,8 @@ export function App() {
                           pickFolder,
                           sessionOf: sessionOfTask,
                           onProject: organization.refresh,
+                          open: chatAt.task,
+                          onOpened: () => setChatAt((at) => (at === null ? null : { channel: at.channel, topic: at.topic, ...(at.tasks ? { tasks: true as const } : {}) })),
                         }
                       : undefined
                   }

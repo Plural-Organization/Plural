@@ -195,7 +195,13 @@ def test_a_guests_run_asks_before_it_reads_the_team() -> None:
     """A room link reaches people outside the organization: what the team wrote is not theirs to
     read through the host's agent unless the host says yes, or trusts them."""
     trusting = Policy().with_trusted(frozenset({"p_alia"}))
-    for name in ("context_search", "context_read", "context_propose", "channel_read"):
+    for name in (
+        "context_search",
+        "context_read",
+        "context_propose",
+        "channel_read",
+        "task_list",
+    ):
         risk = ToolRisk.WRITE if name == "context_propose" else ToolRisk.READ
         call = ToolInvocation(name=name, risk=risk, subject="deploy freeze")
         for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):

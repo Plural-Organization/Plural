@@ -79,6 +79,10 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing would be lost: every commit is on another branch and no file is left uncommitted. Files git ignores go with the folder. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## Putting a task in a channel
+
+Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
+
 ## What the agent remembers
 
 Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.

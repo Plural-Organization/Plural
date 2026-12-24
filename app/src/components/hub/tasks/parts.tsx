@@ -3,6 +3,7 @@ import { DaemonError, HubError, type TeamTask } from "@plural/client";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "~/i18n";
+import { shownText } from "~/lib/tasks";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { Button } from "../../ui/button";
@@ -13,6 +14,17 @@ import { nameOf } from "../people";
 export const once = (): string => crypto.randomUUID();
 
 export const personName = (people: ChatPeople, account: string): string => nameOf(account, people.members, people.profiles);
+
+/** Words a person is to read before an agent or a team gets them: a character that would not be seen stands as its code. */
+export function Words({ text }: { text: string }) {
+  return shownText(text).map((piece, at) =>
+    piece.hidden ? (
+      <mark key={at} title={t("A character that is not seen")} className="mx-px rounded bg-warning/20 px-1 font-mono text-2xs text-warning-foreground">{piece.text}</mark>
+    ) : (
+      <span key={at}>{piece.text}</span>
+    ),
+  );
+}
 
 /** A task's state as a mark: each has a shape of its own, so none is told by color alone. */
 export function StateMark({ task, waiting = false, className }: { task: TeamTask; waiting?: boolean; className?: string }) {

@@ -76,6 +76,9 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "ask_session": {"*": "ask"},
         # What is written to a colleague leaves this computer for the hub: the host reads it first.
         "ask_colleague": {"*": "ask"},
+        # A task goes to a whole channel in the host's name: they read it first (ADR 0057).
+        "task_create": {"*": "ask"},
+        "task_list": {"*": "allow"},
         "skill_install": {"*": "ask"},
         "steps": {"*": "allow"},
         "remember": {"*": "ask"},

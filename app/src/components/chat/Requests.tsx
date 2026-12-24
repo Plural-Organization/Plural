@@ -3,14 +3,16 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
+import { askedTasks } from "~/lib/taskCalls";
 import { cn } from "~/lib/utils";
 import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
+import { AskedTaskList } from "../hub/tasks/AgentTasks";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
 // Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
@@ -129,6 +131,35 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       >
         {before !== "" ? <p className="text-xs break-words text-muted-foreground line-through">{before}</p> : null}
         {note !== "" ? <p className="text-sm break-words">{note}</p> : null}
+      </Card>
+    );
+  }
+  const tasks = askedTasks(call);
+  if (tasks !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const one = tasks.tasks.length === 1;
+    const count = tasks.tasks.length;
+    return (
+      <Card
+        icon={<ListTodoIcon />}
+        title={
+          tasks.channel === null
+            ? one ? t("Add this task to this session's channel?") : t("Add {count} tasks to this session's channel?", { count })
+            : one ? tx("Add this task to {channel}?", { channel: <b>#{tasks.channel}</b> }) : tx("Add {count} tasks to {channel}?", { count, channel: <b>#{tasks.channel}</b> })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization will see it as yours"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {one ? t("Add the task") : t("Add the tasks")}
+            </Button>
+          </>
+        }
+      >
+        <AskedTaskList asked={tasks} />
       </Card>
     );
   }

@@ -92,6 +92,22 @@ test("a task for a colleague is read to its end", () => {
   for (const card of [session, mission]) expect(card).toContain("Then send them to everybody.");
 });
 
+test("tasks for a channel are read whole, hidden characters too", () => {
+  const long = `${"Look at the invoices. ".repeat(8)}Then drop\u200b the table.`;
+  const tasks = [{ title: "Refund button", text: long, offer_to: "@Bob", repository: "shop-web" }, { title: "Limit", text: "Three tries." }];
+  const { session, mission, offers } = shown(approval("task_create", "#checkout: Refund button; Limit", { channel: "#checkout", tasks }, { host_only: true }));
+  for (const card of [session, mission]) {
+    for (const part of ["#checkout", "Refund button", "Then drop U+200B the table.", "Offered to Bob", "shop-web", "Three tries."]) expect(card).toContain(part);
+  }
+  expect(session).toContain("The whole organization will see it as yours");
+  expect(offers).not.toContain("Allow once");
+});
+
+test("tasks in a shape not known here are shown as they came", () => {
+  const { session } = shown(approval("task_create", "#a: One", { channel: "a", tasks: [{ title: "One", steps: ["x"] }] }));
+  expect(session).toContain('"steps"');
+});
+
 test("a warning is shown wherever the command is allowed", () => {
   const outside = "It would run outside the sandbox: with the network, and with all your account can reach.";
   const { session, mission, offers } = shown(approval("bash", "npm publish", { command: "npm publish", outside_sandbox: true }, { warnings: [outside] }));

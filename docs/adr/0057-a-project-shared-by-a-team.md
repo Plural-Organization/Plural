@@ -52,7 +52,7 @@ No priorities, labels, sprints or states of one's own. They do not make the list
 
 "Make a task of this and put it in #checkout" works in any session, whatever folder or channel it is in. This belongs to the first release.
 
-- **The agent gets `task_create(channel, title, text, repository, offer_to, after)` and `task_list(channel)`**, beside `ask_colleague`. Only `channel`, `title` and `text` are needed.
+- **The agent gets `task_create(channel, tasks)` and `task_list(channel, query)`**, beside `ask_colleague`. Each task has a title, a text, a repository, to whom it is offered, whether it is for now, and what it comes after. Only the title and the text are needed.
 - **The channel is found by its name** among those of the person's organizations. With none named it is the session's own. When none or more than one fits, the agent asks; it does not guess. The repository is the session's, by its remote, if the project has it. A channel with no tasks yet gets its first one this way.
 - **The agent writes the text to be read alone:** what to do, when it is done, and the files or decisions of this session that matter. It looks through the tasks first, archived ones too, and offers to add to one like it.
 - **The person sees it before it leaves the computer.** The rule is `ask`, as for `ask_colleague`: a card with the channel, the whole text, the repository and to whom it is offered. They create it, change it in place, or do not. Several tasks asked for at once are one card with a list.
