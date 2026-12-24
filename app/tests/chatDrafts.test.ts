@@ -2,7 +2,7 @@
 // loses nothing, and a failed send keeps the picture to try again.
 import { expect, test } from "vitest";
 import type { Pending } from "../src/state/attachments.ts";
-import { changeDraft, draftOf, sendDraft } from "../src/state/chatDrafts.ts";
+import { changeDraft, draftOf, forgetProblems, sendDraft } from "../src/state/chatDrafts.ts";
 
 const picture = (key: string): Pending => ({ key, file: { name: `${key}.png`, mime: "image/png", data: "" } as unknown as Pending["file"], preview: null, size: 10 });
 const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -42,4 +42,12 @@ test("text typed while the send went up stays", async () => {
   changeDraft("c5", (draft) => ({ ...draft, text: "first", pending: [picture("p1")] }));
   await sendDraft("c5", "first", draftOf("c5").pending, [], async () => changeDraft("c5", (draft) => ({ ...draft, text: "second" })), why);
   expect(draftOf("c5")).toMatchObject({ text: "second", pending: [] });
+});
+
+test("once the hub is back no chat says that it did not answer, and what was typed stays", () => {
+  changeDraft("c6", (draft) => ({ ...draft, text: "hello", problem: "the hub did not answer" }));
+  changeDraft("c7", (draft) => ({ ...draft, problem: "the hub did not answer" }));
+  forgetProblems();
+  expect(draftOf("c6")).toMatchObject({ text: "hello", problem: null });
+  expect(draftOf("c7").problem).toBeNull();
 });

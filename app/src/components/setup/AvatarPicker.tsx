@@ -2,6 +2,7 @@
 import { CameraIcon, CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "~/i18n";
+import { reason } from "~/platform";
 import { squarePicture } from "~/lib/picture";
 import { cn } from "~/lib/utils";
 import { setLook, useLook } from "~/state/profile";
@@ -88,7 +89,7 @@ export function AvatarPicker({ seed }: { seed: string }) {
           try {
             setLook({ kind: "photo", data: await squarePicture(picked, 256) });
           } catch (error) {
-            setProblem(t(error instanceof Error ? error.message : String(error)));
+            setProblem(reason(error));
           }
         }}
       />

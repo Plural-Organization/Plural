@@ -57,7 +57,7 @@ plural host --room <id>   # continue one from a terminal
 plural rm <id>            # delete one
 ```
 
-A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
+A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The agent names a session in a few words after its first prompt; `--title` names it yourself. Without a name the title is the first prompt.
 
 The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the host is running. After more than 24 hours away you wait at the door first: the host is asked to let you in again, and you come back as the same person.
 
@@ -540,7 +540,7 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 - **General**: language, alerts, the sidebar, and whether to ask before deleting a session.
 - **Appearance**: theme and colours.
 - **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
-- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer. Agent apps are installed and signed in here too.
+- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, a model on this computer, or a server of your own: **API keys → Custom endpoint** takes the address of any OpenAI-compatible server, the model's name and, if the server wants one, a key. Agent apps are installed and signed in here too.
 - **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Devices** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.

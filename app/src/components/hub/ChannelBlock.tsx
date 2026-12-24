@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { STATE_ORDER, type RoomState } from "~/lib/roomState";
 import type { WayIn } from "~/state/hub";
 import { shell } from "~/platform";
+import { roomActivity } from "../chat/work";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, useMenuAt } from "../ui/menu";
@@ -104,7 +105,7 @@ export function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, child
                 <span className={cn("absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-popover", DOT[room.status])} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{room.title ?? t("New session")}</p>
+                <p className="line-clamp-4 text-sm font-semibold wrap-break-word">{room.title ?? t("New session")}</p>
                 <p className="truncate text-xs text-muted-foreground">{[ownerName, repo].filter(Boolean).join(" · ")}</p>
               </div>
             </div>
@@ -114,7 +115,7 @@ export function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, child
                 {t(room.status)}
                 <span className="font-normal text-muted-foreground">· {ago(room.updated_at)}</span>
               </p>
-              {room.activity && !away ? <p className="mt-1 line-clamp-3 text-muted-foreground">{room.activity}</p> : null}
+              {room.activity && !away ? <p className="mt-1 line-clamp-3 text-muted-foreground">{roomActivity(room.activity)}</p> : null}
             </div>
             <div className="mt-2.5 flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -221,7 +222,7 @@ function ChannelTree({ channel, rooms, me, manages, entries, stateOf, folded, on
             ) : (
               <StateDot state={state} className="mx-[5px]" />
             )}
-            <span className={cn("min-w-0 flex-1 truncate", (state === "done" || state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title ?? t("New session")}</span>
+            <span className={cn("name-fade min-w-0 flex-1", (state === "done" || state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title ?? t("New session")}</span>
             {room.visibility !== "open" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : null}
             {joined.has(room.id) ? <span className="shrink-0 text-2xs text-info group-hover/row:invisible group-has-[[data-popup-open]]/row:invisible">{t("you're in")}</span> : null}
           </button>

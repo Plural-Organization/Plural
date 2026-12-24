@@ -7,6 +7,7 @@ export type Preset = AgentProvider;
 export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { clientFor } from "~/lib/client-info";
 import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
@@ -25,6 +26,8 @@ export interface Worktree {
 export interface SavedSession {
   room: string;
   title: string;
+  /** The first prompt in one line; an older engine does not say. */
+  asked?: string;
   workspace: string | null;
   host_name: string | null;
   created_at: string;
@@ -438,11 +441,11 @@ export function daemon(): Daemon {
   return createDaemon(forwardTransport((request) => shell().daemon(request)));
 }
 
-/** Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */
+/** What went wrong, in the app's language where it is known. Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */
 export function reason(error: unknown): string {
-  if (error instanceof DaemonError) return daemonMessage(error);
+  if (error instanceof DaemonError) return heard(daemonMessage(error));
   const text = error instanceof Error ? error.message : String(error);
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  return heard(text.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
 }
 
 export function folderName(path: string): string {

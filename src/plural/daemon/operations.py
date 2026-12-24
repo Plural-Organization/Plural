@@ -40,6 +40,8 @@ from plural.storage.sessions import (
 from plural.storage.workspace_files import NotShown, read_in, write_in
 
 MAX_SESSIONS_LISTED = 50
+# How much of a session's first prompt a list says beside its title.
+ASKED_SHOWN = 400
 # The agent each room last ran on, so a session continued later comes back with it. No keys.
 ROOM_AGENTS = "room_agents.json"
 # Names the folder a session works in for whoever asked, without saying its path.
@@ -216,6 +218,8 @@ class Operations:
                 {
                     "room": info.room,
                     "title": info.title,
+                    # For the hover: the title is a short name, or this cut.
+                    "asked": info.asked[:ASKED_SHOWN],
                     "folder": Path(info.workspace).name if info.workspace else None,
                     "available": _existing_folder(info.workspace) is not None,
                     "prompts": info.prompts,
@@ -380,8 +384,9 @@ class Operations:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
         worktree = await asyncio.to_thread(worktrees.of, self._state, folder)
         own = self._room_config(room)
-        # The channel lists the room by name; a session without one of its own stays unnamed.
-        title = info.title[:80] if channel and info.title != UNTITLED else None
+        # The channel lists the room by the title a person gave it; any other name the host finds
+        # itself, so it does not become one that was chosen.
+        title = info.title[:80] if channel and info.titled else None
 
         async def start(config: AgentConfig) -> Room:
             return await self.rooms.start(

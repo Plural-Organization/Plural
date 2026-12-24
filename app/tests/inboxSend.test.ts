@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HubError, parseSend, type OrganizationView, type OrgMember } from "@plural/client";
 import { sendToColleague, type InboxHub } from "../src/state/inboxSend";
+
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t, lang: () => "en" }));
 
 const member = (account_id: string, name: string): OrgMember => ({ organization_id: "o", account_id, name, role: "member", billing_role: "guest", seat_status: "none", joined_at: "2026-12-06T00:00:00Z", invite_id: null, about: null, avatar: null, pronouns: null });
 const view = (id: string, me: string): OrganizationView => ({ organization: { id } as OrganizationView["organization"], me: member(me, "Vlad") });

@@ -36,7 +36,7 @@ import { LessonPlace } from "~/lib/lessons";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
-import { daemon, shell, folderName, type Hosted } from "~/platform";
+import { daemon, reason, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened, withFolder } from "~/state/rooms";
@@ -105,6 +105,7 @@ import { Badge } from "./ui/badge";
 import { EditorRoom, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
+import { NameCardBody } from "./NameTip";
 import { Tip } from "./ui/tip";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "./ui/menu";
@@ -114,6 +115,8 @@ export type SessionSource = { kind: "hosted"; hosted: Hosted } | { kind: "joined
 interface SessionViewProps {
   source: SessionSource;
   title: string;
+  /** The first prompt in one line, told on hover beside the title. */
+  asked?: string | undefined;
   name: string;
   onStop: () => void;
   onRestart: () => Promise<void>;
@@ -189,7 +192,7 @@ function Hosting({ hostLink, ...props }: SessionViewProps & { hostLink: string }
   return <Connected key={link} link={parseLink(link)} {...props} onClosed={closed} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, asked, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -210,7 +213,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onReach?.(now);
         return now;
       } catch (error) {
-        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : error instanceof Error ? error.message : String(error));
+        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : reason(error));
         return null;
       } finally {
         setReaching(false);
@@ -381,7 +384,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     // The engine named the folder with an id; the path is what is kept and shown, and the id is found by it.
     rememberFolderId(picked.path, picked.folder);
     setLending(room, { folder: picked.path });
-    setFlash(`Lending your ${agentLabel} in ${picked.name}`);
+    setFlash(t("Lending your {agent} in {folder}", { agent: agentLabel, folder: picked.name }));
   };
   const stopLending = () => {
     setLending(room, null);
@@ -418,7 +421,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         if (!wasOpened(local.room)) void stopRoom(local).catch(() => undefined);
       });
       send({ type: "delegation.finish", delegation_id: taskId, report: report.slice(0, 60_000) });
-      notify(title || "Plural", question ? "Your agent answered a question from the room." : "Your agent finished the task and reported back.");
+      notify(title || "Plural", question ? t("Your agent answered a question from the room.") : t("Your agent finished the task and reported back."));
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       setRuns((current) => ({ ...current, [taskId]: { lines: current[taskId]?.lines ?? [], error: text } }));
@@ -499,7 +502,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (edit) putBack(entry.text);
     } catch (error) {
       takenOff.current.delete(promptId);
-      if (!quiet) setFlash(error instanceof Error ? error.message : String(error));
+      if (!quiet) setFlash(reason(error));
     } finally {
       setQueueBusy(null);
     }
@@ -572,14 +575,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const wasRunning = useRef(running);
   const knownApprovals = useRef(new Set(Object.keys(state.approvals)));
   useEffect(() => {
-    if (wasRunning.current && !running) notify(title || "Plural", "The agent finished.", undefined, prefs.sounds);
+    if (wasRunning.current && !running) notify(title || "Plural", t("The agent finished."), undefined, prefs.sounds);
     wasRunning.current = running;
   }, [running, title]);
   useEffect(() => {
     for (const [id, approval] of Object.entries(state.approvals)) {
       if (knownApprovals.current.has(id)) continue;
       knownApprovals.current.add(id);
-      if (isHost) notify(title || "Plural", `Waiting for your approval: ${approval.call.name} ${approval.call.subject}`.trim(), undefined, prefs.sounds);
+      if (isHost) notify(title || "Plural", t("Waiting for your approval: {call}", { call: `${approval.call.name} ${approval.call.subject}`.trim() }), undefined, prefs.sounds);
     }
   }, [state.approvals, isHost, title]);
   // Branching: the host forks the session before a prompt, and the app opens the copy once the room
@@ -710,7 +713,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (state.run !== null) await session.request({ type: "run.abort" });
       await session.request({ type: "session.fork", before_prompt_id: promptId });
     } catch (error) {
-      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: error instanceof Error ? error.message : String(error) }) });
+      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: reason(error) }) });
     }
   };
   useEffect(() => {
@@ -987,18 +990,27 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             (container queries on the chat column), and the more menu carries what they said. */}
         <div className="no-drag flex min-w-0 flex-1 items-center gap-2 phone:gap-1.5">
           <BackButton />
-          {/* The whole title on hover, only when the header cut it short. */}
-          <Tip label={title} align="start" disabled={!titleClipped} className="max-w-[min(36rem,80vw)] text-pretty break-words">
-            <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
+          {/* The whole title on hover, when the header cut it short or the first prompt says more. */}
+          <Tip label={<NameCardBody title={title} asked={asked} />} align="start" disabled={!titleClipped && (!asked || asked === title)} className="max-w-[min(26rem,80vw)]">
+            <h1 className="name-fade min-w-12 shrink text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
               {title}
             </h1>
           </Tip>
           {/* By the title: the editor button's chooser arrow, invisible until hovered, would leave a gap before it at the end. */}
-          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} host={isHost} /> : null}
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
-            <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
+            <Tip
+              label={
+                <span className="flex flex-col gap-1 py-1">
+                  <span className="text-sm">{folderName(hosted.folder)}</span>
+                  <span className="text-muted-foreground">{hosted.folder}</span>
+                  <span className="text-muted-foreground">{t("Click to show it in Finder")}</span>
+                </span>
+              }
+              className="max-w-80"
+            >
+              <Badge variant="outline" className="hidden max-w-52 shrink-0 gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>

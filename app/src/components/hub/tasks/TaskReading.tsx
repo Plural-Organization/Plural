@@ -27,19 +27,21 @@ export function filesOf(pieces: readonly Piece[]): Section[] {
   return [...found].map(([path, own]) => ({ id: `file ${path}`, title: folderName(path), text: path, line: "", pieces: own, number: null }));
 }
 
-export function TaskReading({ task, people, folders, pickFolder, read, onClose }: {
+export function TaskReading({ task, people, folders, pickFolder, read, tasksAt, onClose }: {
   task: TeamTask;
   people: ChatPeople;
   folders: string[];
   pickFolder: () => Promise<string | null>;
   read: ReadTask;
+  /** Changes when something happened to the organization's tasks. */
+  tasksAt: number;
   onClose: () => void;
 }) {
   const repo = task.repo ?? "";
   const kept = cloneChoice(repo);
   const [folder, setFolder] = useState(() => likelyFolder(repo, kept?.folder, folders));
   const [attempt, setAttempt] = useState(0);
-  const state = useTaskReading(task, folder, attempt, read);
+  const state = useTaskReading(task, folder, attempt, tasksAt, read);
   const { work, story, drafts } = state;
   const [byFile, setByFile] = useState(false);
   const [at, setAt] = useState<string | null>(null);
@@ -86,6 +88,8 @@ export function TaskReading({ task, people, folders, pickFolder, read, onClose }
     setBusy("good");
     setProblem(null);
     try {
+      // Only what was on the screen is said to be good.
+      if (await state.check()) return;
       await looked();
       setSaid("good");
     } catch (error) {
@@ -173,6 +177,12 @@ export function TaskReading({ task, people, folders, pickFolder, read, onClose }
               </Button>
             </Reading>
           )}
+          {state.newer ? (
+            <p role="status" className="flex flex-wrap items-center gap-2 border-t bg-warning-surface px-5 py-2 text-sm text-warning-foreground @2xl/canvas:px-8">
+              <span className="min-w-0 flex-1 text-pretty">{t("{name} sent the work again. This is what was there before.", { name: taker })}</span>
+              <Button size="sm" onClick={() => setAttempt((count) => count + 1)}>{t("Show the latest")}</Button>
+            </p>
+          ) : null}
           {problem !== null ? <p role="alert" className="border-t px-5 py-2 text-sm text-destructive-foreground @2xl/canvas:px-8">{problem}</p> : null}
           <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-2.5 @2xl/canvas:px-8">
             <p className="min-w-0 flex-1 basis-60 text-sm text-pretty text-muted-foreground">

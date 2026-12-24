@@ -21,8 +21,9 @@ import {
   type TraceFound,
   type Tone,
 } from "@plural/client";
-import { alertMention, alertNotice, flagTitle } from "../lib/alert";
+import { alertMention, alertNotice, flagTitle, mentionText } from "../lib/alert";
 import { t } from "../i18n";
+import { heard } from "~/i18n/heard";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom, trustKey } from "../lib/saved";
@@ -234,24 +235,24 @@ export class SessionStore {
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
-            const who = author ? label(client.projection.state, author) : "someone";
+            const who = author ? label(client.projection.state, author) : t("someone");
             alertMention(who, event.to !== null);
             // A system alert too, so a mention is seen with the window behind others; the sound is alertMention's.
-            notify(event.to !== null ? `${who} wrote to you` : `${who} mentioned you`, event.text.slice(0, 200), undefined, true);
+            notify(mentionText(who, event.to !== null), event.text.slice(0, 200), undefined, true);
           }
           if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
             // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.
-            alertNotice("The host is offered to you");
+            alertNotice(t("The host is offered to you"));
           }
           if (client.projection.me?.role === "host") {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
-              alertNotice(`${label(client.projection.state, event.participant)} joined`);
+              alertNotice(t("{name} joined", { name: label(client.projection.state, event.participant) }));
               track("guest_joined", { people: peopleIn(client.projection) });
             } else if (event.type === "join.requested" || event.type === "approval.requested") {
               // The agent's sound for what waits is useAgentSounds' (state/agentSounds.ts); the tab still says so.
-              flagTitle("A request needs your attention");
+              flagTitle(t("A request needs your attention"));
             } else if (event.type === "access.requested" || event.type === "briefing.requested" || event.type === "proposal.created") {
-              alertNotice("A request needs your attention");
+              alertNotice(t("A request needs your attention"));
             }
           }
           if (event.type === "agent.answered") {
@@ -598,36 +599,36 @@ export function messageOf(error: unknown): string {
   if (error instanceof CommandRejected) {
     // An older host does not know a newer command and answers with its validation dump.
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
-      return "The host runs an older Plural that does not have this yet. Run the host from a newer version.";
+      return t("The host runs an older Plural that does not have this yet. Run the host from a newer version.");
     }
     const changed = /^(\S+) has changed since it was shown;/.exec(error.error.message);
     if (changed) return t("The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.", { name: changed[1]! });
-    return error.error.message;
+    return heard(error.error.message);
   }
-  return error instanceof Error ? error.message : String(error);
+  return heard(error instanceof Error ? error.message : String(error));
 }
 
 // The host words a refusal for any client, a terminal's line among them.
 function asSentence(text: string): string {
   const trimmed = text.trim();
-  if (trimmed === "") return "The host did not let you in.";
-  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?]$/.test(trimmed) ? "" : "."}`;
+  if (trimmed === "") return t("The host did not let you in.");
+  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?。]$/.test(trimmed) ? "" : "."}`;
 }
 
 function describe(error: CommandRejected, viaTeam: boolean): string {
   // Someone joining through a team holds no invite, and a knock is answered in the host's words: the host says what is really wrong.
-  if (error instanceof JoinRefused) return asSentence(error.error.message);
+  if (error instanceof JoinRefused) return asSentence(heard(error.error.message));
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
-    return error.error.message;
+    return heard(error.error.message);
   }
   switch (error.error.code) {
     case "unauthorized":
-      return "This link no longer works: it expired or the host reset it. Ask the host for a new one.";
+      return t("This link no longer works: it expired or the host reset it. Ask the host for a new one.");
     case "forbidden":
-      return "The host removed you from this room.";
+      return t("The host removed you from this room.");
     case "version_mismatch":
-      return "The host runs a different version of Plural. Update one side and try again.";
+      return t("The host runs a different version of Plural. Update one side and try again.");
     default:
-      return error.error.message;
+      return heard(error.error.message);
   }
 }

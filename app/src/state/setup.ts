@@ -88,7 +88,7 @@ export function useSetup(): Setup {
       remember("catalog", { ...found, presets: found.presets.map((preset) => ({ ...preset, key: { ...preset.key, last4: null } })) });
       setCatalogError(null);
     } catch (error) {
-      setCatalogError(error instanceof DaemonError ? daemonMessage(error) : error instanceof Error ? error.message : String(error));
+      setCatalogError(reason(error));
     }
   }, []);
 

@@ -2,7 +2,7 @@
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
 import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom, type TaskWork, type TeamTask } from "@plural/client";
-import { daemon, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
+import { daemon, reason, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
@@ -82,6 +82,7 @@ function toSession(row: Row): SavedSession {
   return {
     room: row.room,
     title: row.title,
+    ...(row.asked ? { asked: row.asked } : {}),
     // The daemon's own name for the folder (symlinks resolved) when it is there, so a session and a room in it agree.
     // A page is told no path (ADR 0022): there the folder's name stands for it, as in a room it hosts.
     workspace: row.project?.path ?? row.workspace ?? row.project?.name ?? null,
@@ -264,6 +265,6 @@ export async function setRoomAgent(room: string, catalog: Catalog, preset: Prese
     });
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof DaemonError ? error.message : String(error) };
+    return { ok: false, error: reason(error) };
   }
 }

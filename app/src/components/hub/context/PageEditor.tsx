@@ -11,6 +11,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { CheckSquareIcon, CodeIcon, FileIcon, GripVerticalIcon, Heading1Icon, Heading2Icon, Heading3Icon, ImageIcon, ListIcon, ListOrderedIcon, MinusIcon, QuoteIcon, TextIcon } from "lucide-react";
 import { use, useEffect, useRef, useState, type ComponentType } from "react";
 import { t } from "~/i18n";
+import { reason } from "~/platform";
 import { cn } from "~/lib/utils";
 import { TeamFilesContext } from "../files/parts";
 import { prepare, useAttachment } from "~/state/attachments";
@@ -250,7 +251,7 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
           .run();
       }
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
+      onError(reason(error));
     } finally {
       setUploading(false);
     }

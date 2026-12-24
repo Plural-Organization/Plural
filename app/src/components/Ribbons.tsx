@@ -1,7 +1,8 @@
-// Light swooshes across the sky, the way a 2000s desktop drew them. They are blurred, so a canvas with a
+// A sun and light swooshes across the sky, the way a 2000s desktop drew them. The swooshes are blurred, so a canvas with a
 // quarter of the window's points shows all there is to see. As moving layers under a blur they took some
 // 300 MB of graphics memory on a Retina screen, and the blur was made anew for every frame.
 import { useEffect, useRef } from "react";
+import { cn } from "~/lib/utils";
 
 const SCALE = 1 / 4;
 const BLUR_PX = 14;
@@ -28,6 +29,9 @@ const RIBBONS: Ribbon[] = [
   { path: "M-200 380 C 200 240, 560 460, 900 330 S 1500 150, 1900 280 L1900 320 C 1550 220, 1200 400, 900 390 S 250 330, -200 450 Z", inks: [1, 1, 2], middle: 0.45, opacity: 0.7, seconds: 41, back: false },
 ];
 
+// The sun breathes: a little larger and brighter, and back.
+const BREATH = { seconds: 14, back: false };
+
 /** Where a ribbon is on its way, 0 to 1, `seconds` after the start. */
 export function along({ seconds: way, back }: Pick<Ribbon, "seconds" | "back">, seconds: number): number {
   const trip = (seconds / way) % 2;
@@ -38,6 +42,7 @@ export function along({ seconds: way, back }: Pick<Ribbon, "seconds" | "back">, 
 
 export function Ribbons({ still }: { still: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const sun = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = ref.current;
     const canvas = document.createElement("canvas");
@@ -82,29 +87,45 @@ export function Ribbons({ still }: { still: boolean }) {
         context.fillStyle = fills[index]!;
         context.fill(paths[index]!);
       });
-      if (still) box.style.backgroundImage = `url(${canvas.toDataURL()})`;
+      if (still) {
+        box.style.backgroundImage = `url(${canvas.toDataURL()})`;
+        return;
+      }
+      // Moved here and not by the stylesheet, whose animation would have the window drawn 120 times a second.
+      const breath = along(BREATH, seconds);
+      sun.current!.style.transform = `scale(${0.94 + 0.12 * breath})`;
+      sun.current!.style.opacity = String(0.8 + 0.2 * breath);
     };
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let seconds = 0;
     let frame = 0;
     let last = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
     const loop = (stamp: number) => {
-      frame = requestAnimationFrame(loop);
-      // A few points a second is how fast they drift: twenty frames show all of it.
-      if (stamp - last < 50) return;
+      // A few points a second is how fast they drift: twenty frames show all of it. A timer between them, since
+      // asking for each of the screen's frames keeps the window awake for all of them.
+      timer = setTimeout(() => (frame = requestAnimationFrame(loop)), 45);
       // Stopped for a while, they go on from where they were.
       seconds += Math.min(stamp - last, 100) / 1000;
       last = stamp;
       draw(seconds);
     };
     const sync = () => {
-      cancelAnimationFrame(frame);
+      stop();
       colours();
       draw(seconds);
       // Nothing moves behind a chat, or while the window is not in front.
       if (!motion.matches && !still && !document.hidden && !document.documentElement.hasAttribute("data-unfocused")) frame = requestAnimationFrame(loop);
     };
+    // Held still it is one picture for any window, sized to cover it: a new one for each step of a resize
+    // would pile up in graphics memory.
+    canvas.width = WIDTH * SCALE;
+    canvas.height = HEIGHT * SCALE;
     const resize = new ResizeObserver(() => {
       canvas.width = Math.max(1, Math.round(box.clientWidth * SCALE));
       canvas.height = Math.max(1, Math.round(box.clientHeight * SCALE));
@@ -116,9 +137,9 @@ export function Ribbons({ still }: { still: boolean }) {
     document.addEventListener("visibilitychange", sync);
     motion.addEventListener("change", sync);
     sync();
-    resize.observe(box);
+    if (!still) resize.observe(box);
     return () => {
-      cancelAnimationFrame(frame);
+      stop();
       resize.disconnect();
       root.disconnect();
       document.removeEventListener("visibilitychange", sync);
@@ -127,5 +148,10 @@ export function Ribbons({ still }: { still: boolean }) {
       box.style.backgroundImage = "";
     };
   }, [still]);
-  return <div ref={ref} className="live-ribbons absolute inset-0 bg-[length:100%_100%]" aria-hidden />;
+  return (
+    <>
+      <div ref={sun} className={cn("live-flare absolute", !still && "will-change-[transform,opacity]")} aria-hidden />
+      <div ref={ref} className="live-ribbons absolute inset-0 bg-cover bg-center" aria-hidden />
+    </>
+  );
 }

@@ -5,7 +5,7 @@ import { AppWindowIcon, ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { appLink, readLink, type Access, type ReadLink } from "~/lib/joinLink";
 import { cn } from "~/lib/utils";
-import { shell } from "~/platform";
+import { reason, shell } from "~/platform";
 import { Avatar } from "./chat/Timeline";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
@@ -72,7 +72,7 @@ export function JoinDialog({
     try {
       return { ok: readLink(text, window.location.protocol) };
     } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+      return { error: reason(error) };
     }
   }, [text]);
 
@@ -139,7 +139,7 @@ export function JoinDialog({
               {text ? (
                 <button
                   type="button"
-                  title="Clear"
+                  title={t("Clear")}
                   onClick={() => {
                     setText("");
                     setFromClipboard(false);

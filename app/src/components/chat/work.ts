@@ -43,6 +43,20 @@ export function verb(name: string, running: boolean): string {
   return pair ? t(pair[running ? 0 : 1]) : name;
 }
 
+const RUNNING = /^Running (\S+)(?: ([\s\S]*))?$/;
+
+/** What a shared session is at, as its host tells the hub in English (host/hub.py): a request, a call, or the agent's own last words, which stay as they are. */
+export function roomActivity(text: string): string;
+export function roomActivity(text: string | null | undefined): string | null;
+export function roomActivity(text: string | null | undefined): string | null {
+  if (text === null || text === undefined) return null;
+  if (text === "Waits for an answer") return t("Waits for an answer");
+  const call = /^Waits for approval: ([\s\S]+)$/.exec(text)?.[1];
+  if (call !== undefined) return t("Waits for approval: {call}", { call });
+  const [, name = "", subject = ""] = RUNNING.exec(text) ?? [];
+  return name in VERBS ? `${verb(name, true)} ${subject}`.trim() : text;
+}
+
 // Calls of Claude Code and Codex that only wait on or poll another call, and the lists of steps,
 // which stand above the message box.
 const NOISE = new Set(["TaskStop", "TaskOutput", "BashOutput", "KillShell", "KillBash", "wait", "wait_agent", "write_stdin", "TodoWrite", "steps", "update_plan", "sleep"]);

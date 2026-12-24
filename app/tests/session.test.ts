@@ -8,7 +8,7 @@ import { forgetRoom, rememberRoom } from "../src/lib/saved.ts";
 import { forgetParked, messageOf, openedBy, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 import { entered, joined } from "../src/state/joined.ts";
 
-vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t, lang: () => "en" }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn(), trustKey: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));

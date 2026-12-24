@@ -461,7 +461,7 @@ function Tree({ items, writes, openId, may, onOpen, onAdd, onMove, onArchive, on
 }
 
 function Hits({ hits, error, openId, onOpen }: { hits: { entry: ContextEntry; snippet: string }[] | null; error: Error | null; openId: string | null; onOpen: (id: string) => void }) {
-  if (error) return <p className="px-2 pt-3 text-xs text-destructive">{error.message}</p>;
+  if (error) return <p className="px-2 pt-3 text-xs text-destructive">{reason(error)}</p>;
   if (hits === null) return <Spinner className="mx-auto mt-6" />;
   if (hits.length === 0) return <p className="px-2 pt-3 text-xs text-muted-foreground">{t("Nothing found.")}</p>;
   return (

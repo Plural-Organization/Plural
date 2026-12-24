@@ -85,7 +85,7 @@ export function SearchPalette({
         id: thread.room,
         room: thread.room,
         group: t("Sessions"),
-        label: thread.title === "New session" ? t("New session") : thread.title,
+        label: thread.title,
         hint: folderName(folder),
         icon: <TerminalIcon />,
         run: () => onSession(folder, thread.room),
