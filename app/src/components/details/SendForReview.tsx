@@ -4,8 +4,10 @@ import { DaemonError, type OrgMember, type OutgoingTask, type SentTask } from "@
 import { ExternalLinkIcon, FileIcon, GitCommitHorizontalIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
+import { storyText, type Story } from "~/lib/chapters";
 import { daemon, reason } from "~/platform";
 import { hub } from "~/state/hub";
+import { storyOf } from "~/state/story";
 import { Pick } from "../hub/tasks/parts";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -15,8 +17,8 @@ import { Textarea } from "../ui/textarea";
 
 const MAX_TEXT = 20_000;
 
-/** The pull request's text to begin with: what each commit says it does, or with none the agent's last answer. */
-export const reviewText = (commits: readonly string[], said: string): string => (commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : said.trim()).slice(0, MAX_TEXT);
+/** The pull request's text to begin with: the change in chapters if it was told, else what each commit says it does, or with none the agent's last answer. */
+export const reviewText = (commits: readonly string[], said: string, story: Story | null): string => (story !== null ? storyText(story) : commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : said.trim()).slice(0, MAX_TEXT);
 
 /** What the agent is asked after a conflict: the base was fetched already, so this needs no network. */
 export const conflictPrompt = (upstream: string): string => `Merge ${upstream} into this branch and resolve the conflicts, keeping what both sides meant. Run the tests that cover the files involved, commit the merge, and tell me what you chose in each conflict. Do not push.`;
@@ -29,9 +31,9 @@ export interface Failure {
   conflicts: boolean;
 }
 
-export function ReviewForm({ outgoing, said, colleagues, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; said: string; /** Who may be asked to look at it. */ colleagues: readonly OrgMember[]; busy: boolean; failure: Failure | null; onSend: (title: string, text: string, reviewer: string | null) => void; onAsk: () => void; onClose: () => void }) {
+export function ReviewForm({ outgoing, said, story, colleagues, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; said: string; story: Story | null; /** Who may be asked to look at it. */ colleagues: readonly OrgMember[]; busy: boolean; failure: Failure | null; onSend: (title: string, text: string, reviewer: string | null) => void; onAsk: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(outgoing.task.title);
-  const [text, setText] = useState(() => reviewText(outgoing.commits, said));
+  const [text, setText] = useState(() => reviewText(outgoing.commits, said, story));
   const [reviewer, setReviewer] = useState(() => likelyReviewer(outgoing.task));
   // Somebody who has left since is not asked again.
   const asked = colleagues.some((member) => member.account_id === reviewer) ? reviewer : "";
@@ -182,7 +184,7 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
         ) : outgoing === null ? (
           <DialogPanel>{failure === null ? <div className="flex justify-center py-6 text-muted-foreground"><Spinner /></div> : <p role="alert" className="text-sm text-destructive-foreground">{failure.text}</p>}</DialogPanel>
         ) : (
-          <ReviewForm outgoing={outgoing} said={said} colleagues={colleagues} busy={busy} failure={failure} onSend={(title, text, reviewer) => void send(title, text, reviewer)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
+          <ReviewForm outgoing={outgoing} said={said} story={storyOf(room)} colleagues={colleagues} busy={busy} failure={failure} onSend={(title, text, reviewer) => void send(title, text, reviewer)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
         )}
       </DialogPopup>
     </Dialog>

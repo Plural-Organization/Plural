@@ -20,6 +20,7 @@ import { Spinner } from "../ui/spinner";
 import { BoardPane, type Pointer } from "./BoardPane";
 import { ChangesPane, type DiffTarget } from "./ChangesPane";
 import { DocPane } from "./DocPane";
+import type { StoryHost } from "./StoryView";
 import { PreviewPane } from "./PreviewPane";
 
 export type CanvasTab = "preview" | "board" | "doc" | "changes";
@@ -49,6 +50,7 @@ interface CanvasPaneProps {
   onAsk: (text: string) => void;
   /** Git in the session's folder; null when the folder is not on this computer. */
   changes: Changes | null;
+  story: StoryHost;
   diffTarget: DiffTarget | null;
   onOpenDiff: (file: string | null, commit: string | null) => void;
   onFileHistory: (path: string) => void;
@@ -176,7 +178,7 @@ export function CanvasPane(props: CanvasPaneProps) {
         </div>
       </header>
       {tab === "changes" ? (
-        props.changes ? <ChangesPane changes={props.changes} target={props.diffTarget} onOpen={props.onOpenDiff} onHistory={props.onFileHistory} /> : null
+        props.changes ? <ChangesPane changes={props.changes} target={props.diffTarget} onOpen={props.onOpenDiff} onHistory={props.onFileHistory} story={props.story} /> : null
       ) : tab === "doc" ? (
         doc ? (
           <DocPane

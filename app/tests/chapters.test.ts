@@ -21,14 +21,14 @@ test("a change is cut into hunks, and a file without any is a piece of its own",
 });
 
 test("the agent sees every hunk by number, and of the quiet files only the names", () => {
-  const prompt = storyPrompt(loud, [all[3]!], { task: "Refunds", language: "Russian" });
-  for (const part of ["[1] @@ -1", "[2] @@ -40", "[3] @@ -5", "+forty", "## src/b.ts (changed)", "tests/a.test.ts", "Refunds", "3 hunks", "Russian"]) expect(prompt).toContain(part);
+  const prompt = storyPrompt(loud, [all[3]!], "Russian");
+  for (const part of ["[1] @@ -1", "[2] @@ -40", "[3] @@ -5", "+forty", "## src/b.ts (changed)", "tests/a.test.ts", "3 hunks", "Russian"]) expect(prompt).toContain(part);
   expect(prompt).not.toContain("+test");
 });
 
 test("a change too long for one question still names every hunk", () => {
   const long = piecesOf(Array.from({ length: 60 }, (_, at) => file(`src/f${at}.ts`, hunk(1, `+${"x".repeat(5_000)}${at}`))));
-  const prompt = storyPrompt(long, [], { task: null, language: "English" });
+  const prompt = storyPrompt(long, [], "English");
   expect(prompt.length).toBeLessThan(200_000);
   expect(prompt).toContain("[60] @@ -1,0 +1,1 @@ +1 -0, too long to show here");
 });

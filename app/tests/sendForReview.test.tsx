@@ -14,13 +14,13 @@ vi.mock("../src/components/ui/dialog", () => {
 const nothing = () => undefined;
 const form = (given: Partial<OutgoingTask> = {}, failure: Failure | null = null, colleagues: OrgMember[] = []) => {
   const outgoing = { task: { title: "Refund button", pull_request: null }, branch: "plural/t1", base: "main", upstream: "origin/main", commits: ["Add refunds"], uncommitted: ["src/refund.ts"], files: "f0", opens: true, ...given } as OutgoingTask;
-  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} said="I added refunds." colleagues={colleagues} busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
+  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} said="I added refunds." story={null} colleagues={colleagues} busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
 };
 
 test("the files that are not committed are shown before they go", () => {
   expect(form()).toContain("src/refund.ts");
   expect(form()).toContain("Send for review");
-  expect(reviewText(["One", "Two"], "Said")).toBe("- One\n- Two");
+  expect(reviewText(["One", "Two"], "Said", null)).toBe("- One\n- Two");
 });
 
 test("with no commits the words are the agent's last answer", () => {
@@ -48,4 +48,9 @@ test("a conflict is the agent's to resolve, and it does not push", () => {
   expect(form({}, { text: "it conflicts", conflicts: true })).toContain("Let the agent resolve it");
   expect(form({}, { text: "no network", conflicts: false })).not.toContain("Let the agent");
   expect(conflictPrompt("origin/main")).toMatch(/^Merge origin\/main .*Do not push\.$/s);
+});
+
+test("a change that was told in chapters goes with that text", () => {
+  const story = { title: "Refunds", text: "", before: [], after: [], chapters: [{ title: "Stripe", line: "Once.", text: "", pieces: ["k"] }] };
+  expect(reviewText(["One"], "Said", story)).toBe("Refunds\n\n1. **Stripe.** Once.");
 });

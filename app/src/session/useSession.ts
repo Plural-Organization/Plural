@@ -114,6 +114,8 @@ export interface Session extends SessionView {
   send: (command: Command) => void;
   /** Like send, but the caller hears whether the host took it; nothing goes to the feed. */
   request: (command: Command) => Promise<void>;
+  /** Asks the agent outside the conversation, as the host (`agent.ask`); rejects with why there is no answer. */
+  ask: (question: string) => Promise<string>;
   fetchPicture: (attachmentId: string) => void;
   /** A picture this app already has the bytes of (one the person just attached), so the message
    * shows it at once; the session takes over the object URL and frees it when it closes. */
@@ -196,6 +198,8 @@ export class SessionStore {
     const off = client.onStatus((connection) => {
       if (connection !== "online") {
         this.clearPreviewRequests();
+        // The answer goes to the connection that asked.
+        for (const id of [...this.questions.keys()]) this.answered(id, "", "The connection was lost before the agent answered.");
         // A picture fetch may have been lost with the socket. The feed asks again after the reconnect; that
         // retry is not a duplicate request.
         this.asked.clear();
@@ -246,6 +250,10 @@ export class SessionStore {
             } else if (event.type === "access.requested" || event.type === "briefing.requested" || event.type === "proposal.created") {
               alertNotice("A request needs your attention");
             }
+          }
+          if (event.type === "agent.answered") {
+            this.answered(event.request_id, event.text, event.problem ?? null);
+            continue;
           }
           if (event.type === "plugin.asked") {
             this.update({ asks: [...this.view.asks, event] });
@@ -374,6 +382,22 @@ export class SessionStore {
       },
     );
   };
+
+  private readonly questions = new Map<string, { resolve: (text: string) => void; reject: (error: Error) => void }>();
+
+  readonly ask = (question: string): Promise<string> => {
+    const id = crypto.randomUUID();
+    const answer = new Promise<string>((resolve, reject) => this.questions.set(id, { resolve, reject }));
+    this.request({ type: "agent.ask", request_id: id, question }).catch((error: Error) => this.answered(id, "", error.message));
+    return answer;
+  };
+
+  private answered(id: string, text: string, problem: string | null): void {
+    const question = this.questions.get(id);
+    this.questions.delete(id);
+    if (problem === null) question?.resolve(text);
+    else question?.reject(new Error(problem));
+  }
 
   private presence = true;
 
@@ -530,7 +554,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
       stop();
     };
   }, [store]);
-  return { ...view, send: store.send, request: store.request, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
+  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.

@@ -536,6 +536,7 @@ async def test_a_session_in_a_worktree_is_listed_with_its_repository_merged_and_
         assert (await daemon.local("GET", path))[1] == {
             "branch": listed["worktree"]["branch"],
             "base": "main",
+            "base_ref": "refs/heads/main",
             "ahead": 0,
             "dirty": False,
             "gone": False,

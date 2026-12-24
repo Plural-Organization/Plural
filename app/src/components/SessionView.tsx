@@ -1303,6 +1303,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           notify={(text) => session.notify("warn", text)}
           flash={(text) => setFlash(text)}
           changes={changes}
+          story={{ running: state.run !== null, ask: session.ask, onAsk: (text) => {
+            follow.pinned.current = true;
+            submit(text);
+            setFlash(t("The agent has it. Its answer comes in the chat."));
+          } }}
           diffTarget={diffTarget}
           onOpenDiff={openDiff}
           onFileHistory={openFileHistory}

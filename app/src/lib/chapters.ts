@@ -123,10 +123,10 @@ function listed(pieces: readonly Piece[]): string {
 }
 
 /** What the agent is asked. `pieces` are the ones to tell, without the quiet ones: their numbers are their places here. */
-export function storyPrompt(pieces: readonly Piece[], quiet: readonly Piece[], { task, language }: { task: string | null; /** The language of the app, for when the session does not say. */ language: string }): string {
+export function storyPrompt(pieces: readonly Piece[], quiet: readonly Piece[], /** The app's, for when the session does not say. */ language: string): string {
   const skipped = [...new Set(quiet.map((piece) => piece.file.path))];
   return `Tell the change below to a colleague who is about to review it and was not here. Not a list of files: chapters, in the order in which it is easiest to understand.
-${task === null ? "" : `\nThe task it was made for: ${task}\n`}
+
 - "title": what is different now, in one short sentence a person who does not read code understands.
 - "text": two or three sentences: how it was, how it is, and why.
 - "before" and "after": how it went and how it goes now for whoever uses it, two to five steps of one to four words each. Leave both empty when the change does not alter a path like that.
