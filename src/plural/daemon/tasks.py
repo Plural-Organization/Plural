@@ -20,7 +20,7 @@ from plural.agent_setup import Choice
 from plural.daemon import worktrees
 from plural.daemon.github import GitHub
 from plural.daemon.operations import Operations, Problem
-from plural.daemon.pulls import Pull
+from plural.daemon.pulls import LineRemark, Pull
 from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.host.account import AccountStore
 from plural.host.hub import HubClient, HubRefused, HubUnreachable
@@ -163,6 +163,36 @@ class TaskDesk:
         if found is None:
             raise _unread()
         return {"items": [item.model_dump(mode="json") for item in found]}
+
+    async def change(self, task_id: str, folder: Path) -> dict[str, object]:
+        """The work on somebody's task, for a colleague to read in their own clone: where it is and
+        between which commits. It is only fetched."""
+        task = await self._ask("GET", f"/v1/tasks/{task_id}", TeamTask)
+        if task.repo is None or task.branch is None or task.state != TaskState.REVIEW:
+            raise Problem(409, "nothing_to_read", "nothing of this task is sent for review")
+        try:
+            repo, base, head = await worktrees.pushed_change(
+                folder, task.repo, await self._base(task), task.branch
+            )
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return {"path": str(repo), "base": base, "head": head}
+
+    async def remark(
+        self, task_id: str, head: str, remarks: tuple[LineRemark, ...]
+    ) -> dict[str, object]:
+        """What the person says about it goes to its pull request, from where the taker's app
+        brings it to their session."""
+        task = await self._ask("GET", f"/v1/tasks/{task_id}", TeamTask)
+        pull = Pull.of(task.pull_request, task.repo)
+        if pull is None:
+            raise Problem(409, "no_pull_request", "this task has no pull request on GitHub yet")
+        url = await self._github.remark(pull, head, remarks)
+        if url is None:
+            raise Problem(
+                502, "remarks_failed", "GitHub did not take the remarks: is `gh` signed in?"
+            )
+        return {"url": url}
 
     async def _pull_of(self, room: str) -> tuple[Worktree, TeamTask, Pull]:
         worktree = await self._operations.task_worktree(room)

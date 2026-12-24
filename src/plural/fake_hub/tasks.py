@@ -27,6 +27,7 @@ from plural.protocol.hub import (
     TaskEvent,
     TaskShelf,
     TaskState,
+    TaskStory,
     TaskVerb,
     TeamTask,
     TeamTaskAction,
@@ -104,6 +105,7 @@ class Tasks:
         self.hub = hub
         self.tasks: dict[str, TeamTask] = {}
         self.numbers: dict[str, int] = {}
+        self.stories: dict[str, TaskStory] = {}
 
     # -- helpers ---------------------------------------------------------------------------------
 
@@ -380,6 +382,25 @@ class Tasks:
         update = {field: getattr(asked, field) for field in asked.model_fields_set}
         return self.hub._json(self._keep(self._touched(task, account, **update)))
 
+    async def story(self, request: Request) -> Response:
+        """The work told in chapters: put by who took the task, read by every member."""
+        account, _, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, TaskStory) if request.method == "PUT" else None
+        task, channel, _ = self._task(str(request.path_params["task"]), account)
+        if asked is not None:
+            self._writable(channel)
+            if task.state not in AT_WORK:
+                raise self._bad_state(task)
+            if task.taken_by != account:
+                raise _error(403, "forbidden", "only who took a task tells its work")
+            self.stories[task.id] = asked
+            # The task is as it was, but who reads it now has a story to read.
+            self._emit(task)
+        found = self.stories.get(task.id)
+        if found is None:
+            raise _error(404, "no_story", "this work was not told in chapters")
+        return self.hub._json(found)
+
     async def act(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         self._required_key(request)
@@ -535,6 +556,7 @@ class Tasks:
     def forget_organization(self, organization_id: str) -> None:
         for task in [t for t in self.tasks.values() if t.organization_id == organization_id]:
             del self.tasks[task.id]
+            self.stories.pop(task.id, None)
         self.numbers.pop(organization_id, None)
 
     def routes(self) -> list[Route]:
@@ -546,4 +568,5 @@ class Tasks:
             Route("/v1/tasks/{task}", self.update, methods=["PATCH"]),
             Route("/v1/tasks/{task}/links", self.link, methods=["PATCH"]),
             Route("/v1/tasks/{task}/actions", self.act, methods=["POST"]),
+            Route("/v1/tasks/{task}/story", self.story, methods=["GET", "PUT"]),
         ]

@@ -57,6 +57,10 @@ const SAID: Record<string, string> = {
   not_a_repository: "This folder is not a git repository. Choose another one.",
   no_base: "The repository does not say which branch is its main one. An admin can name it in the project's settings.",
   runs_programs: "This clone's git settings run programs of their own, so Plural does not fetch in it. Choose another clone.",
+  branch_gone: "The branch is not on the remote any more. It may be merged already.",
+  nothing_to_read: "Nothing of this task is sent for review now.",
+  no_pull_request: "This task has no pull request on GitHub yet.",
+  remarks_failed: "GitHub did not take the remarks, and they are kept here. Look whether `gh` is signed in on this computer.",
   daily_limit: "That is a lot of new tasks for one day. Go on tomorrow.",
   channel_archived: "This channel is archived",
 };

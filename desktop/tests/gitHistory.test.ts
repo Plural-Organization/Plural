@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { status } from "../electron/git.ts";
-import { applyStash, blame, commitDetail, commitDiff, dropStash, log, stash, stashes, work } from "../electron/gitHistory.ts";
+import { applyStash, between, blame, commitDetail, commitDiff, dropStash, log, stash, stashes, work } from "../electron/gitHistory.ts";
 
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
 
@@ -202,6 +202,23 @@ test("a session's work is all since it left its base, committed or not, and noth
   assert.deepEqual((await work(join(folder, "sub"), "refs/heads/main")).files.map((file) => file.path), ["s.txt"]);
   for (const bad of ["main", "--output=x", "refs/heads/a..b", "refs/heads/x --y"]) await assert.rejects(work(folder, bad), /not a branch to compare/);
   await assert.rejects(work(folder, "refs/heads/none"));
+});
+
+test("a branch is read between commits, whatever is open in the folder", async (t) => {
+  const { folder, write, save } = repo(t);
+  save("first", { "a.txt": "1\n2\n", "gone.txt": "g\n" });
+  run(folder, "switch", "-qc", "theirs");
+  const head = save("done", { "a.txt": "1\nTWO\n", "gone.txt": null, "new.txt": "n\n" });
+  run(folder, "switch", "-q", "main");
+  const base = save("later", { "main.txt": "m\n" });
+  write({ "a.txt": "half done\n", "new.txt": "mine\n" });
+
+  const { files } = await between(folder, base, head);
+  assert.deepEqual(files.map(({ group, path, added, removed }) => [group, path, added, removed]), [["modified", "a.txt", 1, 1], ["deleted", "gone.txt", 0, 1], ["added", "new.txt", 1, 0]]);
+  assert.match(files[0]!.text, /-2\n\+TWO\n$/);
+  assert.match(files[2]!.text, /\+n\n$/);
+  assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), "half done\n");
+  for (const bad of ["theirs", "--output=x", "HEAD"]) await assert.rejects(between(folder, base, bad), /not a commit/);
 });
 
 test("the work in a repository with no commit yet is all its files", async (t) => {

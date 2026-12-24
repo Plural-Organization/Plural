@@ -882,6 +882,31 @@ class TeamTaskInbox(Model):
     news: tuple[TeamTask, ...] = Field(max_length=TASK_NEWS_MAX)
 
 
+StoryStep = Annotated[str, Field(min_length=1, max_length=60)]
+# What a piece of a change is by its own lines, as the apps work it out (ADR 0060).
+PieceKey = Annotated[str, Field(pattern=r"^[0-9a-z.]{1,40}$")]
+
+
+class TaskStoryChapter(HubWrite):
+    title: str = Field(min_length=1, max_length=120)
+    # For the table of contents.
+    line: str = Field(default="", max_length=240)
+    text: str = Field(default="", max_length=2_000)
+    pieces: tuple[PieceKey, ...] = Field(min_length=1, max_length=100)
+
+
+class TaskStory(HubWrite):
+    """The work on a task told in chapters by the agent that did it (ADR 0060). It holds words and
+    names of pieces, no code: the reader's app lays it over the branch, and shows what no chapter
+    names. Only who took the task puts it; every member of the organization reads it."""
+
+    title: str = Field(min_length=1, max_length=200)
+    text: str = Field(default="", max_length=2_000)
+    before: tuple[StoryStep, ...] = Field(default=(), max_length=6)
+    after: tuple[StoryStep, ...] = Field(default=(), max_length=6)
+    chapters: tuple[TaskStoryChapter, ...] = Field(min_length=1, max_length=8)
+
+
 class HubProblemDetail(Model):
     code: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=500)
@@ -1873,3 +1898,4 @@ class HubContract(BaseModel):
     team_task_action: TeamTaskAction
     team_task_page: TeamTaskPage
     team_task_inbox: TeamTaskInbox
+    task_story: TaskStory

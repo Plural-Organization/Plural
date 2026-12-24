@@ -122,6 +122,7 @@ const bridge: PluralDesktop = {
   gitCommitDetail: refused,
   gitCommitDiff: refused,
   gitWork: refused,
+  gitBetween: refused,
   gitBlame: refused,
   gitStashes: refused,
   gitStash: refused,

@@ -63,6 +63,21 @@ export interface SentTask {
   page: string | null;
 }
 
+/** The work on a colleague's task, fetched to be read: the clone it is in, and the commits it is between. */
+export interface TaskWork {
+  path: string;
+  base: string;
+  head: string;
+}
+
+/** What is said about a line of a change; `old` is one that was removed. */
+export interface LineRemark {
+  path: string;
+  line: number;
+  old: boolean;
+  text: string;
+}
+
 /** What a reviewer wrote on a pull request and nobody resolved. Written by others: show it as text. */
 export interface PullRemark {
   id: string;

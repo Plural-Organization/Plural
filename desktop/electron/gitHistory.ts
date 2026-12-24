@@ -143,6 +143,16 @@ async function beginning(folder: string, base: string | null): Promise<string> {
   return run.out.trim();
 }
 
+/** What a branch changed since it left its base, both as commits that are here. Reads objects only: no file of the folder. */
+export async function between(folder: string, base: string, head: string): Promise<Work> {
+  if (![base, head].every((sha) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha))) throw new Error("that is not a commit");
+  const run = await git(folder, ["merge-base", base, head]);
+  if (run.code !== 0) throw refusal(run, "could not find where this work began");
+  const since = run.out.trim();
+  const files: WorkFile[] = (await filesBetween(folder, since, head, false)).map((file) => ({ ...file, text: "", cut: false }));
+  return { since, files: await withText(folder, files, [since, head]) };
+}
+
 /** Everything that changed since the work began, the new files too, each with its diff. */
 export async function work(folder: string, base: string | null): Promise<Work> {
   const since = await beginning(folder, base);
@@ -152,6 +162,11 @@ export async function work(folder: string, base: string | null): Promise<Work> {
   const fresh = listed.out.split("\0").filter((path) => path !== "" && !path.endsWith("/"));
   const tracked = await filesBetween(folder, since, null, false);
   const files: WorkFile[] = [...tracked, ...fresh.map((path): ChangedFile => ({ path, from: null, group: "untracked", staged: false, unstaged: true, added: 0, removed: 0, binary: false }))].map((file) => ({ ...file, text: "", cut: false }));
+  return { since, files: await withText(folder, files, [since]) };
+}
+
+/** The files with their diffs, in order. `range` is a commit and what it is compared with: another, or the files on disk. */
+async function withText(folder: string, files: WorkFile[], range: string[]): Promise<WorkFile[]> {
   let left = MAX_WORK;
   await each(files, async (file) => {
     if (file.binary) return;
@@ -169,7 +184,7 @@ export async function work(folder: string, base: string | null): Promise<Work> {
     }
     const run = isNew
       ? await git(folder, [...DIFF, "--no-index", "--", "/dev/null", file.path])
-      : await git(folder, [...DIFF, "-M", "--relative", since, "--", ...(file.from === null ? [] : [literal(file.from)]), literal(file.path)]);
+      : await git(folder, [...DIFF, "-M", "--relative", ...range, "--", ...(file.from === null ? [] : [literal(file.from)]), literal(file.path)]);
     // `--no-index` answers 1 when the files differ, which they do unless the new one is empty.
     if (run.code !== 0 && !run.cut && !(isNew && run.code === 1)) throw failed(run, "git diff failed");
     if (isNew) file.added = run.out.split("\n").filter((line) => line.startsWith("+")).length - (run.out === "" ? 0 : /^\+\+\+ /m.test(run.out) ? 1 : 0);
@@ -177,7 +192,7 @@ export async function work(folder: string, base: string | null): Promise<Work> {
     file.text = file.cut ? run.out.slice(0, run.out.lastIndexOf("\n", MAX_FILE - 1) + 1) : run.out;
     left -= file.text.length;
   });
-  return { since, files: files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
+  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /** Who wrote each line of a file: as the last commit has it, or as it was before a given commit. */

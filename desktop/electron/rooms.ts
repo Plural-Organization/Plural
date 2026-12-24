@@ -53,6 +53,25 @@ export function roomChange({ method, path }: Asked, reply: Reply): RoomChange | 
   return deleted === undefined ? null : { kind: "deleted", room: decodeURIComponent(deleted) };
 }
 
+const WORK = /^\/v1\/tasks\/[^/]+\/change$/;
+
+/** Colleagues' work the daemon fetched to be read (ADR 0060), and the clone each is in: the page names only its commits. */
+export class FetchedWork {
+  private readonly folders = new Map<string, string>();
+
+  observe({ method, path }: Asked, reply: Reply): void {
+    if (method !== "POST" || typeof path !== "string" || !WORK.test(path) || reply.status !== 200) return;
+    const { path: folder, base, head } = (reply.body ?? {}) as { path?: unknown; base?: unknown; head?: unknown };
+    if (typeof folder === "string") this.folders.set(`${String(base)} ${String(head)}`, folder);
+  }
+
+  folder(base: string, head: string): string {
+    const found = this.folders.get(`${base} ${head}`);
+    if (found === undefined) throw new Error("that work was not fetched here");
+    return found;
+  }
+}
+
 export class StartedHere {
   private readonly rooms = new Set<string>();
 

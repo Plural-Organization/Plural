@@ -8,6 +8,7 @@ import { storyText, type Story } from "~/lib/chapters";
 import { daemon, reason } from "~/platform";
 import { hub } from "~/state/hub";
 import { storyOf } from "~/state/story";
+import { forTask } from "~/state/taskReading";
 import { Pick } from "../hub/tasks/parts";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -143,6 +144,9 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
     setFailure(null);
     try {
       const done = await daemon().sendTask(room, { title, text, files: outgoing.files });
+      // Whoever looks at it reads the same chapters; without them it is read by file.
+      const story = storyOf(room);
+      if (story !== null) await hub().tellTask(done.task.id, forTask(story)).catch(() => undefined);
       // The work is sent whatever comes of asking somebody.
       if (colleagues.length > 0 && done.task.state === "review" && reviewer !== (done.task.reviewer ?? null)) {
         await hub().actOnTask(done.task.id, { verb: "ask_review", toAccount: reviewer }, crypto.randomUUID()).catch((error: unknown) => setUnasked(t("Nobody was asked to look at it: {reason}", { reason: t(reason(error)) })));

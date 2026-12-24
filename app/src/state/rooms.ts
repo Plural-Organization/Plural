@@ -1,7 +1,7 @@
 // The rooms this computer hosts and the sessions it keeps, as the screens know them, asked of the daemon through
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
-import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom, type TeamTask } from "@plural/client";
+import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom, type TaskWork, type TeamTask } from "@plural/client";
 import { daemon, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
@@ -161,6 +161,9 @@ export async function takeTaskIn(folder: string, task: TeamTask): Promise<{ room
   const taken = await daemon().takeTask(task.id, { folder: await folderId(folder), textVersion: task.text_version, relayOnRequest: true });
   return { room: toHosted(taken, folder), task: taken.task };
 }
+
+/** Fetches a colleague's work into the clone in `folder`, to be read (ADR 0060). */
+export const readTaskIn = async (folder: string, task: TeamTask): Promise<TaskWork> => daemon().taskWork(task.id, await folderId(folder));
 
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this

@@ -4,7 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { ListSkeleton } from "../ui/skeleton";
 import { LayoutGridIcon, SquareTerminalIcon, ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmileIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type SharedRoom, type Topic } from "@plural/client";
+import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type SharedRoom, type TeamTask, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
@@ -33,6 +33,7 @@ import { roomState } from "~/lib/roomState";
 import { useMission } from "~/state/mission";
 import { useVisits } from "~/state/roomVisits";
 import { useTaskList } from "~/state/tasks";
+import { TaskReading } from "./tasks/TaskReading";
 import { TasksTab, type TaskHost } from "./tasks/TasksTab";
 import { Segmented } from "../ui/segmented";
 
@@ -990,6 +991,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const tabs = tasks !== undefined && !list.missing && (list.counts !== null || tasks.shown);
   const tasksShown = tabs && tasks.shown && topic === null;
   const [creatingTask, setCreatingTask] = useState(false);
+  const [reading, setReading] = useState<TeamTask | null>(null);
   const membersShown = members && topic === null && !tasksShown;
   const toggleMembers = () => {
     if (topic !== null) {
@@ -1007,6 +1009,10 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const topicOf = (id: string) => topics?.find((item) => item.id === id);
   const open = topic === null ? undefined : topicOf(topic);
   const archived = channel.archived_at !== null ? t("This channel is archived") : null;
+
+  if (tasksShown && reading !== null && reading.channel_id === channel.id && tasks.read !== null) {
+    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} onClose={() => setReading(null)} />;
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1087,7 +1093,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
         </div>
       </header>
       {tasksShown ? (
-        <TasksTab key={channel.id} channel={channel} people={people} host={tasks} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} />
+        <TasksTab key={channel.id} channel={channel} people={people} host={tasks} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} onRead={setReading} />
       ) : (
       <div className="relative flex min-h-0 flex-1">
         <ChatPane

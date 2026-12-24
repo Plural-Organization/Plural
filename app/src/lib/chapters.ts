@@ -198,9 +198,10 @@ export function tell(story: Story | null, pieces: readonly Piece[]): Told {
 /** Whether all of it was looked at: a hunk that changed since has another key, so its chapter opens again. */
 export const isRead = (pieces: readonly Piece[], read: ReadonlySet<string>): boolean => pieces.length > 0 && pieces.every((piece) => read.has(piece.key));
 
+/** Only the words: a mention or a tag in them must not become one on GitHub. */
+export const plain = (value: string): string => value.replace(/@(?=[\w-])/g, "@\u200b").replace(/</g, "&lt;");
+
 /** The story as the text of a pull request, for those who read it on GitHub. */
 export function storyText({ title, text, chapters }: Story): string {
-  // Only the words: a mention or a tag in them must not become one there.
-  const plain = (value: string) => value.replace(/@(?=[\w-])/g, "@\u200b").replace(/</g, "&lt;");
   return [title, text, chapters.map((chapter, index) => `${index + 1}. **${plain(chapter.title)}.** ${plain(chapter.text === "" ? chapter.line : chapter.text).replace(/\s*\n\s*/g, " ")}`).join("\n")].map((part, index) => (index < 2 ? plain(part) : part)).filter((part) => part !== "").join("\n\n");
 }

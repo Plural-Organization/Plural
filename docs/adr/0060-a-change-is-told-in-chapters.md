@@ -34,7 +34,14 @@ The agent that wrote the change knows the order in which it makes sense and why 
 
 - **"Send for review" begins with the story** as the pull request's text, if there is one, for those who read it on GitHub. The person edits it and sends it, as before. Mentions in it are made harmless.
 - **A remark on a line goes to the agent** as an ordinary prompt with the file and the line.
-- **A colleague who is asked to look** reads the same chapters in Plural. This comes after the first part: the story has to travel with the task, and the code has to come from the pushed branch without anything being run.
+
+### A colleague who looks at it
+
+- **The story goes with the task.** "Send for review" puts it on the hub (`PUT /v1/tasks/{task}/story`), and every member of the channel can read it. Only who took the task writes it. The hub gets words and digests of the pieces, never code.
+- **The code comes from the pushed branch,** through the colleague's own clone. The engine fetches the branch and its base as remote branches: nothing is checked out, no hook or program of the repository runs, and what the colleague has open stays as it is. Without a story the same view shows the work by file.
+- **Remarks go to the pull request,** all together and in the colleague's own name, as a review that only comments. From there they reach the author's session as any remark does (ADR 0058). A remark is placed when it is sent: if its line has moved it follows it, and if the line is gone the remark quotes it.
+- **"All good" says that they looked.** It is the task's `reviewed`, and approves nothing on GitHub.
+- **When more is sent, only that is to be read again.** What changed is marked; a changed piece leaves its chapter for "Not in the story" until the author has the change told and sent again.
 
 ## Consequences
 
@@ -44,6 +51,8 @@ The agent that wrote the change knows the order in which it makes sense and why 
 
 ## Alternatives
 
+- **Remarks kept on the hub.** People who review on GitHub would not see them, and what brings a pull request's remarks to the author's session would have to be built twice.
+- **A review that requests changes.** It holds up the merge until the same person comes back.
 - **A fresh session that only reads,** as "Prepare a task" uses. It does not know why anything was done, and reads the code again for each story.
 - **An ordinary prompt in the chat.** Simple, but the chat gets a page of JSON, and everyone in the room sees it.
 - **The agent keeps the story while it works.** It pays on every run, and the first plan is seldom the final change.

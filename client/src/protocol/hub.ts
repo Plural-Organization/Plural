@@ -249,6 +249,7 @@ export interface HubSchema {
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  task_story: TaskStory;
   team_task: TeamTask;
   team_task_action: TeamTaskAction;
   team_task_create: TeamTaskCreate;
@@ -2713,6 +2714,84 @@ export interface SharedRoomUpdate {
   title?: string | null;
   url?: string | null;
   visibility?: RoomVisibility | null;
+}
+/**
+ * The work on a task told in chapters by the agent that did it (ADR 0060). It holds words and
+ * names of pieces, no code: the reader's app lays it over the branch, and shows what no chapter
+ * names. Only who took the task puts it; every member of the organization reads it.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskStory".
+ */
+export interface TaskStory {
+  /**
+   * @maxItems 6
+   */
+  after?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string];
+  /**
+   * @maxItems 6
+   */
+  before?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string];
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  chapters:
+    | [TaskStoryChapter]
+    | [TaskStoryChapter, TaskStoryChapter]
+    | [TaskStoryChapter, TaskStoryChapter, TaskStoryChapter]
+    | [TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter]
+    | [TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter]
+    | [TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter, TaskStoryChapter]
+    | [
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter
+      ]
+    | [
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter,
+        TaskStoryChapter
+      ];
+  text?: string;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskStoryChapter".
+ */
+export interface TaskStoryChapter {
+  line?: string;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  pieces: [string, ...string[]];
+  text?: string;
+  title: string;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

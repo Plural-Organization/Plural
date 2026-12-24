@@ -40,7 +40,7 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
 - `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
 - `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
-  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
+  `PATCH /v1/tasks/{task}/links`, `GET|PUT /v1/tasks/{task}/story` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
 - `GET /v1/tasks/inbox` — what the caller's inbox shows of tasks, in every organization.
 
 Organization rules:
@@ -94,6 +94,14 @@ the public fake only so far:
   looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
   that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
   that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
+- `PUT /v1/tasks/{task}/story` keeps the work told in chapters (ADR 0060): only the taker puts it, while the
+  task is `taken` or in `review`, and it replaces the one before. Every member reads it; `404 no_story` when
+  there is none. `pieces` name parts of the change by a digest of their lines, never the lines themselves. It
+  changes nothing of the task, and is told with an event of the task. A hub without the route has no stories.
+- Reading a colleague's work is the daemon's `POST /v1/tasks/{task}/change` (`folder`): it fetches the task's
+  branch and its base into that clone, checks nothing out, and answers with `path`, `base` and `head`.
+  `POST /v1/tasks/{task}/remarks` (`head`, `remarks` of `path`, `line`, `old`, `text`) puts remarks on the
+  pull request as one review that only comments. Both are for the desktop app alone.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
   optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and

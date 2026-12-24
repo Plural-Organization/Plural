@@ -2,7 +2,7 @@
 // Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { roomChange, StartedHere, type Reply } from "../electron/rooms.ts";
+import { FetchedWork, roomChange, StartedHere, type Reply } from "../electron/rooms.ts";
 
 const created = (room: string): Reply => ({ status: 201, body: { room } });
 
@@ -78,4 +78,15 @@ test("quitting ends every room the app started, and a room that ended already is
   });
   assert.deepEqual(sent.sort(), ["DELETE /v1/rooms/r_a", "DELETE /v1/rooms/r_b%20b", "DELETE /v1/rooms/r_c"]);
   assert.deepEqual(here.ids(), []);
+});
+
+test("only work the daemon fetched is read, in the clone it named", () => {
+  const work = new FetchedWork();
+  const reply: Reply = { status: 200, body: { path: "/w/shop", base: "b1", head: "h1" } };
+  work.observe({ method: "POST", path: "/v1/tasks/tsk_1/take" }, reply);
+  work.observe({ method: "POST", path: "/v1/tasks/tsk_1/change" }, { ...reply, status: 409 });
+  assert.throws(() => work.folder("b1", "h1"), /not fetched/);
+  work.observe({ method: "POST", path: "/v1/tasks/tsk_1/change" }, reply);
+  assert.equal(work.folder("b1", "h1"), "/w/shop");
+  assert.throws(() => work.folder("b1", "h2"), /not fetched/);
 });

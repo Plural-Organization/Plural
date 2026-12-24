@@ -265,6 +265,8 @@ export interface PluralDesktop {
   /** As the last commit has the file, or as it was before a commit. */
   /** All the session did since `base` (a full ref or a commit; null is the last commit), committed or not. */
   gitWork(room: string, repo: string, base: string | null): Promise<Work>;
+  /** A colleague's work between two commits, once `taskWork` fetched it. */
+  gitBetween(base: string, head: string): Promise<Work>;
   gitBlame(room: string, repo: string, path: string, before: string | null): Promise<Blame>;
   gitStashes(room: string, repo: string): Promise<Stash[]>;
   /** Puts every change aside, new files too. */

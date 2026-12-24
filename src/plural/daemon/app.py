@@ -26,6 +26,7 @@ from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.github import GitHub
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
+from plural.daemon.pulls import LineRemark
 from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
 from plural.daemon.remote.store import RemoteStore, RemoteStoreError
@@ -115,6 +116,16 @@ class TakeTask(RelayUse):
     # The version of the task's text they read.
     text_version: int = Field(ge=1)
     agent: Choice | None = None
+
+
+class ReadChange(BaseModel):
+    folder: str  # the person's clone of the task's repository
+
+
+class GiveRemarks(BaseModel):
+    # The commit they read.
+    head: str = Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+    remarks: tuple[LineRemark, ...] = Field(min_length=1, max_length=50)
 
 
 class SendForReview(BaseModel):
@@ -346,11 +357,9 @@ class Daemon:
         """Takes a task of a team and starts a session for it. It reaches a remote with the
         person's own sign-in: for the apps on this computer only."""
         _require_local(request)
-        task = str(request.path_params["task"])
+        task = _task_id(request)
         body = await _body(request, TakeTask)
         folder = self._folders.get(body.folder)
-        if TASK_ID.fullmatch(task) is None:
-            raise Problem(400, "bad_request", "that is not a task")
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
         started = await self._tasks.take(
@@ -362,6 +371,24 @@ class Daemon:
             relay_on_request=body.relay_on_request,
         )
         return JSONResponse(started, 201)
+
+    async def task_change(self, request: Request) -> Response:
+        """Fetches the work on a task to read it. It reaches a remote with the person's own
+        sign-in, as `take_task` does."""
+        _require_local(request)
+        body = await _body(request, ReadChange)
+        folder = self._folders.get(body.folder)
+        if folder is None:
+            raise Problem(400, "unknown_folder", "choose the folder again")
+        return JSONResponse(await self._tasks.change(_task_id(request), folder))
+
+    async def task_remarks(self, request: Request) -> Response:
+        """Writes on GitHub in the person's name: for the apps on this computer only."""
+        _require_local(request)
+        body = await _body(request, GiveRemarks)
+        return JSONResponse(
+            await self._tasks.remark(_task_id(request), body.head, body.remarks), 201
+        )
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
@@ -646,6 +673,13 @@ class Daemon:
         return Response(status_code=204)
 
 
+def _task_id(request: Request) -> str:
+    task = str(request.path_params["task"])
+    if TASK_ID.fullmatch(task) is None:
+        raise Problem(400, "bad_request", "that is not a task")
+    return task
+
+
 def _require_local(request: Request) -> None:
     if not is_local(request.scope):
         raise Problem(403, "local_only", "only the apps on this computer may do this")
@@ -793,6 +827,8 @@ def create_app(
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
             Route("/v1/tasks/{task}/take", _guarded(daemon.take_task), methods=["POST"]),
+            Route("/v1/tasks/{task}/change", _guarded(daemon.task_change), methods=["POST"]),
+            Route("/v1/tasks/{task}/remarks", _guarded(daemon.task_remarks), methods=["POST"]),
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),

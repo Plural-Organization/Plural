@@ -116,6 +116,9 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/tasks/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}/links"),
   route("POST", "/v1/hub/tasks/{id}/actions"),
+  route("GET", "/v1/hub/tasks/{id}/story"),
+  // Eight chapters of words, which JSON may escape.
+  { ...route("PUT", "/v1/hub/tasks/{id}/story"), maxBytes: 256 * 1024 },
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),
@@ -161,6 +164,9 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/rooms", 3 * MINUTES),
   // Taking a team's task fetches from its remote, writes out a worktree and starts a host (ADR 0058).
   route("POST", "/v1/tasks/{id}/take", 6 * MINUTES),
+  // The work of a colleague, to read: only fetched. What is said about it goes to its pull request (ADR 0060).
+  route("POST", "/v1/tasks/{id}/change", 6 * MINUTES),
+  route("POST", "/v1/tasks/{id}/remarks", 60 * SECONDS),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).
   route("POST", "/v1/rooms/takeover", 16 * MINUTES),
   route("DELETE", "/v1/rooms/{id}"),

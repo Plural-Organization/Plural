@@ -5519,6 +5519,89 @@
       ],
       "type": "string"
     },
+    "TaskStory": {
+      "additionalProperties": false,
+      "description": "The work on a task told in chapters by the agent that did it (ADR 0060). It holds words and\nnames of pieces, no code: the reader's app lays it over the branch, and shows what no chapter\nnames. Only who took the task puts it; every member of the organization reads it.",
+      "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "before": {
+          "default": [],
+          "items": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "chapters": {
+          "items": {
+            "$ref": "#/$defs/TaskStoryChapter"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "chapters"
+      ],
+      "type": "object"
+    },
+    "TaskStoryChapter": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "default": "",
+          "maxLength": 240,
+          "type": "string"
+        },
+        "pieces": {
+          "items": {
+            "pattern": "^[0-9a-z.]{1,40}$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "pieces"
+      ],
+      "type": "object"
+    },
     "TaskVerb": {
       "description": "What a person does with a task. Every one is a person's own act: none happens by a rule.",
       "enum": [
@@ -6707,6 +6790,9 @@
     "shared_room_update": {
       "$ref": "#/$defs/SharedRoomUpdate"
     },
+    "task_story": {
+      "$ref": "#/$defs/TaskStory"
+    },
     "team_task": {
       "$ref": "#/$defs/TeamTask"
     },
@@ -6840,7 +6926,8 @@
     "team_task_links",
     "team_task_action",
     "team_task_page",
-    "team_task_inbox"
+    "team_task_inbox",
+    "task_story"
   ],
   "type": "object"
 }

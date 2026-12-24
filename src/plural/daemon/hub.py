@@ -82,6 +82,8 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "tasks/{id}"),
     ("PATCH", "tasks/{id}/links"),
     ("POST", "tasks/{id}/actions"),
+    ("GET", "tasks/{id}/story"),
+    ("PUT", "tasks/{id}/story"),
     # Direct messages (plan stage 2): their chat uses the channel routes with their id.
     ("GET", "orgs/{id}/conversations"),
     ("POST", "orgs/{id}/conversations"),

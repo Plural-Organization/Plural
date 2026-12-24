@@ -8,6 +8,7 @@ import type { RoomState } from "~/lib/roomState";
 import { may, repoName, sectionsOf, type TaskMode } from "~/lib/tasks";
 import { cn } from "~/lib/utils";
 import { hub } from "~/state/hub";
+import type { ReadTask } from "~/state/taskReading";
 import { useTaskList, type TaskList } from "~/state/tasks";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -28,6 +29,8 @@ export interface TaskHost {
   take: ((task: TeamTask, folder: string, mode: TaskMode) => Promise<boolean>) | null;
   /** Lets this person's agent write a task from a line. Null where no session can start. */
   prepare: PrepareHost | null;
+  /** Fetches what a colleague sent for review into a clone, to read it here. Null where no code is read. */
+  read: ReadTask | null;
   folders: string[];
   pickFolder: () => Promise<string | null>;
   /** The session it is worked on in, when this person can open it. */
@@ -222,7 +225,7 @@ function ShelfView({ shelf, channel, at, repos, row, onBack, onShelf }: { shelf:
   );
 }
 
-export function TasksTab({ channel, people, host, list, at, writable, creating, onCreating }: {
+export function TasksTab({ channel, people, host, list, at, writable, creating, onCreating, onRead }: {
   channel: HubChannel;
   people: ChatPeople;
   host: TaskHost;
@@ -232,6 +235,8 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
   writable: boolean;
   creating: boolean;
   onCreating: (open: boolean) => void;
+  /** Opens a colleague's work in place of the list. */
+  onRead: (task: TeamTask) => void;
 }) {
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [opened, setOpened] = useState<TeamTask | null>(null);
@@ -340,7 +345,7 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
           </>
         )}
       </div>
-      {opened !== null ? <TaskDialog key={opened.id} task={opened} at={at} channel={channel} people={people} host={host} onEdit={(task) => { setOpened(null); setEditing(task); }} onOpenTask={setOpened} onClose={() => setOpened(null)} /> : null}
+      {opened !== null ? <TaskDialog key={opened.id} task={opened} at={at} channel={channel} people={people} host={host} onRead={onRead} onEdit={(task) => { setOpened(null); setEditing(task); }} onOpenTask={setOpened} onClose={() => setOpened(null)} /> : null}
       {creating ? <TaskForm channel={channel} people={people} task={null} host={host} onSaved={setAdded} onClose={() => onCreating(false)} /> : null}
       {editing !== null ? <TaskForm channel={channel} people={people} task={editing} host={host} onSaved={setOpened} onClose={() => setEditing(null)} /> : null}
       {project ? <ProjectDialog channel={channel} onSaved={host.onProject} onClose={() => setProject(false)} /> : null}

@@ -1,7 +1,7 @@
 """How a task's pull request stands on GitHub (ADR 0058), read with the person's own `gh`: whether
 it is merged, which of its checks failed and with what output, and what reviewers wrote and nobody
-resolved. It only reads. What it returns was written by others: the app shows it, and sends it to
-an agent only as something quoted."""
+resolved. All it writes is the remarks a person gave on somebody else's work. What it returns was
+written by others: the app shows it, and sends it to an agent only as something quoted."""
 
 import re
 from collections.abc import Awaitable, Callable
@@ -151,6 +151,19 @@ class Failure(FailedCheck):
     """The end of its log; None for a check that keeps it elsewhere."""
 
 
+class LineRemark(BaseModel):
+    """What the person says about a line of the change; `old` is one that was removed."""
+
+    path: str = Field(min_length=1, max_length=1_000)
+    line: int = Field(ge=1)
+    old: bool = False
+    text: str = Field(min_length=1, max_length=TEXT_CHARS, pattern=r"\S")
+
+
+class _Reviewed(BaseModel):
+    url: str = Field(alias="html_url")
+
+
 class PullStanding(BaseModel):
     url: str
     number: int
@@ -257,6 +270,25 @@ async def standing(gh: Gh, pull: Pull) -> PullStanding | None:
         failed=tuple(_failed(check) for check in checks if check.outcome == "failed"),
         remarks=_remarks(found) if found.state == "OPEN" else (),
     )
+
+
+async def remark(gh: Gh, pull: Pull, head: str, remarks: tuple[LineRemark, ...]) -> str | None:
+    """Puts the remarks on the pull request as one review, and says where it is. It neither
+    approves nor requests changes: that would hold up the merge until the person came back."""
+    fields = ["-f", "event=COMMENT", "-f", f"commit_id={head}"]
+    for each in remarks:
+        # A field that comes again begins the next comment. `-f` takes a value as it is.
+        fields += ["-f", f"comments[][path]={each.path}", "-F", f"comments[][line]={each.line}"]
+        fields += ["-f", f"comments[][side]={'LEFT' if each.old else 'RIGHT'}"]
+        fields += ["-f", f"comments[][body]={each.text}"]
+    path = f"repos/{pull.repo}/pulls/{pull.number}/reviews"
+    answer = await gh("api", "--method", "POST", path, *fields)
+    if answer is None or answer[0] != 0:
+        return None
+    try:
+        return _Reviewed.model_validate_json(answer[1]).url
+    except ValidationError:
+        return pull.url
 
 
 def tail(text: str) -> str:
