@@ -2693,6 +2693,7 @@ export const kk: Record<string, string> = {
   "Note {number}": "{number}-ескерту",
   "Version {number}": "{number}-нұсқа",
   "{name}'s agent": "Агент: {name}",
+  "The file is on a page of the channel.": "Файл арнаның бетіне қосылды.",
   "A link to the file is in the chat.": "Файл сілтемесі чатқа жіберілді.",
   "Send to the chat": "Чатқа жіберу",
   "Upload a new version": "Жаңа нұсқаны жүктеу",

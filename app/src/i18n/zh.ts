@@ -2696,6 +2696,7 @@ export const zh: Record<string, string> = {
   "Note {number}": "批注 {number}",
   "Version {number}": "版本 {number}",
   "{name}'s agent": "{name} 的智能体",
+  "The file is on a page of the channel.": "文件已添加到频道页面。",
   "A link to the file is in the chat.": "文件链接已发到聊天中。",
   "Send to the chat": "发送到聊天",
   "Upload a new version": "上传新版本",

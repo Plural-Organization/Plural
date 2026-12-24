@@ -142,7 +142,7 @@ function FixDialog({ detail, channel, host, onClose }: { detail: ChannelFileDeta
 }
 
 /** Puts a link to the file on a page of the channel, or on a new one: from there it is a part of what agents know. */
-function ToContextDialog({ file, channel, at, onClose }: { file: ChannelFile; channel: HubChannel; at: number; onClose: () => void }) {
+function ToContextDialog({ file, channel, at, onAdded, onClose }: { file: ChannelFile; channel: HubChannel; at: number; onAdded: () => void; onClose: () => void }) {
   const [pages, setPages] = useState<ContextEntry[] | null>(null);
   const [page, setPage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -166,6 +166,7 @@ function ToContextDialog({ file, channel, at, onClose }: { file: ChannelFile; ch
         if (now === undefined) throw new Error(t("That page is gone."));
         await hub().changeContext(page, { body: now.body ? `${now.body.trimEnd()}\n\n${link}` : link });
       }
+      onAdded();
       onClose();
     } catch (error) {
       setProblem(fileProblem(error));
@@ -380,7 +381,7 @@ export function FileView({ id, channel, people, host, at, contextAt, writable }:
         </aside>
       </div>
       {asking === "fix" && host.fix !== null ? <FixDialog detail={detail} channel={channel} host={host.fix} onClose={() => setAsking(null)} /> : null}
-      {asking === "context" ? <ToContextDialog file={file} channel={channel} at={contextAt} onClose={() => setAsking(null)} /> : null}
+      {asking === "context" ? <ToContextDialog file={file} channel={channel} at={contextAt} onAdded={() => setSaid({ text: t("The file is on a page of the channel."), bad: false })} onClose={() => setAsking(null)} /> : null}
       <ConfirmDelete
         open={asking === "delete"}
         title={t("Delete this file?")}

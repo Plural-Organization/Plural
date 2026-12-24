@@ -2704,6 +2704,7 @@ export const ru: Record<string, string> = {
   "Note {number}": "Замечание {number}",
   "Version {number}": "Версия {number}",
   "{name}'s agent": "Агент: {name}",
+  "The file is on a page of the channel.": "Файл добавлен на страницу канала.",
   "A link to the file is in the chat.": "Ссылка на файл отправлена в чат.",
   "Send to the chat": "Отправить в чат",
   "Upload a new version": "Загрузить новую версию",
