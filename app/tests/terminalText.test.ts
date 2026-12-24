@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardLayout, newPart, QUOTE_CHARS, quotable, serverIn } from "~/lib/terminalText";
+import { newPart, QUOTE_CHARS, quotable, serverIn } from "~/lib/terminalText";
 
 describe("newPart", () => {
   it("takes only what was not written yet, and says when some was missed", () => {
@@ -28,15 +28,5 @@ describe("quotable", () => {
     const long = quotable("x".repeat(QUOTE_CHARS) + "error");
     expect(long).toHaveLength(QUOTE_CHARS + 1);
     expect(long.endsWith("error")).toBe(true);
-  });
-});
-
-describe("cardLayout", () => {
-  it("keeps the chat readable beside the card, and lies over it where both do not fit", () => {
-    expect(cardLayout(1112, 600)).toEqual({ width: 600, beside: true });
-    expect(cardLayout(900, 600)).toEqual({ width: 476, beside: true });
-    expect(cardLayout(700, 600)).toEqual({ width: 600, beside: false });
-    expect(cardLayout(400, 600)).toEqual({ width: 376, beside: false });
-    expect(cardLayout(0, 600)).toEqual({ width: 0, beside: false });
   });
 });

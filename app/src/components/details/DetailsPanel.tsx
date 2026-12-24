@@ -1,19 +1,18 @@
-// The session's details beside the chat, as T3 Code's thread details panel sits beside a thread:
-// who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
-// it spent, and the trace of what it did.
+// The pages of the session's panel: who is here, what changed, what the agent can use (skills, MCP servers,
+// sub-agents, rules), the plugins and the trace of what it did. components/SessionPanel.tsx puts them under its tabs.
 import { shell } from "~/platform";
 import { AGENT_MENTION, canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type BriefingSharing, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
-  ActivityIcon,
   ArrowLeftRightIcon,
   BlocksIcon,
   BotIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   CircleDotIcon,
-  CoinsIcon,
   EllipsisIcon,
   EyeIcon,
-  GitCompareArrowsIcon,
+  LinkIcon,
   PlugIcon,
   PlusIcon,
   PowerIcon,
@@ -25,21 +24,17 @@ import {
   SparklesIcon,
   Trash2Icon,
   UsersIcon,
-  XIcon,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ContextMap } from "../chat/ContextMap";
+import type { Page } from "~/lib/panel";
 import { cn } from "~/lib/utils";
-import { useShortcutKeys } from "~/state/shortcuts";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
-import { Tip } from "../ui/tip";
 import { Segmented } from "../ui/segmented";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
-import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
 import { holdsKeys, mcpTarget, mcpToggle } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
@@ -50,33 +45,16 @@ import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
 import { lang, t } from "~/i18n";
 
-export type DetailsTab = "people" | "skills" | "plugins" | "mcp" | "agents" | "rules" | "usage" | "trace" | "changes";
-
-export const TABS: { id: DetailsTab; label: string; icon: typeof UsersIcon }[] = [
-  { id: "people", label: "Room", icon: UsersIcon },
-  { id: "changes", label: "Changes", icon: GitCompareArrowsIcon },
-  { id: "skills", label: "Skills", icon: SparklesIcon },
-  { id: "plugins", label: "Plugins", icon: BlocksIcon },
-  { id: "mcp", label: "MCP", icon: PlugIcon },
-  { id: "agents", label: "Crew", icon: BotIcon },
-  { id: "rules", label: "Rules", icon: ShieldCheckIcon },
-  { id: "usage", label: "Usage", icon: CoinsIcon },
-  { id: "trace", label: "Trace", icon: ActivityIcon },
-];
-
 interface DetailsProps {
-  tab: DetailsTab;
-  onTab: (tab: DetailsTab) => void;
+  tab: Page;
+  onTab: (tab: Page) => void;
   projection: Projection;
   isHost: boolean;
   send: (command: Command) => void;
   skillHits: { query: string; hits: SkillHit[] } | null;
   trace: Trace | null;
   onTrace: (tab: TraceTab) => void;
-  onClose: () => void;
   items: FeedItem[];
-  width: number;
-  onWidth: (width: number) => void;
   /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
   changes: Changes | null;
   /** The agent's last answer. */
@@ -88,57 +66,68 @@ interface DetailsProps {
   onSessionEnded: () => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
+  /** Copies the link to watch; null for one who has none to give. */
+  onInvite: (() => void) | null;
+  /** The link waits for the relay. */
+  inviting: boolean;
 }
 
-export function DetailsPanel(props: DetailsProps) {
-  const keys = useShortcutKeys();
-  const { onTab } = props;
-  // A joined session has no folder here, so it has no Changes tab.
-  const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
-  const tab = tabs.some((item) => item.id === props.tab) ? props.tab : "people";
+/** What the agent can use, each behind a row of its tab. */
+const OF_AGENT: { id: Page; label: string; note: string; icon: typeof UsersIcon; count: (state: SessionState) => number }[] = [
+  { id: "skills", label: "Skills", note: "Instructions for how to do the work", icon: SparklesIcon, count: (state) => state.skills.filter((skill) => !skill.hidden).length },
+  { id: "mcp", label: "Connections", note: "GitHub, Linear and others, over MCP", icon: PlugIcon, count: (state) => state.mcp.length },
+  { id: "agents", label: "Helpers", note: "The agent gives them parts of the work", icon: BotIcon, count: (state) => state.agents.filter((agent) => agent.enabled !== false).length },
+  { id: "rules", label: "Rules", note: "What it may do without asking", icon: ShieldCheckIcon, count: (state) => state.policy.length },
+];
+
+/** The pages that open from somewhere else than a tab, by their name. */
+const TITLES: Partial<Record<Page, string>> = { ...Object.fromEntries(OF_AGENT.map((item) => [item.id, item.label])), plugins: "Plugins", trace: "Trace" };
+
+/** One page of the session's panel, under its tabs. */
+export function DetailsPage(props: DetailsProps) {
+  const { tab, onTab } = props;
+  const title = TITLES[tab];
+  const inAgent = OF_AGENT.some((item) => item.id === tab);
   return (
-    <aside aria-label={t("Session details")} className="absolute inset-y-0 end-0 z-30 flex animate-panel-in max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink flex-col border-s bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none phone:w-full! phone:max-w-full phone:border-s-0" style={{ width: props.width }}>
-      <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />
-      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 border-b px-2" role="tablist" aria-label={t("Session details")}>
-        <div className="no-drag scrollbar-none flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-          {tabs.map((item) => (
-            <Tip key={item.id} label={t(item.label)}>
-              <button
-                type="button"
-                role="tab"
-                data-tour={item.id === "people" ? "people-tab" : item.id === "changes" ? "changes-tab" : undefined}
-                onClick={() => onTab(item.id)}
-                aria-label={t(item.label)}
-                aria-selected={tab === item.id}
-                className={cn(
-                  "flex h-7 min-w-6 flex-1 shrink-0 items-center justify-center phone:h-10 rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                  tab === item.id ? "bg-accent text-foreground ring-1 ring-foreground/8" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                )}
-              >
-                <item.icon className="size-3.5" />
-              </button>
-            </Tip>
-          ))}
+    <div className={cn("min-h-0 flex-1 overflow-y-auto p-3", tab === "changes" && "flex flex-col")}>
+      {title === undefined ? null : (
+        <div className="mb-3 flex items-center gap-1">
+          {inAgent ? (
+            <Button size="icon-xs" variant="ghost-muted" aria-label={t("Back")} onClick={() => onTab("agent")}>
+              <ChevronLeftIcon />
+            </Button>
+          ) : null}
+          <h2 className="px-1 text-sm font-semibold">{t(title)}</h2>
         </div>
-        <Tip label={t("Close")} keys={keys("details")}>
-          <Button size="icon-xs" variant="ghost-muted" className="no-drag" aria-label={t("Close")} onClick={props.onClose}>
-            <XIcon />
-          </Button>
-        </Tip>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
-        {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} said={props.said} onOpen={props.onOpenDiff} onStory={props.onOpenStory} onAsk={(text) => props.send({ type: "prompt.submit", text })} onSessionEnded={props.onSessionEnded} /></div> : null}
-        {tab === "skills" ? <Skills {...props} /> : null}
-        {tab === "plugins" ? <Plugins {...props} /> : null}
-        {tab === "mcp" ? <Mcp {...props} /> : null}
-        {tab === "agents" ? <CrewTab projection={props.projection} isHost={props.isHost} send={props.send} items={props.items} /> : null}
-        {tab === "rules" ? <Rules {...props} /> : null}
-        {tab === "usage" ? <UsagePane {...props} /> : null}
-        {tab === "trace" ? <TracePane {...props} /> : null}
-      </div>
-    </aside>
+      )}
+      {tab === "people" ? <People {...props} /> : null}
+      {tab === "changes" && props.changes !== null ? <div data-tour="changes" className="flex shrink-0 grow flex-col"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} said={props.said} onOpen={props.onOpenDiff} onStory={props.onOpenStory} onAsk={(text) => props.send({ type: "prompt.submit", text })} onSessionEnded={props.onSessionEnded} /></div> : null}
+      {tab === "agent" ? <AgentPages state={props.projection.state} onTab={onTab} /> : null}
+      {tab === "skills" ? <Skills {...props} /> : null}
+      {tab === "plugins" ? <Plugins {...props} /> : null}
+      {tab === "mcp" ? <Mcp {...props} /> : null}
+      {tab === "agents" ? <CrewTab projection={props.projection} isHost={props.isHost} send={props.send} items={props.items} /> : null}
+      {tab === "rules" ? <Rules {...props} /> : null}
+      {tab === "trace" ? <TracePane {...props} /> : null}
+    </div>
+  );
+}
+
+function AgentPages({ state, onTab }: { state: SessionState; onTab: (tab: Page) => void }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      {OF_AGENT.map((item) => (
+        <button key={item.id} type="button" onClick={() => onTab(item.id)} className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <item.icon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm">{t(item.label)}</span>
+            <span className="block text-2xs text-pretty text-muted-foreground">{t(item.note)}</span>
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{item.count(state)}</span>
+          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -186,18 +175,31 @@ function Setting<T extends string>({ label, value, options, onChange }: { label:
   );
 }
 
-/** The room's settings, for its host, in sight beside the session rather than in its menu. */
+/** What the host decides for the others. Alone there is nobody to decide about: only what holds before anyone comes stays, folded. */
 function RoomSettings({ projection, send }: DetailsProps) {
+  const [open, setOpen] = useState(false);
   const state = projection.state;
   const tag = `@${AGENT_MENTION.label}`;
+  const alone = Object.keys(state.participants).every((id) => id === projection.meId);
   return (
     <section aria-label={t("Room settings")} className="mt-4 flex flex-col gap-4 border-t pt-4">
-      <p className="px-1 text-xs font-medium text-muted-foreground">{t("Room settings")}</p>
-      <Setting label={t("Who the agent answers")} value={state.chat_mode} onChange={(mode) => send({ type: "session.set_chat_mode", mode })} options={[{ id: "all", label: t("Everyone"), means: t("Every message") }, { id: "mention", label: tag, means: t("Only {tag}, the rest is team chat", { tag }) }]} />
-      <Setting label={t("Guests' prompts")} value={state.prompt_mode} onChange={(mode) => send({ type: "session.set_prompt_mode", mode })} options={[{ id: "open", label: t("Straight in"), means: t("Go straight to the agent") }, { id: "review", label: t("I review"), means: t("Wait for my review") }]} />
-      <Setting label={t("Whose agent answers guests")} value={state.guest_agent ?? "host"} onChange={(mode) => send({ type: "session.set_guest_agent", mode })} options={[{ id: "host", label: t("Mine"), means: t("Mine, on this computer") }, { id: "own", label: t("Theirs"), means: t("Their own, if they lend one") }]} />
-      <Setting label={t("Room link")} value={state.admission} onChange={(mode) => send({ type: "link.set_admission", mode })} options={[{ id: "approve", label: t("Ask me"), means: t("Ask me before letting someone in") }, { id: "open", label: t("Anyone"), means: t("Let anyone with the link in") }]} />
-      <Setting<BriefingSharing> label={t("Briefings of this session")} value={state.briefing_sharing} onChange={(mode) => send({ type: "session.set_briefing_sharing", mode })} options={BRIEFING_CHOICES.map((choice) => ({ id: choice.id, label: t(choice.short), means: t(choice.label) }))} />
+      {alone ? null : (
+        <>
+          <Setting label={t("Who the agent answers")} value={state.chat_mode} onChange={(mode) => send({ type: "session.set_chat_mode", mode })} options={[{ id: "all", label: t("Everyone"), means: t("Every message") }, { id: "mention", label: tag, means: t("Only {tag}, the rest is team chat", { tag }) }]} />
+          <Setting label={t("Guests' prompts")} value={state.prompt_mode} onChange={(mode) => send({ type: "session.set_prompt_mode", mode })} options={[{ id: "open", label: t("Straight in"), means: t("Go straight to the agent") }, { id: "review", label: t("I review"), means: t("Wait for my review") }]} />
+        </>
+      )}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center justify-between gap-2 rounded-md px-1 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        {t("More settings")}
+        <ChevronDownIcon className={cn("size-3.5 transition-transform duration-150", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <>
+          <Setting label={t("Whose agent answers guests")} value={state.guest_agent ?? "host"} onChange={(mode) => send({ type: "session.set_guest_agent", mode })} options={[{ id: "host", label: t("Mine"), means: t("Mine, on this computer") }, { id: "own", label: t("Theirs"), means: t("Their own, if they lend one") }]} />
+          <Setting label={t("Room link")} value={state.admission} onChange={(mode) => send({ type: "link.set_admission", mode })} options={[{ id: "approve", label: t("Ask me"), means: t("Ask me before letting someone in") }, { id: "open", label: t("Anyone"), means: t("Let anyone with the link in") }]} />
+          <Setting<BriefingSharing> label={t("Briefings of this session")} value={state.briefing_sharing} onChange={(mode) => send({ type: "session.set_briefing_sharing", mode })} options={BRIEFING_CHOICES.map((choice) => ({ id: choice.id, label: t(choice.short), means: t(choice.label) }))} />
+        </>
+      ) : null}
     </section>
   );
 }
@@ -210,13 +212,12 @@ const MCP_PROBLEMS = {
 } as const;
 
 function People(props: DetailsProps) {
-  const { projection, isHost, send, onHandover } = props;
+  const { projection, isHost, send, onHandover, onInvite, inviting } = props;
   const state = projection.state;
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
     <>
       <div data-tour="people">
-      <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
         const trusted = isTrusted(state, person.id);
@@ -281,6 +282,15 @@ function People(props: DetailsProps) {
         );
       })}
       </div>
+      {onInvite !== null ? (
+        <div className="mt-3 flex flex-col gap-2 px-1">
+          {people.length > 1 ? null : <p className="text-xs text-pretty text-muted-foreground">{t("You are alone here. Send the link, and others see this session.")}</p>}
+          <Button size="sm" onClick={onInvite}>
+            {inviting ? <Spinner size="xs" /> : <LinkIcon />} {t("Copy link")}
+          </Button>
+          <p className="text-2xs text-pretty text-muted-foreground">{t("Anyone with the link can watch for 24 hours and ask to write")}</p>
+        </div>
+      ) : null}
       {isHost ? <RoomSettings {...props} /> : people.length === 0 ? null : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );
@@ -631,30 +641,6 @@ function Rules({ projection, isHost, send }: DetailsProps) {
               </Button>
             ) : undefined
           }
-        />
-      ))}
-    </>
-  );
-}
-
-function UsagePane({ projection, isHost, send }: DetailsProps) {
-  const state: SessionState = projection.state;
-  const context = state.context;
-  return (
-    <>
-      {context ? (
-        <div className="mb-4 rounded-xl border bg-card p-3 text-xs">
-          <ContextMap context={context} isHost={isHost} compacting={projection.compacting !== null} send={send} />
-        </div>
-      ) : null}
-      <Heading title={t("Tokens by model")} />
-      {state.usage.length === 0 ? <Empty>{t("Nothing spent yet.")}</Empty> : null}
-      {state.usage.map((line) => (
-        <Row
-          key={`${line.agent}:${line.model}:${line.role}`}
-          icon={<CoinsIcon className="size-4" />}
-          title={line.model || line.agent}
-          detail={`${line.role} · ${t("{count} {count:call|calls} · in {read} · out {written} · cache {cached}", { count: line.uses, read: shortTokens(line.usage.input_tokens + line.usage.cache_write_tokens), written: shortTokens(line.usage.output_tokens), cached: shortTokens(line.usage.cache_read_tokens) })}`}
         />
       ))}
     </>

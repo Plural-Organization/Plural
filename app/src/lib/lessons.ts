@@ -6,9 +6,9 @@ import type { Side } from "./tour";
 export type Part = "solo" | "team";
 /**
  * Where a step's button is: the app's own lists, an organization, an open session with nothing over its chat, the
- * people or the changes in its details, or the page of plans in Settings.
+ * people or the changes in its panel, the panel for its plus, or the page of plans in Settings.
  */
-export type Place = "home" | "organization" | "session" | "people" | "changes" | "plans";
+export type Place = "home" | "organization" | "session" | "people" | "changes" | "tools" | "plans";
 
 /** The place of the step on now, a new object for each step: the open session brings it on the screen itself. */
 export const LessonPlace = createContext<{ place: Place } | null>(null);
@@ -57,8 +57,9 @@ export interface Learner {
 const OPEN_SESSION: Wait = { title: "First open a session", text: "Press here, and we go on in it.", at: [{ mark: "session", side: "right" }, { mark: "new", side: "right" }] };
 const OPEN_ORGANIZATION: Wait = { title: "First choose an organization", text: "Choose one here or create it with the plus, and we go on there.", at: [{ mark: "orgs", side: "right" }] };
 const RUN_ORGANIZATION: Wait = { title: "First choose an organization you run", text: "Or create one with the plus: only those who run it can invite.", at: [{ mark: "orgs", side: "right" }] };
-const OPEN_PEOPLE: Wait = { title: "First open the people of the session", text: "They are the first tab in its details.", at: [{ mark: "people-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
-const OPEN_CHANGES: Wait = { title: "First open the changes", text: "They are a tab in the details of a session on this computer.", at: [{ mark: "changes-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
+const OPEN_PEOPLE: Wait = { title: "First open the people of the session", text: "They are a tab of the panel beside the chat.", at: [{ mark: "people-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
+const OPEN_CHANGES: Wait = { title: "First open the changes", text: "They are the first tab of the panel beside the chat.", at: [{ mark: "changes-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
+const OPEN_PANEL: Wait = { title: "First open the panel beside the chat", text: "This button shows it.", at: [{ mark: "details", side: "bottom" }] };
 const PICK_PLAN: Wait = { title: "First choose an organization you run", text: "Its people show beside it.", at: [{ mark: "plans-list", side: "right" }] };
 
 export const LESSONS: Lesson[] = [
@@ -94,8 +95,7 @@ export const LESSONS: Lesson[] = [
     hosts: true,
     steps: [
       { mark: "changes", at: "changes", side: "left", title: "What changed", text: "Here you see what the agent added and removed in the files.", wait: [OPEN_CHANGES, OPEN_SESSION], when: (who) => who.desktop },
-      { mark: "preview", at: "session", side: "bottom", title: "The site itself", text: "The page the agent is working on, right beside the chat.", wait: [OPEN_SESSION] },
-      { mark: "terminal", at: "session", side: "bottom", title: "Your own terminal", text: "For your own commands. Nobody else in the session sees it.", wait: [OPEN_SESSION], when: (who) => who.desktop },
+      { mark: "tools", at: "tools", side: "left", title: "The site, the terminal, the board", text: "The plus opens them beside the chat, each in a tab of its own.", wait: [OPEN_PANEL, OPEN_SESSION] },
     ],
   },
   {
@@ -136,7 +136,7 @@ export const LESSONS: Lesson[] = [
     note: "Together with all its history",
     hosts: true,
     steps: [
-      { mark: "details", at: "session", side: "bottom", title: "Open the session's details", text: "They show everyone who is in the session now.", wait: [OPEN_SESSION], opens: true },
+      { mark: "details", at: "session", side: "bottom", title: "Open the panel of the session", text: "Its People tab shows everyone who is in the session now.", wait: [OPEN_SESSION], opens: true },
       { mark: "people", at: "people", side: "left", title: "Give it to a colleague", text: "When they are in the session, choose “Hand over the host” in the menu beside their name. It goes on at their computer, with their agent.", wait: [OPEN_PEOPLE, OPEN_SESSION] },
     ],
   },

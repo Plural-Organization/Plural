@@ -1,23 +1,17 @@
-// The person's own terminals beside the chat: a card over the session's backdrop, or a column when pinned. Only the
-// host has it, and nothing of it reaches the room: what the agent should see is quoted into a message by hand.
-import { ArrowUpIcon, FolderXIcon, GlobeIcon, LockIcon, MaximizeIcon, MinimizeIcon, PinIcon, PinOffIcon, PlusIcon, RotateCcwIcon, SquareTerminalIcon, TerminalIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+// The person's own terminals, a tab of the session's panel. Only the host has it, and nothing of it reaches the
+// room: what the agent should see is quoted into a message by hand.
+import { ArrowUpIcon, FolderXIcon, GlobeIcon, LockIcon, PlusIcon, RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
-import { cardLayout, CARD_MARGIN, CARD_MIN, quotable, type Server } from "~/lib/terminalText";
+import { quotable, type Server } from "~/lib/terminalText";
 import { cn } from "~/lib/utils";
-import { closeTerminal, forgetProblem, openTerminal, pickTerminal, showTerminals, useTerminals, type TerminalProblem } from "~/session/terminals";
+import { closeTerminal, forgetProblem, openTerminal, pickTerminal, useTerminals, type TerminalProblem } from "~/session/terminals";
 import { useDark } from "~/state/appearance";
-import { useShortcutKeys } from "~/state/shortcuts";
-import { ResizeHandle, useStoredWidth } from "../ResizeHandle";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { Tip } from "../ui/tip";
 import { fontsReady, hideOthers, keepScreen, Screen, screenOf, type Selection } from "./screen";
-
-const PINNED = "plural.desktop.terminal.pinned";
-const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
-const SLIDE_MS = 320;
 
 interface TerminalCardProps {
   room: string;
@@ -26,49 +20,15 @@ interface TerminalCardProps {
   /** Puts text into the message being written; null when there is no writing now. */
   onQuote: ((text: string) => void) | null;
   onPreview: (server: Server) => void;
+  /** The last of them closed: there is nothing left to show. */
+  onEmpty: () => void;
 }
 
-const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/**
- * Gives the chat its new width at once, and lets it glide there: moving what is already laid out is smooth
- * however long the conversation is, laying it out anew on every frame is not.
- */
-function makeRoom(session: HTMLElement, beside: number, glide: boolean): void {
-  const before = Number.parseFloat(session.style.paddingInlineEnd) || 0;
-  if (before === beside) return;
-  session.style.paddingInlineEnd = beside === 0 ? "" : `${beside}px`;
-  session.style.setProperty("--terminal", `${beside}px`);
-  if (!glide || still()) return;
-  const timing = { duration: SLIDE_MS, easing: EASE };
-  const shift = beside - before;
-  for (const part of session.children) {
-    if (!(part instanceof HTMLElement) || part.dataset["terminal"] !== undefined || getComputedStyle(part).position === "absolute") continue;
-    if (part.tagName === "HEADER") part.lastElementChild?.animate([{ transform: `translateX(${shift}px)` }, { transform: "none" }], timing);
-    else part.animate([{ transform: `translateX(${shift / 2}px)` }, { transform: "none" }], timing);
-  }
-}
-
-/** The card, there until it has slid away. */
-export default function TerminalCard(props: TerminalCardProps) {
-  const { shown } = useTerminals(props.room);
-  const [present, setPresent] = useState(shown);
-  if (shown && !present) setPresent(true);
-  return present ? <Card {...props} leaving={!shown} onGone={() => setPresent(false)} /> : null;
-}
-
-const AWAY = { transform: "translateX(calc(100% + 24px))", opacity: 0.4 };
-const HERE = { transform: "none", opacity: 1 };
-
-function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCardProps & { leaving: boolean; onGone: () => void }) {
+export default function TerminalCard({ room, active, onQuote, onPreview, onEmpty }: TerminalCardProps) {
   const state = useTerminals(room);
   const dark = useDark();
-  const shortcut = useShortcutKeys();
-  const card = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useStoredWidth("plural.desktop.terminal.width", 600, CARD_MIN, 1200);
-  const [pinned, setPinned] = useState(() => localStorage.getItem(PINNED) === "1");
-  const [full, setFull] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [server, setServer] = useState<Server | null>(null);
   const [ending, setEnding] = useState<string | null>(null);
@@ -89,59 +49,16 @@ function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCar
     };
   }, []);
 
-  // The card and the chat share the session's width. Set here and not in the state of the session, which would
-  // draw the whole conversation again for every pixel the window or the edge is dragged.
-  const wanted = useRef({ width, pinned, full });
-  wanted.current = { width, pinned, full };
-  const arrange = useCallback((glide: boolean) => {
-    const element = card.current;
-    const session = element?.parentElement;
-    if (!element || !session || session.clientWidth === 0) return;
-    const now = wanted.current;
-    const layout = cardLayout(session.clientWidth, now.width);
-    // Over the chat its words would show through.
-    element.toggleAttribute("data-over", now.full || !layout.beside);
-    element.style.width = now.full ? "" : `${layout.width}px`;
-    makeRoom(session, now.full || !layout.beside ? 0 : layout.width + (now.pinned ? 0 : CARD_MARGIN * 2), glide);
-  }, []);
-  useLayoutEffect(() => {
-    if (!leaving) arrange(false);
-  }, [width, pinned, full]);
-  // Slides in and out; shown again half way out, it comes back.
-  const gone = useRef(onGone);
-  gone.current = onGone;
+  // What had the keys gives them back to the message: left to the page, a "y" would answer a request.
   useLayoutEffect(() => {
     const element = card.current;
-    const session = element?.parentElement;
-    if (!element || !session) return;
-    const timing = { duration: still() ? 0 : SLIDE_MS, easing: EASE, fill: "both" as const };
-    if (!leaving) {
-      // Laid out above in this same frame, so the chat glides from where it was.
-      makeRoom(session, 0, false);
-      arrange(true);
-      const slide = element.animate([AWAY, HERE], timing);
-      const observer = new ResizeObserver(() => arrange(false));
-      observer.observe(session);
-      return () => {
-        slide.cancel();
-        observer.disconnect();
-      };
-    }
-    // What had the keys gives them back to the message: left to the page, a "y" would answer a request.
-    if (element.contains(document.activeElement)) session.querySelector<HTMLTextAreaElement>('textarea[role="combobox"]')?.focus();
-    makeRoom(session, 0, true);
-    const slide = element.animate([HERE, AWAY], timing);
-    slide.onfinish = () => gone.current();
-    return () => slide.cancel();
-  }, [leaving, arrange]);
-  useEffect(() => {
-    const session = card.current?.parentElement;
+    const session = element?.closest("[data-session]");
     return () => {
-      if (session) makeRoom(session, 0, false);
+      if (element?.contains(document.activeElement)) session?.querySelector<HTMLTextAreaElement>('textarea[role="combobox"]')?.focus();
     };
   }, []);
 
-  const shown = active && awake && ready && !leaving;
+  const shown = active && awake && ready;
   const watch = (screen: Screen) => {
     if (current.current !== screen && current.current !== null) {
       current.current.onSelection = () => undefined;
@@ -195,8 +112,14 @@ function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCar
     for (const item of state.list) screenOf(item.id, dark).look(dark);
   }, [dark]);
 
-  // A card with nothing in it opens the first one by itself.
-  const first = shown && state.loaded && state.list.length === 0 && !state.opening && state.problem === null;
+  const had = useRef(false);
+  if (state.list.length > 0) had.current = true;
+  const emptied = had.current && state.list.length === 0;
+  useEffect(() => {
+    if (emptied) onEmpty();
+  }, [emptied]);
+  // With nothing in it yet, the first one opens by itself.
+  const first = shown && !had.current && state.loaded && state.list.length === 0 && !state.opening && state.problem === null;
   useEffect(() => {
     if (first) void add();
   }, [first]);
@@ -205,57 +128,10 @@ function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCar
     if (state.list.find((item) => item.id === id)?.busy) setEnding(id);
     else closeTerminal(room, id);
   };
-  const pin = () => {
-    setPinned(!pinned);
-    try {
-      localStorage.setItem(PINNED, pinned ? "0" : "1");
-    } catch {
-      // It still holds until the window closes.
-    }
-  };
-  const flush = pinned && !full;
   const quoted = selection === null ? "" : quotable(selection.text);
 
   return (
-    <aside
-      ref={card}
-      data-terminal
-      inert={leaving || undefined}
-      aria-label={t("Terminal")}
-      className={cn(
-        "@container/terminal no-drag absolute z-20 flex flex-col overflow-clip bg-card/95 data-over:bg-card dark:bg-[rgb(10_12_18/90%)] dark:data-over:bg-[rgb(10_12_18)]",
-        flush
-          ? "inset-y-0 end-0 border-s"
-          : "end-3 top-3 bottom-3 rounded-2xl border border-border shadow-[0_24px_64px_-20px_rgb(0_0_0/45%)] dark:border-white/10 dark:shadow-[0_24px_72px_-16px_rgb(0_0_0/80%)]",
-        full && "start-3 z-30",
-      )}
-    >
-      {full ? null : <ResizeHandle side="right" width={width} onWidth={setWidth} className="start-0" />}
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/70 ps-4 pe-2 dark:border-white/8">
-        <TerminalIcon className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="truncate text-sm font-medium text-foreground">{t("Terminal")}</h2>
-        <Tip label={t("Nobody else in the session sees it or can ask for it, and the agent does not read it.")}>
-          <span className="flex h-5 shrink-0 items-center gap-1 rounded-md bg-foreground/8 px-1.5 text-2xs font-medium text-muted-foreground">
-            <LockIcon className="size-3" /> {t("only you")}
-          </span>
-        </Tip>
-        <span className="grow" />
-        <Tip label={pinned ? t("Float over the session") : t("Pin as a column")}>
-          <Button size="icon-xs" variant="ghost-muted" aria-label={pinned ? t("Float over the session") : t("Pin as a column")} aria-pressed={pinned} className={cn(full && "hidden")} onClick={pin}>
-            {pinned ? <PinOffIcon /> : <PinIcon />}
-          </Button>
-        </Tip>
-        <Tip label={full ? t("Back to half the screen") : t("Full screen")}>
-          <Button size="icon-xs" variant="ghost-muted" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFull(!full)}>
-            {full ? <MinimizeIcon /> : <MaximizeIcon />}
-          </Button>
-        </Tip>
-        <Tip label={t("Hide")} keys={shortcut("terminal")}>
-          <Button size="icon-xs" variant="ghost-muted" aria-label={t("Hide")} onClick={() => showTerminals(room, false)}>
-            <XIcon />
-          </Button>
-        </Tip>
-      </header>
+    <div ref={card} data-terminal className="@container/terminal flex min-h-0 flex-1 flex-col overflow-clip bg-card dark:bg-[rgb(10_12_18)]">
       <div className="flex h-10 shrink-0 items-center gap-1 px-2.5">
         <div role="tablist" aria-label={t("Terminals")} className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto">
           {state.list.map((item) => {
@@ -291,6 +167,11 @@ function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCar
           </Button>
         </Tip>
         <span className="grow" />
+        <Tip label={t("Nobody else in the session sees it or can ask for it, and the agent does not read it.")}>
+          <span className="flex h-5 shrink-0 items-center gap-1 rounded-md bg-foreground/8 px-1.5 text-2xs font-medium text-muted-foreground">
+            <LockIcon className="size-3" /> {t("only you")}
+          </span>
+        </Tip>
         {server !== null ? (
           <Tip label={t("Everyone in the session sees the page")}>
             <Button size="xs" variant="ghost-muted" className="animate-fade-in bg-primary/15 text-foreground" onClick={() => onPreview(server)}>
@@ -370,7 +251,7 @@ function Card({ room, active, onQuote, onPreview, leaving, onGone }: TerminalCar
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-    </aside>
+    </div>
   );
 }
 

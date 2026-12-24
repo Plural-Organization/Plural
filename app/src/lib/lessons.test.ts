@@ -12,7 +12,7 @@ describe("lessons", () => {
     expect(ids({ hosts: true, desktop: true, organizations: 0, manages: false })).toHaveLength(LESSONS.length);
   });
   it("promises no terminal and no changes in a browser", () => {
-    expect(steps({ hosts: true, desktop: false, organizations: 0, manages: false }, "result")).toEqual(["preview"]);
+    expect(steps({ hosts: true, desktop: false, organizations: 0, manages: false }, "result")).toEqual(["tools"]);
   });
   it("shows of the plans only what is on their page for this person", () => {
     expect(steps({ hosts: true, desktop: true, organizations: 0, manages: false }, "plans")).toEqual(["plans", "plans-price"]);
