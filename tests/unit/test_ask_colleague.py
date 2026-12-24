@@ -138,6 +138,26 @@ async def test_it_does_not_guess_and_never_writes_to_the_sender() -> None:
         assert hub.posted == []
 
 
+async def test_a_name_that_fits_nobody_is_answered_with_the_people_there_are() -> None:
+    """A name said in another alphabet is found on the next try, and the sender is not offered."""
+    hub = Hub()
+    with pytest.raises(NotSent, match="There are: Aigerim") as refused:
+        await HubColleagues(hub).send("Айгерим", "ask", "hi", None)  # type: ignore[arg-type]
+    assert "Vlad" not in str(refused.value)
+    assert hub.posted == []
+
+
+async def test_a_first_name_is_enough_when_it_fits_one_person() -> None:
+    class FullNames(Hub):
+        @staticmethod
+        def member(account: str, name: str, org: str) -> dict[str, object]:
+            return Hub.member(account, f"{name} Omarova", org)
+
+    assert await HubColleagues(FullNames()).send("aigerim", "ask", "hi", None) == "Aigerim Omarova"  # type: ignore[arg-type]
+    with pytest.raises(NotSent, match="more than one person"):
+        await HubColleagues(FullNames(True)).send("aigerim", "ask", "hi", None)  # type: ignore[arg-type]
+
+
 async def test_the_hubs_refusal_reaches_the_agent() -> None:
     hub = Hub()
     hub.refuse = HubRefused(429, "open_limit", "too many open")
