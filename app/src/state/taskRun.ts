@@ -16,24 +16,36 @@ export async function fetchFiles(files: readonly TeamTaskFile[]): Promise<{ give
  * the room; where it cannot, the agent asks before each change instead, which is never less than was allowed.
  */
 export function sendTaskStart(link: JoinLink, name: string, start: TaskStart, files: readonly TeamTaskFile[] = []): Promise<{ mode: TaskStart["mode"]; left: string[] }> {
-  return inRoom(link, name, async (client) => {
+  return inRoom(link, name, async (client, events) => {
     const { given, left } = await fetchFiles(files);
-    const attachments: string[] = [];
-    for (const file of given) {
-      const type = imageType(file.data);
-      const data = type === null ? file.data : await shrinkImage(file.data, type, IMAGE_LIMIT);
-      const id = data === null ? null : await attach(client, file.name, data).catch(() => null);
-      if (id === null) left.push(file.name);
-      else attachments.push(id);
-    }
+    // What the room holds is known only as its events are read, and the files show up there.
+    void drain(events);
+    // One after another, as the host keeps only a few unfinished ones; then all are waited for at once.
+    const sent: (string | null)[] = [];
+    for (const file of given) sent.push(await give(client, file.name, file.data).catch(() => null));
+    const ids = await Promise.all(sent.map((hash) => (hash === null ? null : waitForAttachment(client.projection, hash))));
+    const attachments = ids.filter((id) => id !== null);
+    left.push(...given.filter((_, index) => ids[index] === null).map((file) => file.name));
     const mode = start.mode === "sandbox" && !client.projection.sandbox ? "default" : start.mode;
     await client.send({ ...start, mode, ...(attachments.length === 0 ? {} : { attachments: attachments as NonNullable<TaskStart["attachments"]> }) });
     return { mode, left };
   });
 }
 
-async function attach(client: SessionClient, name: string, data: Uint8Array): Promise<string | null> {
+async function drain(events: AsyncIterator<unknown>): Promise<void> {
+  try {
+    while (!(await events.next()).done);
+  } catch {
+    // The connection is gone: the next thing sent over it says so.
+  }
+}
+
+/** Sends one file and answers its hash, by which the room lists it; null when it does not fit. */
+async function give(client: SessionClient, name: string, bytes: Uint8Array): Promise<string | null> {
+  const type = imageType(bytes);
+  const data = type === null ? bytes : await shrinkImage(bytes, type, IMAGE_LIMIT);
+  if (data === null) return null;
   const hash = await sha256(data);
   for (const command of attachCommands(name, data, hash)) await client.send(command);
-  return waitForAttachment(client.projection, hash);
+  return hash;
 }
