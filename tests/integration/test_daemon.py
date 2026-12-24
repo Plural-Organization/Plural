@@ -130,9 +130,10 @@ class Git:
         # What `gh` answers, by its first two words; a word that is missing fails.
         self.gh: dict[str, str] = {}
         self.asked: list[list[str]] = []
+        self.fed: list[bytes] = []
 
     async def __call__(
-        self, argv: list[str], env: dict[str, str], timeout: float
+        self, argv: list[str], env: dict[str, str], timeout: float, stdin: bytes = b""
     ) -> tuple[int, str, str]:
         if "clone" in argv:
             self.cloned.append(argv[-2])
@@ -140,6 +141,8 @@ class Git:
             return 0, "", ""
         if argv[0] == "gh":
             self.asked.append(argv[1:])
+            if stdin:
+                self.fed.append(stdin)
             answer = self.gh.get(" ".join(argv[1:3]))
             return (1, "", "") if answer is None else (0, answer, "")
         return 1, "", ""

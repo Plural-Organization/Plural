@@ -40,7 +40,7 @@ from plural.host.hub import HubClient
 from plural.host.system import computer_user
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
-from plural.protocol.hub import RoomVisibility
+from plural.protocol.hub import RoomVisibility, TaskWatchPut
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.replay import ReplayGuard
@@ -357,7 +357,7 @@ class Daemon:
         """Takes a task of a team and starts a session for it. It reaches a remote with the
         person's own sign-in: for the apps on this computer only."""
         _require_local(request)
-        task = _task_id(request)
+        task = _hub_id(request, "task")
         body = await _body(request, TakeTask)
         folder = self._folders.get(body.folder)
         if folder is None:
@@ -380,15 +380,27 @@ class Daemon:
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        return JSONResponse(await self._tasks.change(_task_id(request), folder))
+        return JSONResponse(await self._tasks.change(_hub_id(request, "task"), folder))
 
     async def task_remarks(self, request: Request) -> Response:
         """Writes on GitHub in the person's name: for the apps on this computer only."""
         _require_local(request)
         body = await _body(request, GiveRemarks)
         return JSONResponse(
-            await self._tasks.remark(_task_id(request), body.head, body.remarks), 201
+            await self._tasks.remark(_hub_id(request, "task"), body.head, body.remarks), 201
         )
+
+    async def watch_events(self, request: Request) -> Response:
+        """Has events of a repository suggest tasks in a channel (ADR 0061). It sets up a webhook
+        with the person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        asked = await _body(request, TaskWatchPut)
+        return JSONResponse(await self._tasks.watch(_hub_id(request, "channel"), asked))
+
+    async def unwatch_events(self, request: Request) -> Response:
+        _require_local(request)
+        channel, watch = _hub_id(request, "channel"), _hub_id(request, "watch")
+        return JSONResponse(await self._tasks.unwatch(channel, watch))
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
@@ -673,11 +685,12 @@ class Daemon:
         return Response(status_code=204)
 
 
-def _task_id(request: Request) -> str:
-    task = str(request.path_params["task"])
-    if TASK_ID.fullmatch(task) is None:
-        raise Problem(400, "bad_request", "that is not a task")
-    return task
+def _hub_id(request: Request, name: str) -> str:
+    """An id of the hub from the path: nothing in it can leave the path it is put in."""
+    given = str(request.path_params[name])
+    if TASK_ID.fullmatch(given) is None:
+        raise Problem(400, "bad_request", f"that is not a {name}")
+    return given
 
 
 def _require_local(request: Request) -> None:
@@ -826,6 +839,12 @@ def create_app(
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
+            Route("/v1/channels/{channel}/watches", _guarded(daemon.watch_events), methods=["PUT"]),
+            Route(
+                "/v1/channels/{channel}/watches/{watch}",
+                _guarded(daemon.unwatch_events),
+                methods=["DELETE"],
+            ),
             Route("/v1/tasks/{task}/take", _guarded(daemon.take_task), methods=["POST"]),
             Route("/v1/tasks/{task}/change", _guarded(daemon.task_change), methods=["POST"]),
             Route("/v1/tasks/{task}/remarks", _guarded(daemon.task_remarks), methods=["POST"]),

@@ -125,6 +125,20 @@ the public fake only so far:
   for the apps on this computer only. `409 no_pull_request`, `409 not_yours`, `503 github_unread`. The app
   asks once a minute while it is open; it gives a failure to the agent as a prompt, sends the repair
   through `review`, and closes the task (`done`) once its pull request is merged.
+- An owner or admin may have events on GitHub suggest tasks (ADR 0061). `PUT /v1/channels/{channel}/watches`
+  (`repo`, one of the channel's on GitHub; `checks`, `issues`, `label`, `language`) sets what one repository
+  suggests, and replaces what was asked before. Its answer has the `watch` and the `hook`: the `url`, `secret`
+  and `events` GitHub's webhook takes. The secret is in no other answer and stays the same when asked again.
+  `GET` on the same path lists the watches for every member, with `heard_at`, when GitHub last sent
+  something; `DELETE /v1/watches/{watch}` ends one, as taking the repository off the channel does.
+- What an event suggests is a `proposed` task on `now` with a `trigger`: `kind` (`check` or `issue`), `url`,
+  `label`, `by`, `outside`. Its `created_by` is who set the watch, but it is not listed as theirs and is
+  never news to them. Any member may `drop` it while it is `proposed`. It is `dropped` by the hub, with no
+  `last_verb`, when the check passes or the issue is closed, and archived when nobody answered for 30 days.
+- The apps on a computer set a watch with the daemon's `PUT /v1/channels/{channel}/watches`, which also adds
+  the webhook with the person's `gh`. The answer is the `watch` and `hook`: null when GitHub took it, else
+  what to add by hand, with the `page` for it. `DELETE /v1/channels/{channel}/watches/{watch}` removes both;
+  `disconnected` is false when the webhook stayed on GitHub. Both are for the apps on this computer only.
 - Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:

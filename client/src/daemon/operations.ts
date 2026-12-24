@@ -1,7 +1,8 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
+import type { TaskWatchPut } from "../protocol/hub";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, CheckFailure, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, LineRemark, OutgoingTask, PickedFolder, PullStanding, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, TaskWork, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, CheckFailure, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, LineRemark, OutgoingTask, PickedFolder, PullStanding, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, TaskWork, WatchedEvents, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -121,6 +122,11 @@ export function createDaemon(transport: DaemonTransport) {
     taskWork: (task: string, folder: string) => call<TaskWork>("POST", `/v1/tasks/${encodeURIComponent(task)}/change`, { folder }),
     /** Puts remarks on the task's pull request, in this person's name; `head` is the commit they read. */
     remarkOnTask: (task: string, head: string, remarks: readonly LineRemark[]) => call<{ url: string }>("POST", `/v1/tasks/${encodeURIComponent(task)}/remarks`, { head, remarks }),
+    /** Has events of a repository suggest tasks in a channel (ADR 0061), and tells GitHub with this person's `gh`. `hook` is there when that did not work: then they set it up by hand. */
+    watchEvents: (channel: string, watch: TaskWatchPut) => call<WatchedEvents>("PUT", `/v1/channels/${encodeURIComponent(channel)}/watches`, watch),
+
+    /** `disconnected` is false when the webhook stayed on GitHub, where it does nothing any more. */
+    unwatchEvents: (channel: string, watch: string) => call<{ disconnected: boolean }>("DELETE", `/v1/channels/${encodeURIComponent(channel)}/watches/${encodeURIComponent(watch)}`),
 
     /** The host of a room was offered to this person: start a host here that takes it over. It waits for the old host's agent to be idle, so it can take minutes. */
     takeOverRoom: (folder: string, link: string) => call<StartedRoom>("POST", "/v1/rooms/takeover", { folder, link }),

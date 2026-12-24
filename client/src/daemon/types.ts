@@ -1,4 +1,4 @@
-import type { TeamTask } from "../protocol/hub";
+import type { TaskWatch, TaskWatchHook, TeamTask } from "../protocol/hub";
 
 export interface DaemonStatus {
   version: string;
@@ -36,6 +36,12 @@ export interface TakenTask extends StartedRoom {
   base: string;
   /** The branch holds work somebody pushed for this task before. */
   continued: boolean;
+}
+
+/** Events that now suggest tasks. `hook` is there when this person's `gh` could not tell GitHub: `page` is where to add it by hand. */
+export interface WatchedEvents {
+  watch: TaskWatch;
+  hook: (TaskWatchHook & { page: string }) | null;
 }
 
 /** What sending a session's task for review would push. Looking at it sends nothing. */

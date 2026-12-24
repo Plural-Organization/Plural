@@ -114,6 +114,9 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/tasks/inbox"),
   route("GET", "/v1/hub/tasks/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}"),
+  route("GET", "/v1/hub/channels/{id}/watches"),
+  route("PUT", "/v1/hub/channels/{id}/watches"),
+  route("DELETE", "/v1/hub/watches/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}/links"),
   route("POST", "/v1/hub/tasks/{id}/actions"),
   route("GET", "/v1/hub/tasks/{id}/story"),
@@ -167,6 +170,9 @@ export const ROUTES: readonly Route[] = [
   // The work of a colleague, to read: only fetched. What is said about it goes to its pull request (ADR 0060).
   route("POST", "/v1/tasks/{id}/change", 6 * MINUTES),
   route("POST", "/v1/tasks/{id}/remarks", 60 * SECONDS),
+  // Which events suggest tasks (ADR 0061): the hub keeps it, then `gh` tells GitHub.
+  route("PUT", "/v1/channels/{id}/watches", 2 * MINUTES),
+  route("DELETE", "/v1/channels/{id}/watches/{id2}", 2 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).
   route("POST", "/v1/rooms/takeover", 16 * MINUTES),
   route("DELETE", "/v1/rooms/{id}"),

@@ -28,6 +28,9 @@ from plural.protocol.hub import (
     ChannelPage,
     TaskState,
     TaskVerb,
+    TaskWatchPage,
+    TaskWatchPut,
+    TaskWatchSaved,
     TeamTask,
     TeamTaskAction,
     TeamTaskLinks,
@@ -194,6 +197,37 @@ class TaskDesk:
             )
         return {"url": url}
 
+    async def watch(self, channel: str, asked: TaskWatchPut) -> dict[str, object]:
+        """Which events of a repository suggest tasks in a channel (ADR 0061): kept by the hub,
+        then GitHub is told where to send them. Where `gh` cannot, the person does it by hand and
+        needs the address and the secret."""
+        path, body = f"/v1/channels/{channel}/watches", asked.model_dump_json().encode()
+        saved = await self._ask("PUT", path, TaskWatchSaved, data=body)
+        repo, hook = saved.watch.repo.removeprefix(GITHUB), saved.hook
+        connected = await self._github.connect_hook(
+            repo, url=hook.url, secret=hook.secret, events=hook.events
+        )
+        by_hand = {
+            **hook.model_dump(mode="json"),
+            "page": f"https://github.com/{repo}/settings/hooks/new",
+        }
+        return {
+            "watch": saved.watch.model_dump(mode="json"),
+            "hook": None if connected else by_hand,
+        }
+
+    async def unwatch(self, channel: str, watch_id: str) -> dict[str, object]:
+        """`disconnected` is false when the webhook stays on GitHub: the hub refuses what it sends,
+        so it does no harm there."""
+        page = await self._ask("GET", f"/v1/channels/{channel}/watches", TaskWatchPage)
+        watch = next((item for item in page.items if item.id == watch_id), None)
+        if watch is None:
+            raise Problem(404, "not_found", "nothing is watched there any more")
+        await self._send("DELETE", f"/v1/watches/{watch.id}")
+        repo = watch.repo.removeprefix(GITHUB)
+        gone = await self._github.disconnect_hook(repo, f"/webhooks/github/{watch.id}")
+        return {"disconnected": gone}
+
     async def _pull_of(self, room: str) -> tuple[Worktree, TeamTask, Pull]:
         worktree = await self._operations.task_worktree(room)
         task, repo = await self._task_of(worktree)
@@ -260,12 +294,20 @@ class TaskDesk:
         query: str = "",
         key: str | None = None,
     ) -> T:
+        reply = await self._send(method, path, data=data, query=query, key=key)
         try:
-            reply = await HubClient(self._accounts).forward(
+            return answer.model_validate_json(reply)
+        except ValidationError as error:
+            raise Problem(502, "hub_unreachable", "the hub did not answer") from error
+
+    async def _send(
+        self, method: str, path: str, *, data: bytes = b"", query: str = "", key: str | None = None
+    ) -> bytes:
+        try:
+            return await HubClient(self._accounts).forward(
                 method, path, data, query=query, idempotency_key=key
             )
-            return answer.model_validate_json(reply)
         except HubRefused as error:
             raise Problem(error.status, error.code, str(error)) from error
-        except (HubUnreachable, ValidationError) as error:
+        except HubUnreachable as error:
             raise Problem(502, "hub_unreachable", "the hub did not answer") from error

@@ -101,6 +101,12 @@ A session you took a task in shows "Send for review" on its Changes tab. The win
 
 In the same window you can name a colleague who should look at it. They hear a sound, and the work waits in their inbox with a link to the pull request until they press "I looked at it", which tells you. It does not approve the pull request on GitHub, and GitHub is not told whom you asked. To ask somebody later, or somebody else, open the task's menu in the channel.
 
+### Tasks from events on GitHub
+
+An owner or admin can let GitHub suggest tasks: in the channel's Tasks tab press "Events" and choose, for each repository, "A check failed on the main branch" and "A new issue" (all, or only those with a label). Plural adds the webhook with your `gh`, which needs admin rights on the repository. Without them the window shows the address and the secret, for an admin to add by hand.
+
+A suggestion stands under "Suggested" for the whole channel. **No agent starts on it by itself and it uses no tokens**: somebody accepts the task, and somebody takes it. "Not needed" removes it. A check gives one task until it is fixed; when it passes by itself, the suggestion goes away, and so does the one of an issue that was closed. Checks are those of GitHub Actions. The text of an issue is in the task only when somebody from the repository's team wrote it; from others there is the title and a link. A channel gets at most 30 suggestions a day (ADR 0061).
+
 ### News of your tasks
 
 Under what waits for you, the inbox lists what others did in the last week with tasks you wrote or took: who took one, sent it for review, looked at it, gave it back or closed it. News make no sound and are not counted.

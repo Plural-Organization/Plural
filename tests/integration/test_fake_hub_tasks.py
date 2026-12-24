@@ -1,14 +1,17 @@
 """The tasks of a channel (ADR 0057), on the public fake, by two people of one organization."""
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from starlette.applications import Starlette
 from tests.integration.test_fake_hub_chat import events, org_with_two
 from tests.integration.test_fake_hub_orgs import Hub, code
 
+from plural.fake_hub.app import FakeHub
 from plural.fake_hub.tasks import PER_DAY
 from plural.host.repo import repo_id_from_remote
+from plural.protocol.hub import TaskTrigger
 
 WEB = "github.com/acme/shop-web"
 
@@ -520,3 +523,48 @@ def test_who_took_a_task_tells_its_work_and_every_member_reads_it() -> None:
     bad = {**story, "chapters": [{**chapter, "pieces": ["app.py:1\ncode"]}]}
     assert hub.send("a_bob", "PUT", path, bad).status_code == 422
     assert read(hub, "a_own", task)["state"] == "taken"
+
+
+def test_an_admin_says_which_events_suggest_tasks() -> None:
+    hub, org, channel = org_with_two()
+    path = f"/v1/channels/{channel}/watches"
+    asked = {"repo": WEB, "checks": True}
+    # Only a repository the channel's tasks are about.
+    assert code(hub.send("a_own", "PUT", path, asked)) == "unknown_repo"
+    with_repo(hub, org, channel)
+    assert code(hub.send("a_bob", "PUT", path, asked)) == "forbidden"
+    assert hub.send("a_own", "PUT", path, {"repo": WEB}).status_code == 422
+    saved = hub.send("a_own", "PUT", path, asked).json()
+    more = {"repo": WEB, "issues": True, "label": "bug"}
+    again = hub.send("a_own", "PUT", path, more).json()
+    assert (again["watch"]["id"], again["hook"]) == (saved["watch"]["id"], saved["hook"])
+    [watch] = hub.send("a_bob", "GET", path).json()["items"]
+    assert (watch["checks"], watch["label"], watch["heard_at"]) == (False, "bug", None)
+    assert saved["hook"]["secret"] not in hub.send("a_own", "GET", path).text
+
+    # With the repository goes what was watched in it.
+    changed = hub.send("a_own", "PATCH", f"/v1/orgs/{org}/channels/{channel}", {"repos": []})
+    assert changed.status_code == 200
+    assert hub.send("a_bob", "GET", path).json()["items"] == []
+
+
+def test_a_suggested_task_is_nobodys_until_somebody_says_yes() -> None:
+    hub, org, channel = org_with_two()
+    with_repo(hub, org, channel)
+    path = f"/v1/channels/{channel}/watches"
+    watch = hub.send("a_own", "PUT", path, {"repo": WEB, "checks": True}).json()["watch"]
+    url = "https://github.com/acme/shop-web/actions/runs/1"
+    happened = TaskTrigger(kind="check", url=url, label="Tests")
+    tasks = cast("FakeHub", cast("Starlette", hub.client.app).state.hub).tasks
+    first = tasks.suggest(watch["id"], "Fix Tests", "Read the log.", happened)
+    second = tasks.suggest(watch["id"], "Fix Lint", "Read the log.", happened)
+    assert titles(hub, "a_own", channel, "list=now&mine=1") == []
+    shown = page(hub, "a_bob", channel, "list=now")["items"]
+    assert {task["state"] for task in shown} == {"proposed"}
+
+    dropped = act(hub, "a_bob", {"id": first.id}, "drop").json()
+    assert dropped["state"] == "dropped"
+    assert inbox(hub, "a_own")["news"] == []
+    task = act(hub, "a_bob", {"id": second.id}, "open").json()
+    assert code(act(hub, "a_bob", task, "drop")) == "forbidden"
+    assert act(hub, "a_bob", task, "take", text_version=1).json()["taken_by"] == "a_bob"

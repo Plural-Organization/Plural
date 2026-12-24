@@ -5602,6 +5602,52 @@
       ],
       "type": "object"
     },
+    "TaskTrigger": {
+      "description": "What happened on GitHub that a task was suggested for (ADR 0061).",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "check",
+            "issue"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "outside": {
+          "default": false,
+          "type": "boolean"
+        },
+        "url": {
+          "maxLength": 500,
+          "pattern": "^https://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "url",
+        "label",
+        "by",
+        "outside"
+      ],
+      "type": "object"
+    },
     "TaskVerb": {
       "description": "What a person does with a task. Every one is a person's own act: none happens by a rule.",
       "enum": [
@@ -5622,6 +5668,197 @@
         "restore"
       ],
       "type": "string"
+    },
+    "TaskWatch": {
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "checks": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "heard_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "issues": {
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "ru",
+            "kk",
+            "zh"
+          ],
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 300,
+          "pattern": "^github\\.com/[a-z0-9][a-z0-9-]*/[a-z0-9._-]*[a-z0-9_-]$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "repo",
+        "checks",
+        "issues",
+        "label",
+        "language",
+        "created_by",
+        "created_at",
+        "heard_at"
+      ],
+      "type": "object"
+    },
+    "TaskWatchHook": {
+      "description": "What GitHub is told: where to send events, and the secret it signs them with. Shown only to\nwho sets a watch up.",
+      "properties": {
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "secret": {
+          "maxLength": 128,
+          "minLength": 16,
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "secret",
+        "events"
+      ],
+      "type": "object"
+    },
+    "TaskWatchPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TaskWatch"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "TaskWatchPut": {
+      "additionalProperties": false,
+      "description": "Which events of one of the channel's repositories suggest tasks in it. One per repository:\nsent again it replaces what was asked before.",
+      "properties": {
+        "checks": {
+          "default": false,
+          "type": "boolean"
+        },
+        "issues": {
+          "default": false,
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "ru",
+            "kk",
+            "zh"
+          ],
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 300,
+          "pattern": "^github\\.com/[a-z0-9][a-z0-9-]*/[a-z0-9._-]*[a-z0-9_-]$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "type": "object"
+    },
+    "TaskWatchSaved": {
+      "properties": {
+        "hook": {
+          "$ref": "#/$defs/TaskWatchHook"
+        },
+        "watch": {
+          "$ref": "#/$defs/TaskWatch"
+        }
+      },
+      "required": [
+        "watch",
+        "hook"
+      ],
+      "type": "object"
     },
     "TeamTask": {
       "description": "A piece of a channel's work. Every member of the organization reads it. Taking it makes\nits text the taker's own prompt, so `text_version` says which text that was.",
@@ -5853,6 +6090,17 @@
           "pattern": "\\S",
           "type": "string"
         },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "updated_at": {
           "format": "date-time",
           "type": "string"
@@ -5921,6 +6169,7 @@
         "room_id",
         "branch",
         "pull_request",
+        "trigger",
         "archived_at",
         "created_at",
         "updated_by",
@@ -6806,6 +7055,15 @@
     "task_story": {
       "$ref": "#/$defs/TaskStory"
     },
+    "task_watch_page": {
+      "$ref": "#/$defs/TaskWatchPage"
+    },
+    "task_watch_put": {
+      "$ref": "#/$defs/TaskWatchPut"
+    },
+    "task_watch_saved": {
+      "$ref": "#/$defs/TaskWatchSaved"
+    },
     "team_task": {
       "$ref": "#/$defs/TeamTask"
     },
@@ -6940,7 +7198,10 @@
     "team_task_action",
     "team_task_page",
     "team_task_inbox",
-    "task_story"
+    "task_story",
+    "task_watch_put",
+    "task_watch_page",
+    "task_watch_saved"
   ],
   "type": "object"
 }

@@ -5,7 +5,7 @@ import type { AssistantProvider, OrgAssistant } from "@plural/client";
 import { t } from "~/i18n";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
-import { Switch } from "../details/CrewTab";
+import { Switch } from "../ui/switch";
 import { LogoMark } from "../LogoMark";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
