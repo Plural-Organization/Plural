@@ -21,16 +21,16 @@ const DARK: ITheme = {
   cursorAccent: "#0a0c12",
   selectionBackground: "#4c6fd455",
   black: "#3a3a42",
-  red: "#ff8a8a",
-  green: "#4ade80",
+  red: "#ff6568",
+  green: "#34d399",
   yellow: "#f5c95c",
   blue: "#7aa2ff",
   magenta: "#c4a7ff",
   cyan: "#67e3f9",
   white: "#d4d4d8",
   brightBlack: "#85858f",
-  brightRed: "#ffa8a8",
-  brightGreen: "#86efac",
+  brightRed: "#ff9294",
+  brightGreen: "#6ee7b7",
   brightYellow: "#fde08a",
   brightBlue: "#a3bfff",
   brightMagenta: "#dac8ff",
@@ -63,7 +63,9 @@ const LIGHT: ITheme = {
 
 // The symbols a decorated prompt uses come from the person's own fonts, when they have one of these.
 const FONT = '"Geist Mono", "MesloLGS NF", "JetBrainsMono Nerd Font", "Hack Nerd Font", "Symbols Nerd Font Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace';
-const FONT_SIZE = 12.5;
+// Drawn by the graphics card a column is a whole number of the screen's dots, rounded down: on a sharp screen 13 is
+// as wide as 12.5 was, with larger letters.
+const FONT_SIZE = 13;
 const MAC = /Mac/.test(navigator.platform);
 /** Dragging an edge resizes many times a second: the program hears of the size it ends at. */
 const RESIZE_MS = 60;
@@ -121,7 +123,7 @@ export class Screen {
       cursorBlink: true,
       fontFamily: FONT,
       fontSize: FONT_SIZE,
-      lineHeight: 1.35,
+      lineHeight: 1.25,
       fontWeightBold: 500,
       scrollback: 5000,
       macOptionClickForcesSelection: true,
