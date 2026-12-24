@@ -4,7 +4,7 @@ import { CheckIcon, ChevronRightIcon, MessageSquareIcon, RefreshCwIcon } from "l
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { isRead, type Piece, type Story } from "~/lib/chapters";
-import { pairsOf, parseDiff, rowsOf, type DiffLine } from "~/lib/diff";
+import { pairsOf, parseDiff, rowsOf, type DiffLine, type Row } from "~/lib/diff";
 import { cn } from "~/lib/utils";
 import { useStory, type StoryState } from "~/state/story";
 import { DiffStats } from "../chat/DiffView";
@@ -258,7 +258,7 @@ function Reading({ section, page, onAsk, children }: { section: Section; page: R
           <div className="mt-5 flex flex-col gap-3.5">
             {byFile.map(([path, pieces]) => (
               <FilePieces key={path} pieces={pieces} view={view} onRemark={(line) => setRemark({ path, line })}>
-                {remark?.path === path ? <RemarkForm key={`${remark.line?.old} ${remark.line?.new}`} label={remark.line === null ? t("About this file") : t("About line {line}", { line: remark.line.new ?? remark.line.old ?? 0 })} onSend={send} onClose={() => setRemark(null)} /> : null}
+                {remark?.path === path ? <RemarkForm key={`${remark.line?.old} ${remark.line?.new}`} label={remark.line === null ? t("About this file") : t("About line {line}", { line: remark.line.new ?? remark.line.old ?? 0 })} quote={remark.line?.text.trim()} onSend={send} onClose={() => setRemark(null)} /> : null}
               </FilePieces>
             ))}
           </div>
@@ -276,7 +276,7 @@ function Reading({ section, page, onAsk, children }: { section: Section; page: R
   );
 }
 
-function RemarkForm({ label, onSend, onClose }: { label: string; onSend: (text: string) => void; onClose: () => void }) {
+function RemarkForm({ label, quote, onSend, onClose }: { label: string; /** The line it is about: in a long file it is out of sight by now. */ quote?: string | undefined; onSend: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus(), []);
@@ -296,7 +296,10 @@ function RemarkForm({ label, onSend, onClose }: { label: string; onSend: (text: 
       }}
     >
       <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-        {label}
+        <span className="flex min-w-0 gap-2">
+          <span className="shrink-0">{label}</span>
+          {quote ? <code className="min-w-0 truncate font-mono text-foreground">{quote}</code> : null}
+        </span>
         <Textarea ref={box} rows={2} maxLength={8_000} value={text} onChange={(event) => setText(event.target.value)} />
       </label>
       <div className="mt-2 flex justify-end gap-1.5">
@@ -306,6 +309,9 @@ function RemarkForm({ label, onSend, onClose }: { label: string; onSend: (text: 
     </div>
   );
 }
+
+/** The first bar has nothing to divide: it is there only to say where in the file it is. */
+const bare = (row: Row) => row.kind === "bar" && row.hunk === 0 && row.text === "";
 
 /** The hunks of one file that belong to a chapter. */
 function FilePieces({ pieces, view, onRemark, children }: { pieces: Piece[]; view: View; onRemark: (line: DiffLine | null) => void; children: React.ReactNode }) {
@@ -318,7 +324,7 @@ function FilePieces({ pieces, view, onRemark, children }: { pieces: Piece[]; vie
   const pairs = useMemo(() => pairsOf(parsed), [parsed]);
   const tops = useMemo(() => {
     const all = [0];
-    for (const row of rows) all.push(all.at(-1)! + (row.kind === "line" ? LINE : BAR));
+    for (const row of rows) all.push(all.at(-1)! + (row.kind === "line" ? LINE : bare(row) ? 0 : BAR));
     return all;
   }, [rows]);
   const colors = useColors(file.path, parsed, null, near !== null);
@@ -342,7 +348,7 @@ function FilePieces({ pieces, view, onRemark, children }: { pieces: Piece[]; vie
         <div ref={block} className="relative flex bg-code" style={{ height: tops.at(-1) }}>
           {near === null ? null : (
             <Rows rows={rows} tops={tops} from={near.from} to={near.to} split={false} colors={colors} pairs={pairs} blame={null} onOpen={() => undefined} onPick={onRemark}>
-              {(bar) => <p className={cn("flex h-full items-center truncate bg-[color-mix(in_srgb,var(--foreground)_4%,var(--code-background))] px-3 font-mono text-2xs text-muted-foreground", bar.kind === "bar" && bar.hunk !== 0 && "border-t border-foreground/6")}>{bar.kind === "bar" ? bar.text : null}</p>}
+              {(bar) => bare(bar) ? null : <p className={cn("flex h-full items-center truncate bg-[color-mix(in_srgb,var(--foreground)_4%,var(--code-background))] px-3 font-mono text-2xs text-muted-foreground", bar.kind === "bar" && bar.hunk !== 0 && "border-t border-foreground/6")}>{bar.kind === "bar" ? bar.text : null}</p>}
             </Rows>
           )}
         </div>

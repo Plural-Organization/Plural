@@ -40,6 +40,8 @@ export interface DiffTarget {
   repo: string;
   file: string | null;
   commit: string | null;
+  /** The whole work, by chapter. */
+  told?: boolean;
 }
 
 /** Tells the files when the view moved, or when anything in it changed its height. */
@@ -118,10 +120,11 @@ export function ChangesPane({ changes, target, onOpen, onHistory, story }: Chang
   });
   const [wide, setWide] = useState(true);
   const split = wantSplit && wide;
-  const [told, setTold] = useState(false);
+  const [told, setTold] = useState(target?.told === true);
   // A file or a commit that is asked for is shown as such.
   useEffect(() => {
-    if (target !== null && (target.file !== null || target.commit !== null)) setTold(false);
+    if (target?.told === true) setTold(true);
+    else if (target !== null && (target.file !== null || target.commit !== null)) setTold(false);
   }, [target]);
   const chapters = told && sha === null && active !== null;
   const scroller = useRef<HTMLDivElement>(null);
@@ -211,7 +214,7 @@ export function ChangesPane({ changes, target, onOpen, onHistory, story }: Chang
         <span className="min-w-0 truncate font-medium">{active?.name}</span>
         {sha !== null ? <span className="shrink-0 font-mono text-2xs text-muted-foreground">{sha.slice(0, 7)}</span> : status?.repo && status.branch !== null ? <span className="min-w-0 shrink-[2] truncate font-mono text-2xs text-muted-foreground">{status.branch}</span> : null}
         {sha !== null || active === null ? null : (
-          <div className="shrink-0">
+          <div className="shrink-0 [&_[role=radio]]:flex-auto">
             <Segmented label={t("How to read the changes")} value={told ? "chapters" : "files"} options={[{ id: "files", label: t("By file") }, { id: "chapters", label: t("By chapter") }]} onChange={(id) => setTold(id === "chapters")} />
           </div>
         )}

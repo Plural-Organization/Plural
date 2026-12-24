@@ -2628,6 +2628,7 @@ export const ru: Record<string, string> = {
   "Can be skimmed": "Можно пролистать",
   "Tests, lock files and generated code.": "Тесты, lock-файлы и сгенерированный код.",
   "The agent is telling the change": "Агент пишет рассказ об изменении",
+  "Read by chapter": "Читать по главам",
   "Read the change in chapters": "Прочитайте изменение по главам",
   "The agent sorts {count} {count:change|changes} into a few steps and says why each was made. It is one question to the model, and nothing of it goes into the chat.": "Агент разложит {count} {count:правку|правки|правок} на несколько шагов и объяснит, зачем сделан каждый. Это один вопрос к модели, в чат ничего не попадёт.",
   "Tell it in chapters": "Рассказать по главам",

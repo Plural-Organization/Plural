@@ -2,7 +2,7 @@
 // is from the branch it was cut from, and the two ways its work ends: merged into that branch, or
 // thrown away with the worktree. Discarding always asks first.
 import { DaemonError, type WorktreeStanding } from "@plural/client";
-import { GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
+import { BookOpenIcon, GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
@@ -41,7 +41,7 @@ export function discardText(standing: WorktreeStanding): string {
  * has no worktree shows nothing, and is asked about once. Give it `key={room}`: a merge that ends
  * after another session was opened says nothing there.
  */
-export function WorktreeBar({ room, seen, running, said, onAsk, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; /** The agent's last answer. */ said: string; onAsk: (text: string) => void; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
+export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; /** The agent's last answer. */ said: string; /** Shows the whole work by chapter. */ onStory: () => void; onAsk: (text: string) => void; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
   // Undefined until the engine has said; null for a session in a plain folder.
   const [standing, setStanding] = useState<WorktreeStanding | null | undefined>(undefined);
   const [busy, setBusy] = useState<"merge" | "discard" | null>(null);
@@ -129,6 +129,12 @@ export function WorktreeBar({ room, seen, running, said, onAsk, onRefresh, onDis
           </Button>
         )}
       </div>
+      {/* The files below are only what is not committed: this is the way to all of the work once it is. */}
+      {standing.gone || settled(standing) ? null : (
+        <Button size="xs" variant="ghost-muted" className="mt-1 -ms-1.5" onClick={onStory}>
+          <BookOpenIcon /> {t("Read by chapter")}
+        </Button>
+      )}
       {standing.task === undefined ? null : <PullBar room={room} running={running} onAsk={onAsk} />}
       {sending ? <SendForReview room={room} said={said} onAsk={onAsk} onSent={() => {
         void onRefresh();

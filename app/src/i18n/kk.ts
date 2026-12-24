@@ -2617,6 +2617,7 @@ export const kk: Record<string, string> = {
   "Can be skimmed": "Жылдам қарап шығуға болады",
   "Tests, lock files and generated code.": "Тесттер, lock файлдар және генерацияланған код.",
   "The agent is telling the change": "Агент өзгеріс туралы әңгіме жазып жатыр",
+  "Read by chapter": "Тараулап оқу",
   "Read the change in chapters": "Өзгерісті тараулап оқыңыз",
   "The agent sorts {count} {count:change|changes} into a few steps and says why each was made. It is one question to the model, and nothing of it goes into the chat.": "Агент {count} өзгерісті бірнеше қадамға бөліп, әрқайсысы не үшін жасалғанын түсіндіреді. Бұл модельге бір сұрақ, чатқа ештеңе түспейді.",
   "Tell it in chapters": "Тараулап айту",

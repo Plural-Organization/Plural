@@ -2620,6 +2620,7 @@ export const zh: Record<string, string> = {
   "Can be skimmed": "可以略读",
   "Tests, lock files and generated code.": "测试、锁定文件和生成的代码。",
   "The agent is telling the change": "智能体正在讲述这次更改",
+  "Read by chapter": "按章节阅读",
   "Read the change in chapters": "按章节阅读更改",
   "The agent sorts {count} {count:change|changes} into a few steps and says why each was made. It is one question to the model, and nothing of it goes into the chat.": "智能体会把 {count} 处更改分成几个步骤，并说明每一步的原因。这只向模型提一个问题，不会写入聊天。",
   "Tell it in chapters": "按章节讲述",
