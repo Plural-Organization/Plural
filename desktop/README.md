@@ -214,7 +214,7 @@ On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gi
 | `⇧↑` `⇧↓` | Outside a field with text | The same |
 | `⌥⇧↑` `⌥⇧↓` | Anywhere | Previous or next unread channel, discussion or message |
 | `⌘⌥↑` `⌘⌥↓` | Anywhere | Previous or next organization, your own sessions included |
-| `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Next or previous organization |
+| `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Step through the rooms opened last; it opens when you let go of `Ctrl`, `Esc` cancels |
 | `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
