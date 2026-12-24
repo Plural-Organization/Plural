@@ -26,8 +26,9 @@ export function reportEvent(report: unknown, by: { id: string; at: string; versi
   return {
     event: "bug_report",
     distinct_id: by.id,
-    // No profile is made for it, and nothing links it to the person's usage data.
-    properties: { text, details, ...(contact === null ? {} : { contact }), version: by.version, platform: by.platform, $process_person_profile: false },
+    // No profile is made for it, and nothing links it to the person's usage data. No place is worked out from the
+    // address it came from: the dialog shows all that is sent.
+    properties: { text, details, ...(contact === null ? {} : { contact }), version: by.version, platform: by.platform, $process_person_profile: false, $geoip_disable: true },
     timestamp: by.at,
   };
 }
