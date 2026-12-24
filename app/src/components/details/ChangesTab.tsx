@@ -86,7 +86,7 @@ export function ChangesTab({ changes, running, onOpen, onReview, onSessionEnded 
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex flex-1 flex-col">
       <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
@@ -300,7 +300,7 @@ function RepositoryChanges({ changes, active, status, running, onOpen, onReview 
       )}
 
       {view.tab !== "changes" ? null : (
-        <div className="sticky bottom-0 -mx-3 mt-auto -mb-3 border-t bg-card/95 px-3 pt-3 pb-3 backdrop-blur-sm @4xl:bg-sidebar/95">
+        <div className="sticky -bottom-3 -mx-3 mt-auto -mb-3 border-t bg-card/95 px-3 pt-3 pb-3 backdrop-blur-sm @4xl:bg-sidebar/95">
           {last !== null && last.undo ? (
             <div className="mb-2 flex items-center gap-1.5 text-2xs text-muted-foreground">
               <button type="button" className="min-w-0 truncate rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title={last.subject} onClick={() => onOpen(null, last.sha)}>

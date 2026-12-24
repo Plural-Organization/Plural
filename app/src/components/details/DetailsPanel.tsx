@@ -122,10 +122,10 @@ export function DetailsPanel(props: DetailsProps) {
           </Button>
         </Tip>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className={cn("min-h-0 flex-1 overflow-y-auto p-3", tab === "changes" && "flex flex-col")}>
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /></div> : null}
+        {tab === "changes" && props.changes !== null ? <div data-tour="changes" className="flex shrink-0 grow flex-col"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /></div> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
