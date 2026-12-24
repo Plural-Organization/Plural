@@ -192,6 +192,16 @@ class TraceFound(TransientEvent):
     runs: tuple[Span, ...] = ()
 
 
+class AgentAnswered(TransientEvent):
+    """The answer to `agent.ask`, for whoever asked alone. It is not logged."""
+
+    type: Literal["agent.answered"] = "agent.answered"
+    request_id: str
+    text: str
+    # Why there is no answer; `text` is empty then.
+    problem: str | None = None
+
+
 class SkillsFound(TransientEvent):
     type: Literal["skills.found"] = "skills.found"
     query: str
@@ -775,6 +785,7 @@ Event = Annotated[
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged

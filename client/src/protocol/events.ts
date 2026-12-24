@@ -231,6 +231,7 @@ export interface EventsSchema {
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged
@@ -535,6 +536,18 @@ export interface SkillView {
   hidden: boolean;
   name: string;
   scope: SkillScope;
+}
+/**
+ * The answer to `agent.ask`, for whoever asked alone. It is not logged.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AgentAnswered".
+ */
+export interface AgentAnswered {
+  problem: string | null;
+  request_id: string;
+  text: string;
+  type: "agent.answered";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1993,6 +2006,7 @@ export interface EventRecord {
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged

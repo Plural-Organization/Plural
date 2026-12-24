@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { status } from "../electron/git.ts";
-import { applyStash, blame, commitDetail, commitDiff, dropStash, log, stash, stashes } from "../electron/gitHistory.ts";
+import { applyStash, blame, commitDetail, commitDiff, dropStash, log, stash, stashes, work } from "../electron/gitHistory.ts";
 
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
 
@@ -172,4 +172,40 @@ test("the history and a commit's diff of a file named like a pattern are that fi
   assert.deepEqual((await log(folder, "[id].tsx", 0)).commits.map((item) => [item.subject, item.path]), [["move", "[id].tsx"], ["first", "old.tsx"]]);
   assert.deepEqual((await commitDiff(folder, moved, "[id].tsx", "old.tsx")).text.match(/^diff --git .*/gm), ["diff --git a/old.tsx b/[id].tsx"]);
   assert.deepEqual((await blame(folder, "[id].tsx", null)).lines.length, 5);
+});
+
+test("a session's work is all since it left its base, committed or not, and nothing the base gained later", async (t) => {
+  const { folder, write, save } = repo(t);
+  const first = save("first", { "a.txt": "1\n2\n3\n4\n", "gone.txt": "g\n", "sub/s.txt": "s\n", ".gitignore": "skip\n" });
+  run(folder, "switch", "-qc", "task");
+  save("done", { "b.txt": "b\n", "moved.txt": "1\n2\n3\n4\n", "a.txt": null });
+  run(folder, "switch", "-q", "main");
+  save("later", { "main.txt": "m\n" });
+  run(folder, "switch", "-q", "task");
+  write({ "gone.txt": null, "b.txt": "b\nB\n", "new имя.txt": "+++ n\nn\n", "sub/s.txt": "S\n", "e.bin": "\0x", skip: "x" });
+
+  const all = await work(folder, "refs/heads/main");
+  assert.equal(all.since, first);
+  assert.deepEqual(all.files.map(({ group, path, from, added, removed, binary }) => [group, path, from, added, removed, binary]), [
+    ["added", "b.txt", null, 2, 0, false],
+    ["untracked", "e.bin", null, 0, 0, true],
+    ["deleted", "gone.txt", null, 0, 1, false],
+    ["added", "moved.txt", "a.txt", 0, 0, false],
+    ["untracked", "new имя.txt", null, 2, 0, false],
+    ["modified", "sub/s.txt", null, 1, 1, false],
+  ]);
+  assert.match(all.files[0]!.text, /\+b\n\+B\n$/);
+  assert.match(all.files[4]!.text, /\+\+\+\+ n\n\+n\n$/);
+
+  // With no base only what is not committed is new, and a folder below the top sees its own files.
+  assert.deepEqual((await work(folder, null)).files.map((file) => file.path), ["b.txt", "e.bin", "gone.txt", "new имя.txt", "sub/s.txt"]);
+  assert.deepEqual((await work(join(folder, "sub"), "refs/heads/main")).files.map((file) => file.path), ["s.txt"]);
+  for (const bad of ["main", "--output=x", "refs/heads/a..b", "refs/heads/x --y"]) await assert.rejects(work(folder, bad), /not a branch to compare/);
+  await assert.rejects(work(folder, "refs/heads/none"));
+});
+
+test("the work in a repository with no commit yet is all its files", async (t) => {
+  const { folder, write } = repo(t);
+  write({ "a.txt": "a\n", "empty.txt": "" });
+  assert.deepEqual((await work(folder, null)).files.map((file) => [file.path, file.added]), [["a.txt", 1], ["empty.txt", 0]]);
 });

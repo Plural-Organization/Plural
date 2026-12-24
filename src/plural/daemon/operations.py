@@ -580,6 +580,8 @@ class Operations:
         return {
             "branch": worktree.branch,
             "base": worktree.base,
+            # For git to look up, where the name alone could be another branch.
+            "base_ref": worktree.base_ref,
             "ahead": standing.ahead,
             "dirty": standing.dirty,
             "gone": standing.gone,

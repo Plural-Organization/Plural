@@ -70,6 +70,31 @@
       ],
       "type": "object"
     },
+    "AgentAsk": {
+      "description": "One question to the session's agent, outside the conversation: it answers from what it knows,\ncalls no tools, and neither the question nor the answer is added to the session.",
+      "properties": {
+        "question": {
+          "maxLength": 200000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "agent.ask",
+          "default": "agent.ask",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "question"
+      ],
+      "type": "object"
+    },
     "AgentsCreate": {
       "properties": {
         "description": {
@@ -2482,6 +2507,7 @@
         "mapping": {
           "access.decide": "#/$defs/AccessDecide",
           "access.request": "#/$defs/AccessRequest",
+          "agent.ask": "#/$defs/AgentAsk",
           "agents.create": "#/$defs/AgentsCreate",
           "agents.remove": "#/$defs/AgentsRemove",
           "agents.toggle": "#/$defs/AgentsToggle",
@@ -2659,6 +2685,9 @@
         },
         {
           "$ref": "#/$defs/ChatModeSet"
+        },
+        {
+          "$ref": "#/$defs/AgentAsk"
         },
         {
           "$ref": "#/$defs/SkillsSearch"

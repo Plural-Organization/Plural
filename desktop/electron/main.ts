@@ -423,6 +423,7 @@ ipcMain.handle("plural:git-resolve-file", async (_event, room: string, repo: str
 ipcMain.handle("plural:git-log", async (_event, room: string, repo: string, path: string | null, skip: number) => gitHistory.log(await repository(room, repo), path === null ? null : String(path), Number(skip)));
 ipcMain.handle("plural:git-commit-detail", async (_event, room: string, repo: string, sha: string) => gitHistory.commitDetail(await repository(room, repo), String(sha)));
 ipcMain.handle("plural:git-commit-diff", async (_event, room: string, repo: string, sha: string, path: string, from: string | null) => gitHistory.commitDiff(await repository(room, repo), String(sha), String(path), from === null ? null : String(from)));
+ipcMain.handle("plural:git-work", async (_event, room: string, repo: string, base: string | null) => gitHistory.work(await repository(room, repo), base === null ? null : String(base)));
 ipcMain.handle("plural:git-blame", async (_event, room: string, repo: string, path: string, before: string | null) => gitHistory.blame(await repository(room, repo), String(path), before === null ? null : String(before)));
 ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) => gitHistory.stashes(await repository(room, repo)));
 ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));

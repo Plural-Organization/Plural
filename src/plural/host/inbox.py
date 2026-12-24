@@ -9,7 +9,7 @@ from plural.host.hub_admission import HubAnswer
 from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
-from plural.protocol.events import SkillsFound
+from plural.protocol.events import AgentAnswered, SkillsFound
 from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
@@ -196,6 +196,12 @@ class SkillsReply:
 
 
 @dataclass(frozen=True, slots=True)
+class AsideReply:
+    connection: Connection
+    event: AgentAnswered
+
+
+@dataclass(frozen=True, slots=True)
 class BoardRequest:
     """A board change by the agent, applied by the actor like a participant's."""
 
@@ -355,6 +361,7 @@ InboxMessage = (
     | HubQuestion
     | HubQuestionGone
     | SkillsReply
+    | AsideReply
     | BoardRequest
     | PreviewRequest
     | PluginReply

@@ -1,6 +1,6 @@
 // What a repository keeps besides the changes on disk, for the Changes panel: its commits, who wrote each line,
 // and the changes put aside. Run the way git.ts runs git, in the folder it checked.
-import { DIFF, EMPTY_TREE, failed, git, hasHead, inside, literal, MAX_DIFF, refusal, withoutNested, type ChangedFile, type ChangeGroup, type FileDiff } from "./git.ts";
+import { DIFF, each, EMPTY_TREE, failed, git, hasHead, inside, literal, MAX_DIFF, readBytes, refusal, withoutNested, type ChangedFile, type ChangeGroup, type FileDiff } from "./git.ts";
 
 const PAGE = 50;
 
@@ -62,9 +62,10 @@ async function ends(folder: string, sha: string): Promise<{ base: string; untrac
   return { base: parents[0] ?? EMPTY_TREE, untracked: kept ? third : null };
 }
 
-async function filesBetween(folder: string, base: string, tip: string, untracked: boolean): Promise<ChangedFile[]> {
-  const [names, counts] = await Promise.all(["--name-status", "--numstat"].map((what) => git(folder, [...DIFF.slice(0, 3), what, "-z", "-M", "--relative", base, tip, "--", "."])));
-  if (names!.code !== 0) throw failed(names!, "could not read the commit");
+/** `tip` is null for the files as they are on disk. */
+async function filesBetween(folder: string, base: string, tip: string | null, untracked: boolean): Promise<ChangedFile[]> {
+  const [names, counts] = await Promise.all(["--name-status", "--numstat"].map((what) => git(folder, [...DIFF.slice(0, 3), what, "-z", "-M", "--relative", base, ...(tip === null ? [] : [tip]), "--", "."])));
+  if (names!.code !== 0) throw failed(names!, "could not read what changed");
   const files = new Map<string, ChangedFile>();
   const fields = names!.out.split("\0");
   for (let at = 0; at + 1 < fields.length; ) {
@@ -112,6 +113,71 @@ export async function commitDiff(folder: string, name: string, path: string, fro
   const size = Number((await git(folder, ["cat-file", "-s", `${tip}:./${rel}`])).out);
   const file = size > 0 && size <= MAX_DIFF ? await git(folder, ["cat-file", "blob", `${tip}:./${rel}`]) : null;
   return { text, cut, after: file === null || file.code !== 0 || file.out.includes("\0") ? null : file.out, staged: [], unmerged: null };
+}
+
+/** One file of a session's work, with its change since the work began. */
+export interface WorkFile extends ChangedFile {
+  text: string;
+  /** `text` ends early, or was not read at all: the file or the whole work is too long. */
+  cut: boolean;
+}
+
+/** All a session did, committed or not. */
+export interface Work {
+  /** The commit it is compared with. */
+  since: string;
+  files: WorkFile[];
+}
+
+/** Of one file, and of all of them, no more text than this is read: it is to be told, not kept. */
+const MAX_FILE = 200_000;
+const MAX_WORK = 4_000_000;
+
+/** Where the work began: at the commit the branch left `base` at, or with no base at the last commit. */
+async function beginning(folder: string, base: string | null): Promise<string> {
+  if (!(await hasHead(folder))) return EMPTY_TREE;
+  // A full ref or a commit, so it is never read as an option or a range.
+  if (base !== null && (!/^(refs\/(heads|remotes)\/[^\s:^~?*[\\]+|[0-9a-f]{40}([0-9a-f]{24})?)$/.test(base) || base.includes(".."))) throw new Error("that is not a branch to compare with");
+  const run = await git(folder, base === null ? ["rev-parse", "HEAD"] : ["merge-base", base, "HEAD"]);
+  if (run.code !== 0) throw refusal(run, "could not find where this work began");
+  return run.out.trim();
+}
+
+/** Everything that changed since the work began, the new files too, each with its diff. */
+export async function work(folder: string, base: string | null): Promise<Work> {
+  const since = await beginning(folder, base);
+  const listed = await git(folder, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]);
+  if (listed.code !== 0) throw refusal(listed, "could not read the new files");
+  // A folder here is a repository of its own, with changes of its own.
+  const fresh = listed.out.split("\0").filter((path) => path !== "" && !path.endsWith("/"));
+  const tracked = await filesBetween(folder, since, null, false);
+  const files: WorkFile[] = [...tracked, ...fresh.map((path): ChangedFile => ({ path, from: null, group: "untracked", staged: false, unstaged: true, added: 0, removed: 0, binary: false }))].map((file) => ({ ...file, text: "", cut: false }));
+  let left = MAX_WORK;
+  await each(files, async (file) => {
+    if (file.binary) return;
+    if (left <= 0) {
+      file.cut = true;
+      return;
+    }
+    const isNew = file.group === "untracked";
+    if (isNew) {
+      const data = readBytes(folder, file.path);
+      if (data === null || data.subarray(0, 8000).includes(0)) {
+        file.binary = true;
+        return;
+      }
+    }
+    const run = isNew
+      ? await git(folder, [...DIFF, "--no-index", "--", "/dev/null", file.path])
+      : await git(folder, [...DIFF, "-M", "--relative", since, "--", ...(file.from === null ? [] : [literal(file.from)]), literal(file.path)]);
+    // `--no-index` answers 1 when the files differ, which they do unless the new one is empty.
+    if (run.code !== 0 && !run.cut && !(isNew && run.code === 1)) throw failed(run, "git diff failed");
+    if (isNew) file.added = run.out.split("\n").filter((line) => line.startsWith("+")).length - (run.out === "" ? 0 : /^\+\+\+ /m.test(run.out) ? 1 : 0);
+    file.cut = run.cut || run.out.length > MAX_FILE;
+    file.text = file.cut ? run.out.slice(0, run.out.lastIndexOf("\n", MAX_FILE - 1) + 1) : run.out;
+    left -= file.text.length;
+  });
+  return { since, files: files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
 }
 
 /** Who wrote each line of a file: as the last commit has it, or as it was before a given commit. */

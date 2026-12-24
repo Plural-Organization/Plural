@@ -112,6 +112,8 @@ export interface SessionFile {
 export interface WorktreeStanding {
   branch: string;
   base: string;
+  /** The base as git looks it up in the session's folder: a full ref, or a commit. An older daemon leaves it out. */
+  base_ref?: string;
   /** Commits on its branch that the base does not have. */
   ahead: number;
   /** Set for the work on a team's task: it goes to the others for review and is not merged here (ADR 0058). */

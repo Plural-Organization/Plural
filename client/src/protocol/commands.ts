@@ -126,6 +126,7 @@ export interface CommandsSchema {
     | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
+    | AgentAsk
     | SkillsSearch
     | TraceGet
     | SkillsInstall
@@ -506,6 +507,18 @@ export interface PermissionModeSet {
 export interface ChatModeSet {
   mode: ChatMode;
   type?: "session.set_chat_mode";
+}
+/**
+ * One question to the session's agent, outside the conversation: it answers from what it knows,
+ * calls no tools, and neither the question nor the answer is added to the session.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "AgentAsk".
+ */
+export interface AgentAsk {
+  question: string;
+  request_id: string;
+  type?: "agent.ask";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

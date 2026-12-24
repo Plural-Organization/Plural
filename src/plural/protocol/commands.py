@@ -36,6 +36,8 @@ from plural.protocol.preview import (
 from plural.protocol.remote import Key32
 
 MAX_PROMPT_CHARS = 32_000
+# Longer than a prompt: it may hold the text of a whole change.
+MAX_ASIDE_CHARS = 200_000
 MAX_CHAT_CHARS = 2_000
 MAX_BRIEFING_CHARS = 20_000
 MAX_MENTIONS = 20
@@ -284,6 +286,15 @@ class TraceGet(Model):
     type: Literal["trace.get"] = "trace.get"
     run_id: str | None = Field(default=None, max_length=64)
     everything: bool = False
+
+
+class AgentAsk(Model):
+    """One question to the session's agent, outside the conversation: it answers from what it knows,
+    calls no tools, and neither the question nor the answer is added to the session."""
+
+    type: Literal["agent.ask"] = "agent.ask"
+    request_id: str = Field(min_length=1, max_length=64)
+    question: str = Field(min_length=1, max_length=MAX_ASIDE_CHARS)
 
 
 class SkillsSearch(Model):
@@ -663,6 +674,7 @@ Command = Annotated[
     | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
+    | AgentAsk
     | SkillsSearch
     | TraceGet
     | SkillsInstall

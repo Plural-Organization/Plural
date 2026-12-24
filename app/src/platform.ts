@@ -157,6 +157,19 @@ export interface CommitDetail extends Commit {
   files: ChangedFile[];
 }
 
+/** One file of a session's work, with its whole change since the work began. */
+export interface WorkFile extends ChangedFile {
+  text: string;
+  /** `text` ends early, or was not read: it is too long. */
+  cut: boolean;
+}
+
+export interface Work {
+  /** The commit it is compared with. */
+  since: string;
+  files: WorkFile[];
+}
+
 export interface Stash {
   sha: string;
   subject: string;
@@ -250,6 +263,8 @@ export interface PluralDesktop {
   gitCommitDetail(room: string, repo: string, sha: string): Promise<CommitDetail>;
   gitCommitDiff(room: string, repo: string, sha: string, path: string, from: string | null): Promise<FileDiff>;
   /** As the last commit has the file, or as it was before a commit. */
+  /** All the session did since `base` (a full ref or a commit; null is the last commit), committed or not. */
+  gitWork(room: string, repo: string, base: string | null): Promise<Work>;
   gitBlame(room: string, repo: string, path: string, before: string | null): Promise<Blame>;
   gitStashes(room: string, repo: string): Promise<Stash[]>;
   /** Puts every change aside, new files too. */

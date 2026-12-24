@@ -250,7 +250,7 @@ async function below(folder: string): Promise<string[]> {
 }
 
 /** Does the job for every item, a few at a time: each starts git, and there can be many. */
-async function each<T>(items: T[], job: (item: T, at: number) => Promise<void>): Promise<void> {
+export async function each<T>(items: T[], job: (item: T, at: number) => Promise<void>): Promise<void> {
   let next = 0;
   const reader = async () => {
     for (let at = next++; at < items.length; at = next++) await job(items[at]!, at);
@@ -618,7 +618,7 @@ async function fullDiff(folder: string, rel: string, from: string | null): Promi
   return { text: run.out, tracked, cut: run.cut };
 }
 
-function readBytes(folder: string, rel: string): Buffer | null {
+export function readBytes(folder: string, rel: string): Buffer | null {
   try {
     const full = resolve(realpathSync(folder), rel);
     return lstatSync(full).isFile() ? readFileSync(full) : null;

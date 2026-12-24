@@ -81,6 +81,7 @@ from plural.host.inbox import (
     Answers,
     ApprovalExpired,
     ApprovalNeeded,
+    AsideReply,
     BoardRequest,
     BriefingReady,
     ChatAccepted,
@@ -148,6 +149,7 @@ from plural.protocol.commands import (
     AccessDecide,
     AccessRequest,
     AdmissionSet,
+    AgentAsk,
     AgentsCreate,
     AgentsRemove,
     AgentsToggle,
@@ -227,6 +229,7 @@ from plural.protocol.commands import (
 )
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
 from plural.protocol.events import (
+    AgentAnswered,
     AgentChanged,
     AgentsChanged,
     ApprovalRequested,
@@ -608,6 +611,8 @@ class SessionActor:
         self._pairing: dict[str, dict[str, tuple[Connection, str, int | None]]] = {}
         self._confirm = confirm
         self._jobs: set[asyncio.Task[None]] = set()
+        # A question of `agent.ask` is being answered: one at a time.
+        self._aside = False
         self._typing_ttl_s = typing_ttl_s
         self._disconnect_grace_s = disconnect_grace_s
         self._disconnecting: dict[str, asyncio.TimerHandle] = {}
@@ -1069,6 +1074,9 @@ class SessionActor:
                     connection,
                     found or ErrorRaised(code=ErrorCode.INVALID, message=error or "search failed"),
                 )
+            case AsideReply(connection=connection, event=answered):
+                self._aside = False
+                self._publisher.deliver(connection, answered)
             case JoinExpired(request_id=request_id):
                 await self._expire_join(request_id)
             case PluginReply(command=command, invoker_id=invoker_id, text=text, ok=ok):
@@ -1296,6 +1304,11 @@ class SessionActor:
                 self._publisher.deliver(
                     connection, TraceFound(run_id=chosen, spans=tuple(spans), runs=tuple(runs))
                 )
+            case AgentAsk():
+                if self._aside:
+                    raise Conflict("the agent is answering another question, wait for it")
+                self._aside = True
+                self._background(self._answer_aside(connection, participant, command))
             case SkillsSearch():
                 self._background(self._search_skills(connection, command.query))
             case SkillsInstall():
@@ -2335,6 +2348,26 @@ class SessionActor:
         task = asyncio.create_task(job)
         self._jobs.add(task)
         task.add_done_callback(self._jobs.discard)
+
+    async def _answer_aside(
+        self, connection: Connection, asker: Participant, command: AgentAsk
+    ) -> None:
+        text, problem = "", None
+        try:
+            answer = await self._agent.ask(
+                command.question,
+                history=True,
+                main=True,
+                provenance=direct(asker.id, asker.role),
+            )
+            text = self._redactor.redact(answer)
+        except AskFailed as error:
+            problem = str(error)
+        except Exception:
+            log.exception("host.aside_failed")
+            problem = "the agent could not answer"
+        answered = AgentAnswered(request_id=command.request_id, text=text, problem=problem)
+        self._inbox.put(AsideReply(connection, answered))
 
     async def _search_skills(self, connection: Connection, query: str) -> None:
         try:
