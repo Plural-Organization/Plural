@@ -911,7 +911,7 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
 
 /** A reply as it is written: revealed at an even pace instead of in the bursts it arrives in. */
 function ReplyText({ id, text, streaming }: { id: string; text: string; streaming: boolean }) {
-  const { shown, revealing } = useSmoothText(text);
+  const { shown, revealing } = useSmoothText(text, streaming);
   return <Markdown text={shown} streaming={streaming || revealing} className="px-1" docId={id} />;
 }
 

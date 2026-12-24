@@ -352,8 +352,8 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
   const loaded = state.threads[thread];
   const items = loaded?.items ?? [];
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
-  const newest = items.at(-1);
-  const follow = useFollowEnd(box, newest === undefined ? null : { id: newest.id, mine: newest.author_account_id === people.me }, thread);
+  const ownLast = useMemo(() => items.filter((item) => item.author_account_id === people.me).at(-1)?.id ?? null, [items, people.me]);
+  const follow = useFollowEnd(box, items.at(-1)?.id ?? null, ownLast, thread);
 
   // An older page, read in above, keeps the place read; the end is followed by `follow`.
   useLayoutEffect(() => {

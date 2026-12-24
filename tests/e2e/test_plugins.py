@@ -421,8 +421,12 @@ async def test_session_start_hooks_run_at_start_and_on_reload(tmp_path: Path) ->
         before = [e for e in owner.events if isinstance(e, CommandReplied)]
         await owner.client.send(PluginsReload())
         await owner.next(PluginsChanged)
-        await asyncio.sleep(0.2)
-        after = [e for e in owner.events if isinstance(e, CommandReplied)]
+        # The hook runs after the reload is announced, and later still on a busy machine.
+        after = before
+        async with asyncio.timeout(10):
+            while len(after) == len(before):
+                await asyncio.sleep(0.01)
+                after = [e for e in owner.events if isinstance(e, CommandReplied)]
         assert [(e.command, e.text) for e in after[len(before) :]] == [("boot", "started in r_")]
 
 

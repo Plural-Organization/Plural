@@ -134,6 +134,9 @@ export interface Session extends SessionView {
 
 // How long a change waits for a frame before the listeners hear of it anyway (a hidden window).
 const FLUSH_FALLBACK_MS = 100;
+// The next words of a reply, or of a command's output, are heard of this often: the chat writes them out at its own
+// pace (components/chat/smoothText.ts), so drawing the whole session for every piece would show nothing sooner.
+const WORDS_EVERY_MS = 80;
 
 export class SessionStore {
   private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
@@ -315,7 +318,7 @@ export class SessionStore {
           if (event.type === "attachment.added" && note?.kind === "notice") {
             this.update({ feed, attachNotes: { ...this.view.attachNotes, [note.id]: event.attachment.id } });
           } else {
-            this.update({ feed });
+            this.update({ feed }, event.type === "message.delta" || event.type === "tool.output");
           }
         }
       } catch (error) {
@@ -450,23 +453,34 @@ export class SessionStore {
 
   readonly address = (): string | null => this.client?.address ?? null;
 
-  private update(changes: Partial<SessionView>): void {
+  private update(changes: Partial<SessionView>, words = false): void {
     // The view is current at once (callers read it back); only the listeners wait for the next frame.
     this.view = { ...this.view, ...changes };
-    if (this.flushing !== null) return;
-    // A streaming reply sends many events a frame: one render per frame. A hidden window gets no
+    const pending = this.flushing;
+    // Anything but words does not wait for them.
+    if (pending !== null && (words || pending.kind === "frame")) return;
+    if (pending !== null) clearTimeout(pending.timer);
+    const wait = words ? this.flushedAt + WORDS_EVERY_MS - performance.now() : 0;
+    if (wait > 0) {
+      this.flushing = { kind: "words", timer: setTimeout(this.flush, wait) };
+      return;
+    }
+    // Many events can come in one frame: one render per frame. A hidden window gets no
     // frames, so a timer stands in and mission control and the tray still hear of the change.
-    const flush = () => {
-      if (this.flushing === null) return;
-      if (this.flushing.frame !== null) cancelAnimationFrame(this.flushing.frame);
-      clearTimeout(this.flushing.timer);
-      this.flushing = null;
-      this.listeners.forEach((listener) => listener());
-    };
-    this.flushing = { frame: typeof requestAnimationFrame === "function" ? requestAnimationFrame(flush) : null, timer: setTimeout(flush, FLUSH_FALLBACK_MS) };
+    this.flushing = { kind: "frame", frame: typeof requestAnimationFrame === "function" ? requestAnimationFrame(this.flush) : null, timer: setTimeout(this.flush, FLUSH_FALLBACK_MS) };
   }
 
-  private flushing: { frame: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  private readonly flush = (): void => {
+    if (this.flushing === null) return;
+    if (this.flushing.kind === "frame" && this.flushing.frame !== null) cancelAnimationFrame(this.flushing.frame);
+    clearTimeout(this.flushing.timer);
+    this.flushing = null;
+    this.flushedAt = performance.now();
+    this.listeners.forEach((listener) => listener());
+  };
+
+  private flushing: { kind: "words"; timer: ReturnType<typeof setTimeout> } | { kind: "frame"; frame: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  private flushedAt = -WORDS_EVERY_MS;
 
   private fatal = false;
   private viaChannel = false;
