@@ -2577,6 +2577,7 @@ export const kk: Record<string, string> = {
   "taken {time}": "алынды: {time}",
   "{count} in the archive. What nobody touched for 30 days goes there.": "Мұрағатта {count}. 30 күн ешкім тимеген тапсырмалар сонда көшеді.",
   "{count} {count:task|tasks}": "{count} тапсырма",
+  "{name} added it from {app} {time}": "{name} {app} арқылы қосты, {time}",
   "{name} added it with an agent {time}": "{name} агент арқылы қосты, {time}",
   "{name} added it {time}": "{name} қосты, {time}",
   "{name} changed the text while you were reading.": "Сіз оқып жатқанда мәтін өзгерді. Өзгерткен: {name}.",

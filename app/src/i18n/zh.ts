@@ -2580,6 +2580,7 @@ export const zh: Record<string, string> = {
   "taken {time}": "{time}领取",
   "{count} in the archive. What nobody touched for 30 days goes there.": "归档中有 {count} 个。30 天无人处理的任务会移到那里。",
   "{count} {count:task|tasks}": "{count} 个任务",
+  "{name} added it from {app} {time}": "{name} {time}通过 {app} 添加",
   "{name} added it with an agent {time}": "{name} {time}通过代理添加",
   "{name} added it {time}": "{name} {time}添加",
   "{name} changed the text while you were reading.": "你阅读期间，{name} 修改了内容。",

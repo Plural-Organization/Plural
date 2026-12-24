@@ -94,6 +94,8 @@ the public fake only so far:
   looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
   that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
   that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
+- `via` names the assistant outside Plural a task was added from, as that app calls itself. The hub sets
+  it; a task made through these routes has none.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
   optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and

@@ -2589,6 +2589,7 @@ export const ru: Record<string, string> = {
   "taken {time}": "взята {time}",
   "{count} in the archive. What nobody touched for 30 days goes there.": "В архиве {count}. Туда уходит то, что не трогали 30 дней.",
   "{count} {count:task|tasks}": "{count} {count:задача|задачи|задач}",
+  "{name} added it from {app} {time}": "{time} через {app}, автор {name}",
   "{name} added it with an agent {time}": "{time} через агента, автор {name}",
   "{name} added it {time}": "{time}, автор {name}",
   "{name} changed the text while you were reading.": "Пока вы читали, текст изменили. Кто: {name}.",
