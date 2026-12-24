@@ -25,6 +25,7 @@ import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity, type BellTab } from "./components/TitleActivity";
 import { canShare, hub, useAccountName, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useInboxAlerts } from "./state/useInboxAlerts";
+import { useTaskFollow } from "./state/useTaskFollow";
 import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
@@ -623,6 +624,9 @@ export function App() {
   };
   useInboxAlerts(inbox.data, openWork, (id) => showTaskNow.current(id));
   useRuleRunner(inbox.data, openWork);
+  // The pull requests of the tasks taken on this computer, also of sessions that are not running now.
+  const taskRooms = useMemo(() => (browser ? [] : [...new Set([...hosted, ...sessions].filter((entry) => entry.worktree?.task !== undefined).map((entry) => entry.room))]), [browser, hosted, sessions]);
+  useTaskFollow(taskRooms, (room) => openOwn(room));
   // Mentions and direct messages are heard like the inbox: a sound, and a system alert that opens the chat.
   const pingNames = useRef({ members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] });
   pingNames.current = { members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] };
@@ -1015,9 +1019,10 @@ export function App() {
     if (go && was !== null) was.rooms[was.picked]?.go();
   };
   const missionToggle = { open: mission, waiting, onToggle: () => (setMissionChannel(null), setMission((shown) => !shown)) };
+  const openOwn = (room: string) => void open(hosted.find((entry) => entry.room === room)?.folder ?? "", room);
   const openCard = (card: Card) => {
     if (card.kind === "joined") openJoined(card.room);
-    else void open(hosted.find((entry) => entry.room === card.room)?.folder ?? "", card.room);
+    else openOwn(card.room);
   };
   const missionAction = useRef<(action: string, detail?: unknown) => void>(() => undefined);
   missionAction.current = (action, detail) => {
@@ -1225,7 +1230,7 @@ export function App() {
           <TitleActivity
             cards={cards}
             onOpen={openCard}
-            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem, onTask: openTask }}
+            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem, onTask: openTask, onRoom: openOwn }}
           />
         }
       />

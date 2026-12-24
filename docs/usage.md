@@ -91,6 +91,14 @@ When a colleague offers you a task, Plural makes a sound and shows a system aler
 
 A session you took a task in shows "Send for review" on its Changes tab. The window lists the commits and the files that are not committed yet, with a title and a text you can change. Nothing leaves your computer before you press the button. Plural then commits those files, merges in the newest base, pushes the branch with your own git sign-in and opens the pull request with `gh`; without `gh` it offers the page to open it on. The repository's git hooks are not run, and nothing is pushed by force. When the base conflicts, nothing is pushed and you can ask the agent to resolve it. Later changes go to the same pull request with the same button (ADR 0058).
 
+### After it is sent
+
+While Plural is open, it looks once a minute at the pull request of each task you took on this computer. This needs the GitHub CLI signed in (`gh auth login`).
+
+- **A check failed:** the end of its log goes to the session that wrote the code. The agent repairs it, and Plural sends the repair to the same pull request. It tries twice, then a person has to look. The switch "Repair failed checks without asking" on the Changes tab turns this off. You get the change to look at instead of it being sent when somebody else in the session may write, when the agent made commits itself, and when it changed anything in `.github/`. In the danger zone, nothing is given to the agent.
+- **A colleague left a remark:** it shows on the Changes tab and in the inbox, and waits. "Let the agent do it" gives it to the agent; you look at the change and send it.
+- **It was merged:** the task closes by itself. A person merges it, never Plural.
+
 ## What the agent remembers
 
 Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.

@@ -20,6 +20,7 @@ from plural.agent_setup import Choice
 from plural.daemon import worktrees
 from plural.daemon.github import GitHub
 from plural.daemon.operations import Operations, Problem
+from plural.daemon.pulls import Pull
 from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.host.account import AccountStore
 from plural.host.hub import HubClient, HubRefused, HubUnreachable
@@ -35,6 +36,12 @@ from plural.protocol.hub import (
 GITHUB = "github.com/"
 
 log = structlog.get_logger(__name__)
+
+
+def _unread() -> Problem:
+    return Problem(
+        503, "github_unread", "GitHub did not say: sign in with `gh auth login` and try again"
+    )
 
 
 class TaskDesk:
@@ -131,6 +138,39 @@ class TaskDesk:
             "pull_request": opened or task.pull_request,
             "page": page,
         }
+
+    async def pull_request(self, room: str) -> dict[str, object]:
+        """How the pull request of the session's task stands, and whether the session is still at
+        what was pushed: only then is a failed check about what is in its folder."""
+        worktree, task, pull = await self._pull_of(room)
+        found = await self._github.standing(pull)
+        if found is None:
+            raise _unread()
+        try:
+            head, dirty = await worktrees.head(worktree)
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return {
+            **found.model_dump(mode="json"),
+            "task": task.model_dump(mode="json"),
+            "as_pushed": head == found.head and not dirty,
+        }
+
+    async def failures(self, room: str) -> dict[str, object]:
+        """What its failed checks said."""
+        _, _, pull = await self._pull_of(room)
+        found = await self._github.failures(pull)
+        if found is None:
+            raise _unread()
+        return {"items": [item.model_dump(mode="json") for item in found]}
+
+    async def _pull_of(self, room: str) -> tuple[Worktree, TeamTask, Pull]:
+        worktree = await self._operations.task_worktree(room)
+        task, repo = await self._task_of(worktree)
+        pull = Pull.of(task.pull_request, repo)
+        if pull is None:
+            raise Problem(409, "no_pull_request", "this task has no pull request on GitHub yet")
+        return worktree, task, pull
 
     async def _task_of(self, worktree: Worktree) -> tuple[TeamTask, str]:
         """The task as the hub has it, and its repository; refused before anything is pushed when

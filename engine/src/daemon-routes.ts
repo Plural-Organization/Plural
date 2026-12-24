@@ -177,6 +177,9 @@ export const ROUTES: readonly Route[] = [
   // A team's task: what would be sent for review; sending it fetches, pushes and opens a pull request (ADR 0058).
   route("GET", "/v1/sessions/{id}/review", 60 * SECONDS),
   route("POST", "/v1/sessions/{id}/review", 6 * MINUTES),
+  // How that pull request stands, and the logs of its failed checks: asked of GitHub with the person's `gh`.
+  route("GET", "/v1/sessions/{id}/pull-request", 60 * SECONDS),
+  route("GET", "/v1/sessions/{id}/pull-request/failures", 3 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
   // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.

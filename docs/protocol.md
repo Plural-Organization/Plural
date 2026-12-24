@@ -97,6 +97,14 @@ the public fake only so far:
   merges the base as the remote has it now, pushes the branch, opens a pull request with `gh` where it is
   signed in, links both to the task and moves it to `review`. `409 conflicts`: nothing was pushed. The
   answer has `task`, `pull_request` and `page`, where one is opened by hand. It may be sent again.
+- `GET /v1/sessions/{room}/pull-request` says how that pull request stands, read with the person's `gh`:
+  `state`, `head`, `checks` (`none`, `running`, `failed` once none runs, `passed`), `failed`, `remarks`
+  (threads and requests for changes that nobody resolved, without those the person answered last), the
+  `task`, and `as_pushed`, whether the session's folder holds just what was pushed. `GET
+  /v1/sessions/{room}/pull-request/failures` gives the end of the logs of the checks that failed. Both are
+  for the apps on this computer only. `409 no_pull_request`, `409 not_yours`, `503 github_unread`. The app
+  asks once a minute while it is open; it gives a failure to the agent as a prompt, sends the repair
+  through `review`, and closes the task (`done`) once its pull request is merged.
 - Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:

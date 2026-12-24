@@ -63,6 +63,41 @@ export interface SentTask {
   page: string | null;
 }
 
+/** What a reviewer wrote on a pull request and nobody resolved. Written by others: show it as text. */
+export interface PullRemark {
+  id: string;
+  author: string;
+  text: string;
+  url: string;
+  path: string | null;
+  line: number | null;
+}
+
+export interface FailedCheck {
+  name: string;
+  url: string | null;
+}
+
+/** How the pull request of a session's task stands on GitHub. */
+export interface PullStanding {
+  url: string;
+  number: number;
+  state: "open" | "closed" | "merged";
+  head: string;
+  /** `failed` only once nothing runs any more. */
+  checks: "none" | "running" | "failed" | "passed";
+  failed: FailedCheck[];
+  remarks: PullRemark[];
+  task: TeamTask;
+  /** The session's folder holds what was pushed and nothing else. */
+  as_pushed: boolean;
+}
+
+export interface CheckFailure extends FailedCheck {
+  /** The end of its log; null for a check that keeps it elsewhere. */
+  output: string | null;
+}
+
 /** A text file of the folder a session works in. */
 export interface SessionFile {
   path: string;

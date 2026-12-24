@@ -568,6 +568,13 @@ async def outgoing(worktree: Worktree) -> Outgoing:
     )
 
 
+async def head(worktree: Worktree) -> tuple[str, bool]:
+    """The commit a task's worktree is at, and whether something in it is not committed."""
+    await asyncio.to_thread(_checked_task, worktree)
+    at = await _must(worktree.path, "git_failed", "rev-parse", "--verify", "HEAD")
+    return at, await _dirty(worktree)
+
+
 async def send(worktree: Worktree, repo_id: str, *, message: str, files: str) -> None:
     """Brings a task's branch up to its base as the remote has it now, and pushes it there with
     the person's own sign-in, never by force. What is not committed is committed first, when it is

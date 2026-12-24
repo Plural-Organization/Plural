@@ -53,6 +53,15 @@ How a reviewer sees the change, with a description of what is different, is ADR 
 
 What reviewers ask for is done in the same thread, worktree and branch, and "Send" pushes again. Tests are not run by us here: the repository's own checks are what counts.
 
+### What comes back from the review
+
+The app reads the pull request once a minute with the person's `gh`, while it is open.
+
+- **A check that failed is repaired without asking**, and the repair is pushed. This is the one push without a click, so it is narrow: the session was at exactly what is pushed, nobody else in it may write, the agent left no commits of its own, and nothing in `.github/` changed. Otherwise the change waits for the person. Two tries, then it stops. A switch turns it off.
+- **The log is somebody else's text.** It goes to the agent quoted, as data, in the mode the session has, and never in the danger zone.
+- **A remark waits for the person**, who gives it to the agent and sends the result. On a public repository anybody can write one.
+- **Nothing is written on GitHub in the person's name** but the commits: no answers, no resolving, no merging.
+
 ### The end
 
 - **A merged pull request closes the task.** Merging is a person's act already, so this does not ask twice. The taker's computer sees it; where it cannot (no `gh`, another service), a person closes the task by hand.

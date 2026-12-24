@@ -31,6 +31,8 @@ export interface Preferences {
   chatMode: ChatMode;
   /** Holding Option alone in the message box talks; off by default since Option has other jobs. */
   holdToTalk: boolean;
+  /** The agent repairs a failed check of its task's pull request without being asked, and the repair is sent (ADR 0058). */
+  fixChecks: boolean;
   /** Shortcuts given other keys, or "" for one turned off; the rest have the keys they came with. */
   keys: Partial<Record<Action, string>>;
 }
@@ -46,6 +48,7 @@ export const DEFAULTS: Preferences = {
   showTools: true,
   chatMode: "all",
   holdToTalk: false,
+  fixChecks: true,
   keys: {},
 };
 

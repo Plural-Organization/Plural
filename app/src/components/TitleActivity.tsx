@@ -5,13 +5,14 @@
 // whole command can be read, and a colleague's task opens in a panel of its own.
 import { useEffect, useState, type ReactNode } from "react";
 import { BellIcon, CheckIcon, ClockIcon, InboxIcon, UsersIcon } from "lucide-react";
-import type { HubInboxItem, InboxChoice, TeamTask } from "@plural/client";
+import type { HubInboxItem, InboxChoice, PullStanding, TeamTask } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { hub, type Inbox } from "~/state/hub";
 import { isAnswer, unseenCount, waitingItems as colleagueItems, waitingOn } from "~/state/inbox";
 import { activeSessions, isWorking, type Card } from "~/state/mission";
 import { useInboxRules } from "~/state/inboxRules";
+import { usePulls } from "~/state/useTaskFollow";
 import { waitingItems } from "~/state/missionBridge";
 import { PersonAvatar } from "./hub/people";
 import { taskProblem } from "./hub/tasks/parts";
@@ -40,6 +41,8 @@ export interface Bell {
   onItem: (id: string | null) => void;
   /** Opens a task offered to this person, in its channel, where the whole text is read before it is taken. */
   onTask: (id: string) => void;
+  /** Opens a session of this computer. */
+  onRoom: (room: string) => void;
 }
 
 export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Card) => void; bell: Bell }) {
@@ -100,9 +103,12 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
   // What this person sent and still waits on; the panel lists it, with Withdraw, even when nothing came in.
   const followed = bell.inbox === null || bell.inbox.sent === null ? 0 : waitingOn(bell.inbox.sent).length;
   const offers = bell.inbox?.offers ?? [];
-  const work = blocking.length + sent.length + offers.length;
+  // A colleague's remarks on a pull request of this person's, one row for each: they wait for an answer (ADR 0058).
+  const remarked = Object.entries(usePulls()).filter(([, pull]) => pull.remarks.length > 0);
+  const forMe = offers.length + remarked.length;
+  const work = blocking.length + sent.length + forMe;
   // An offer counts until it is answered: seeing it is not an answer.
-  const waits = blocking.length + offers.length;
+  const waits = blocking.length + forMe;
   const fresh = waits + unseen;
   const label = fresh === 0 ? t("Nothing new for you") : t("{count} waiting for you", { count: String(fresh) });
 
@@ -144,10 +150,13 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
           </div>
           <TabsPanel value="work" className="max-h-[min(32rem,70vh)] overflow-y-auto p-1">
             {work === 0 ? <Empty icon={<InboxIcon />} text={t("Nothing waiting for you")} /> : null}
-            {offers.length > 0 && bell.inbox !== null ? (
+            {forMe > 0 ? (
               <Section title={t("For you")}>
                 {offers.map((task) => (
                   <OfferRow key={task.id} task={task} inbox={bell.inbox!} onOpen={() => { bell.onOpenChange(false); bell.onTask(task.id); }} onChanged={bell.onInboxChanged} />
+                ))}
+                {remarked.map(([room, pull]) => (
+                  <RemarkedRow key={room} pull={pull} onOpen={() => { bell.onOpenChange(false); bell.onRoom(room); }} />
                 ))}
               </Section>
             ) : null}
@@ -265,6 +274,20 @@ export function OfferRow({ task, inbox, onOpen, onChanged }: { task: TeamTask; i
           <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>
           <Button size="xs" variant="ghost" disabled={busy} onClick={decline}>{t("Not now")}</Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function RemarkedRow({ pull, onOpen }: { pull: PullStanding; onOpen: () => void }) {
+  const last = pull.remarks[pull.remarks.length - 1]!;
+  return (
+    <div className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-xs phone:text-sm">
+      <PersonAvatar profile={undefined} account={last.author} name={last.author} size={24} />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium break-words">{t("Remarks on “{title}”: {count}", { title: pull.task.title, count: String(pull.remarks.length) })}</p>
+        <p className="mt-0.5 line-clamp-2 break-words text-muted-foreground">{`${last.author}: ${last.text}`}</p>
+        <Button size="xs" variant="outline" className="mt-1.5" onClick={onOpen}>{t("Open")}</Button>
       </div>
     </div>
   );

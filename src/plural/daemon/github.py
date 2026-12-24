@@ -18,7 +18,9 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from plural.daemon import pulls
 from plural.daemon.operations import Problem
+from plural.daemon.pulls import Failure, Pull, PullStanding
 
 REPO: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 _FORMS: Final = (
@@ -137,6 +139,12 @@ class GitHub:
     async def signed_in(self) -> bool:
         status = await self._gh("auth", "status", "--hostname", "github.com")
         return status is not None and status[0] == 0
+
+    async def standing(self, pull: Pull) -> PullStanding | None:
+        return await pulls.standing(self._gh, pull)
+
+    async def failures(self, pull: Pull) -> list[Failure] | None:
+        return await pulls.failures(self._gh, pull)
 
     async def pull_request(
         self, repo: str, *, branch: str, base: str, title: str, text: str

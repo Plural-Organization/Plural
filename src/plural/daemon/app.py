@@ -613,6 +613,17 @@ class Daemon:
         )
         return JSONResponse(sent)
 
+    async def session_pull_request(self, request: Request) -> Response:
+        """How the pull request of a session's task stands; what others wrote there is private to
+        the person: for the apps on this computer only."""
+        _require_local(request)
+        return JSONResponse(await self._tasks.pull_request(str(request.path_params["room"])))
+
+    async def session_failures(self, request: Request) -> Response:
+        """The end of the logs of its failed checks."""
+        _require_local(request)
+        return JSONResponse(await self._tasks.failures(str(request.path_params["room"])))
+
     async def session_file(self, request: Request) -> Response:
         """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
         after its host changed it."""
@@ -768,6 +779,14 @@ def create_app(
                 "/v1/sessions/{room}/review",
                 _guarded(daemon.session_review),
                 methods=["GET", "POST"],
+            ),
+            Route(
+                "/v1/sessions/{room}/pull-request",
+                _guarded(daemon.session_pull_request),
+            ),
+            Route(
+                "/v1/sessions/{room}/pull-request/failures",
+                _guarded(daemon.session_failures),
             ),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),

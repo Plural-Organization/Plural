@@ -27,7 +27,7 @@ test("an offered task says who offers it and where, and is not taken from the ro
 
 test("the bell counts an offered task until it is answered", async () => {
   const { TitleActivity } = await import("../src/components/TitleActivity");
-  const bell = (offers: TeamTask[]): Bell => ({ open: false, tab: "work", onOpenChange: nothing, onTab: nothing, inbox: { ...inbox, offers }, onInboxChanged: nothing, onItem: nothing, onTask: nothing });
+  const bell = (offers: TeamTask[]): Bell => ({ open: false, tab: "work", onOpenChange: nothing, onTab: nothing, inbox: { ...inbox, offers }, onInboxChanged: nothing, onItem: nothing, onTask: nothing, onRoom: nothing });
   const count = '<span class="tabular-nums">1</span>';
   expect(renderToStaticMarkup(<TitleActivity cards={[]} onOpen={nothing} bell={bell([task])} />)).toContain(count);
   expect(renderToStaticMarkup(<TitleActivity cards={[]} onOpen={nothing} bell={bell([])} />)).not.toContain(count);

@@ -1,5 +1,6 @@
 """Taking a team's task on this computer (ADR 0057, 0058): the daemon, the fake hub and a remote."""
 
+import json
 import subprocess
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -11,6 +12,7 @@ import pytest
 from tests.integration.test_daemon import WEB, Daemon, running_daemon
 from tests.integration.test_hub_host import OWNER, Hub, serving, sign_in
 
+from plural.daemon.pulls import Pull, tail
 from plural.host.account import AccountStore
 
 REPO = "github.com/acme/shop"
@@ -415,3 +417,111 @@ async def test_a_web_page_sends_nothing_for_review(tmp_path: Path) -> None:
             "POST", path, origin=WEB, ticket=ticket, body={**SEND, "files": ""}
         )
         assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
+def on_github(head: str, *, state: str = "OPEN", **parts: Any) -> str:
+    """What `gh api graphql` answers about a pull request."""
+    pull: dict[str, Any] = {
+        "state": state,
+        "headRefOid": head,
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]},
+        "reviewThreads": {"nodes": parts.get("threads", [])},
+        "latestOpinionatedReviews": {"nodes": parts.get("reviews", [])},
+    }
+    if checks := parts.get("checks"):
+        rollup = {"contexts": {"nodes": checks}}
+        pull["commits"] = {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}
+    return json.dumps({"data": {"repository": {"pullRequest": pull}}})
+
+
+def check(name: str, conclusion: str | None, app: str = "github-actions") -> dict[str, Any]:
+    return {
+        "name": name,
+        "status": "IN_PROGRESS" if conclusion is None else "COMPLETED",
+        "conclusion": conclusion,
+        "detailsUrl": f"https://ci.example/{name}",
+        "databaseId": 55,
+        "checkSuite": {"app": {"slug": app}},
+    }
+
+
+def thread(key: str, *, resolved: bool = False, mine: bool = False) -> dict[str, Any]:
+    last = {
+        "author": {"login": "aliya"},
+        "body": f"about {key}",
+        "url": f"{PULL}#{key}",
+        "viewerDidAuthor": mine,
+    }
+    return {
+        "id": key,
+        "isResolved": resolved,
+        "path": "refund.py",
+        "line": 3,
+        "comments": {"nodes": [last]},
+    }
+
+
+async def test_a_pull_request_is_followed_from_the_session_of_its_task(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        _, path, worktree = await at_work(at, tmp_path)
+        follow = path.replace("/review", "/pull-request")
+        gh = at.daemon.git
+        gh.gh = {"auth status": "", "pr list": "[]", "pr create": f"{PULL}\n"}
+        status, refused = await at.daemon.local("GET", follow)
+        assert (status, refused["error"]["code"]) == (409, "no_pull_request")
+        assert (await send(at, path))[0] == 200
+        status, refused = await at.daemon.local("GET", follow)
+        assert (status, refused["error"]["code"]) == (503, "github_unread")
+
+        head = git(worktree, "rev-parse", "HEAD")
+        old = {"context": "deploy", "state": "ERROR", "targetUrl": None}
+        checks = [check("lint", "SUCCESS"), check("tests", "FAILURE"), old]
+        reviews = [
+            {"id": "r1", "state": "CHANGES_REQUESTED", "author": None, "body": "No.", "url": PULL},
+            {"id": "r2", "state": "APPROVED", "author": None, "body": "Yes.", "url": PULL},
+        ]
+        threads = [thread("open"), thread("done", resolved=True), thread("answered", mine=True)]
+        gh.gh["api graphql"] = on_github(head, checks=checks, reviews=reviews, threads=threads)
+        status, found = await at.daemon.local("GET", follow)
+        assert status == 200, found
+        assert (found["state"], found["checks"], found["as_pushed"]) == ("open", "failed", True)
+        assert [failed["name"] for failed in found["failed"]] == ["tests", "deploy"]
+        said = [(remark["id"], remark["author"], remark["line"]) for remark in found["remarks"]]
+        assert said == [("r1", "ghost", None), ("open", "aliya", 3)]
+        assert "number=7" in gh.asked[-1]
+
+        # Only the end of the log, as text, and only of what ran on GitHub's own runner.
+        log = "2026-12-24T10:00:00.123Z \x1b[31mred\x1b[0m\n2026-12-24T10:00:01Z " + "x" * 9000
+        gh.gh["api repos/acme/shop/actions/jobs/55/logs"] = log + " the end"
+        status, failures = await at.daemon.local("GET", f"{follow}/failures")
+        [tests, deploy] = failures["items"]
+        assert status == 200
+        assert (len(tests["output"]), tests["output"][-7:]) == (8000, "the end")
+        assert deploy["output"] is None
+
+        # While one still runs there may be more to repair.
+        gh.gh["api graphql"] = on_github(head, checks=[*checks, check("slow", None)])
+        assert (await at.daemon.local("GET", follow))[1]["checks"] == "running"
+        # Work that is not pushed yet: what failed is not what is in the folder.
+        (worktree / "refund.py").write_text("newer\n")
+        assert (await at.daemon.local("GET", follow))[1]["as_pushed"] is False
+
+        gh.gh["api graphql"] = on_github(head, state="MERGED", threads=[thread("open")])
+        _, merged = await at.daemon.local("GET", follow)
+        assert (merged["state"], merged["checks"], merged["remarks"]) == ("merged", "none", [])
+
+        ticket = at.daemon.ticket()
+        status, refused, _ = await at.daemon.call("GET", follow, origin=WEB, ticket=ticket)
+        assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
+def test_a_link_to_another_repository_is_not_followed() -> None:
+    assert Pull.of(PULL, "github.com/Acme/Shop") == Pull("acme/shop", 7)
+    for link in (None, "https://github.com/acme/other/pull/7", f"{PULL}/files", "javascript:7"):
+        assert Pull.of(link, REPO) is None
+    assert Pull.of(PULL, None) is None
+
+
+def test_a_log_is_told_without_its_stamps_and_colours() -> None:
+    stamped = "2026-12-24T10:00:00.123Z \x1b[31mred\x1b[0m\n2026-12-24T10:00:01Z two\n"
+    assert tail(stamped) == "red\ntwo"

@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, OutgoingTask, PickedFolder, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, CheckFailure, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, OutgoingTask, PickedFolder, PullStanding, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -159,6 +159,10 @@ export function createDaemon(transport: DaemonTransport) {
      * `conflicts` when the base does not merge, with nothing pushed. May be sent again for later changes.
      */
     sendTask: (id: string, words: { title: string; text: string; files: string }) => call<SentTask>("POST", `${session(id)}/review`, words),
+    /** How its pull request stands on GitHub. Refused as `no_pull_request` or `not_yours` when there is none to follow. */
+    pullRequest: (id: string) => call<PullStanding>("GET", `${session(id)}/pull-request`),
+    /** The checks of that pull request that failed, with the end of their logs. */
+    pullRequestFailures: async (id: string) => (await call<{ items: CheckFailure[] }>("GET", `${session(id)}/pull-request/failures`)).items,
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<SessionFile>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
     /** Writes it back (the app's socket only). Refused as `file_changed` when it is no longer what `version` was read from. */

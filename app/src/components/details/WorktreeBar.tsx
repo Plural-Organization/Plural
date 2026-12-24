@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { Notice } from "./ChangesTab";
+import { PullBar } from "./PullBar";
 import { SendForReview } from "./SendForReview";
 
 /** Nothing in it that the base does not have, as far as git knows. */
@@ -124,6 +125,7 @@ export function WorktreeBar({ room, seen, running, onAsk, onRefresh, onDiscarded
           </Button>
         )}
       </div>
+      {standing.task === undefined ? null : <PullBar room={room} running={running} onAsk={onAsk} />}
       {sending ? <SendForReview room={room} onAsk={onAsk} onSent={() => void onRefresh()} onClose={() => setSending(false)} /> : null}
       {problem !== null ? (
         <div className="mt-2 -mb-3">
