@@ -182,6 +182,18 @@ export function whileWriting(source: string): string {
   return [...lines, closeMarks(last)].join("\n");
 }
 
+/** Where the reveal goes on from `end`: past a link's address and a table's line of dashes once they are here
+ * whole. Neither shows, so writing them out letter by letter looks like the reply stopped. */
+export function pastHidden(text: string, end: number): number {
+  const start = text.lastIndexOf("\n", end - 1) + 1;
+  if (/\]\([^)\s]*$/.test(text.slice(start, end))) return end + (/^[^)\s]*\)/.exec(text.slice(end))?.[0].length ?? 0);
+  const close = text.indexOf("\n", end);
+  if (close === -1 || !text.slice(start, close).trimStart().startsWith("|")) return end;
+  if (TABLE_DIVIDER.test(text.slice(start, close))) return close + 1;
+  const next = text.indexOf("\n", close + 1);
+  return next !== -1 && TABLE_DIVIDER.test(text.slice(close + 1, next)) ? next + 1 : end;
+}
+
 function closeMarks(line: string): string {
   let text = line;
   let close = "";

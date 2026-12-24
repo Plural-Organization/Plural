@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { pastHidden } from "~/lib/markdown";
 
 // A model's text does not arrive evenly. Claude Opus sends about 200 characters at once and then nothing
 // for half a second; Sonnet sends a word or two every 35 ms. The reveal keeps a small reserve of text, as
@@ -59,6 +60,11 @@ export class Pace {
     this.ending ??= Math.max(0, this.length - this.position) / LAST;
   }
 
+  /** Go on from `position`: what lies before it needs no writing out. */
+  skip(position: number): void {
+    this.position = Math.max(this.position, position);
+  }
+
   /** How many characters to show at `now`. */
   shown(now: number): number {
     const passed = now - this.at;
@@ -92,6 +98,8 @@ const seconds = (): number => performance.now() / 1000;
 export function useSmoothText(text: string, streaming: boolean): { shown: string; revealing: boolean } {
   const [shown, setShown] = useState(() => (streaming && text.length <= JUST_BEGUN ? 0 : text.length));
   const pace = useRef<Pace | null>(null);
+  const latest = useRef(text);
+  latest.current = text;
   const behind = shown < text.length;
   useEffect(() => {
     pace.current ??= new Pace(text.length, shown, seconds());
@@ -106,7 +114,8 @@ export function useSmoothText(text: string, streaming: boolean): { shown: string
     }
     // One loop for as long as something is hidden: a frame that adds no letter must not end it.
     let frame = requestAnimationFrame(function draw() {
-      const next = pace.current?.shown(seconds()) ?? Infinity;
+      const next = pastHidden(latest.current, pace.current?.shown(seconds()) ?? Infinity);
+      pace.current?.skip(next);
       setShown(next);
       frame = requestAnimationFrame(draw);
     });

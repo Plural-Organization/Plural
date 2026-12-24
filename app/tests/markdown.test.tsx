@@ -116,3 +116,17 @@ test("a reply reads the same at its end, written out or read from history", () =
   const live = renderToStaticMarkup(<Markdown text={text} streaming />);
   expect(live.replace(' data-streaming=""', "")).toBe(render(text));
 });
+
+test("the reveal does not stop on what never shows: a link's address, a table's dashes", async () => {
+  const { pastHidden } = await import("../src/lib/markdown");
+  const link = "See [the docs](https://example.com/a/long/address) now";
+  expect(pastHidden(link, link.indexOf("https") + 3)).toBe(link.indexOf(" now"));
+  expect(pastHidden(link, 8)).toBe(8);
+  // Not here whole yet: it waits.
+  expect(pastHidden("[docs](https://exa", 12)).toBe(12);
+  const table = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+  expect(pastHidden(table, 3)).toBe(table.indexOf("| 1"));
+  expect(pastHidden(table, 13)).toBe(table.indexOf("| 1"));
+  expect(pastHidden(table, table.indexOf("1"))).toBe(table.indexOf("1"));
+  expect(pastHidden("| a | b |\n|--", 3)).toBe(3);
+});

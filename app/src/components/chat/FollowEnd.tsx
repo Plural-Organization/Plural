@@ -26,13 +26,15 @@ export interface FollowEnd {
  * A feed read from its end, as in a messenger: it stays at the end while the reader is there, as
  * messages come and as they lay out (pictures, code); the reader's own message brings them back to
  * it; while they read further up, what comes is counted for a button that takes them down.
- * `reset` names what is shown (a thread, a room): another one starts at its end.
+ * `last` is the newest item, `mine` the newest one of the reader's own: the agent may have answered it
+ * by the time both are drawn. `reset` names what is shown (a thread, a room): another one starts at its end.
  */
-export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: string; mine: boolean } | null, reset: unknown): FollowEnd {
+export function useFollowEnd(box: RefObject<HTMLElement | null>, last: string | null, mine: string | null, reset: unknown): FollowEnd {
   const pinned = useRef(true);
   // A smooth way down is under way: what it passes on the way is not the reader leaving the end.
   const chasing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = useRef<string | null>(null);
+  const mineId = useRef<string | null>(null);
   const top = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
@@ -79,15 +81,17 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
   }, [reset]);
 
   useLayoutEffect(() => {
-    if (last === null || last.id === lastId.current) return;
+    const sent = mine !== null && mine !== mineId.current;
+    mineId.current = mine;
+    if (last === null || last === lastId.current) return;
     const first = lastId.current === null;
-    lastId.current = last.id;
+    lastId.current = last;
     if (first) toEnd();
     // At the end already: the observer below glides down to what came, and jumps when it is long.
     else if (pinned.current) setUnseen(0);
-    else if (last.mine) toEnd(true);
+    else if (sent) toEnd(true);
     else setUnseen((count) => count + 1);
-  }, [last?.id]);
+  }, [last, mine]);
 
   // The feed grows with nothing new in it too: when it is shown (a hidden one cannot scroll) and as
   // what is in it lays out.

@@ -841,8 +841,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const newest = feed.items.at(-1);
-  const follow = useFollowEnd(scroller, newest === undefined ? null : { id: newest.id, mine: newest.kind === "user" && newest.participantId === projection.meId }, room);
+  const ownLast = useMemo(() => feed.items.filter((item) => item.kind === "user" && item.participantId === projection.meId).at(-1)?.id ?? null, [feed.items, projection.meId]);
+  const follow = useFollowEnd(scroller, feed.items.at(-1)?.id ?? null, ownLast, room);
 
   // Switched here from another version of a message: put that message where it was on screen.
   useEffect(() => {
