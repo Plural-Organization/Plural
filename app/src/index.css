@@ -1936,9 +1936,11 @@ body {
 .rim-light::after {
   animation-play-state: var(--visible-animation-state, running);
 }
+/* No animation at all rather than a paused one: each paused layer still keeps its own full-size picture
+   in graphics memory, about 70 MB behind every chat on a Retina screen. */
 .live-still,
 .live-still * {
-  animation-play-state: paused;
+  animation: none;
 }
 
 /* A lesson's hint (components/Guide.tsx): the real button is ringed, a card beside it says what it is for, and
