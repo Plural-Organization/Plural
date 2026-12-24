@@ -5,6 +5,7 @@ import { createContext, use } from "react";
 import { t } from "~/i18n";
 import type { AskedFile, NamedFile } from "~/lib/files";
 import { reason } from "~/platform";
+import { Words } from "../tasks/parts";
 
 export interface TeamFiles {
   /** Opens a file in its channel. */
@@ -13,6 +14,8 @@ export interface TeamFiles {
   at: number;
   /** The channel a session is shown in, if any. */
   channelOf: (room: string) => string | null;
+  /** The task a session of this computer works on, if any: its channel is the session's too, though the session is private. */
+  taskOf: (room: string) => string | null;
 }
 
 /** Null where there is no organization to show files of. */
@@ -41,16 +44,39 @@ export function FileLinkButton({ id, name }: { id: string; name: string }) {
   return <button type="button" onClick={() => files.open(id)} className={`${look} text-primary outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring`}>{inside}</button>;
 }
 
+function EditLines({ mark, text, className }: { mark: string; text: string; className: string }) {
+  if (text === "") return null;
+  return text.split("\n").map((line, index) => (
+    <div key={index} className={`flex gap-2 px-3 ${className}`}>
+      <span className="select-none">{mark}</span>
+      <span className="min-w-0 whitespace-pre-wrap wrap-anywhere"><Words text={line} /></span>
+    </div>
+  ));
+}
+
 /** What an agent asks to send, before it goes: the file on this computer, and how to look at it. */
 export function AskedFileCard({ asked, onLook }: { asked: AskedFile; onLook: (() => void) | null }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-lg border border-foreground/[0.08] bg-background/60 px-3 py-2 text-sm">
-      <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1">
-        <span className="block font-mono text-xs wrap-anywhere">{asked.path}</span>
-        {asked.answers > 0 ? <span className="block text-xs text-muted-foreground">{t("Closes notes: {count}", { count: asked.answers })}</span> : null}
-      </span>
-      {onLook !== null ? <button type="button" onClick={onLook} className="shrink-0 rounded-sm text-xs font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{t("Look at it")}</button> : null}
+    <div className="overflow-hidden rounded-lg border border-foreground/[0.08] bg-background/60 text-sm">
+      <div className="flex items-center gap-2.5 px-3 py-2">
+        <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-mono text-xs wrap-anywhere"><Words text={asked.path} /></span>
+          {asked.answers > 0 ? <span className="block text-xs text-muted-foreground">{t("Closes notes: {count}", { count: asked.answers })}</span> : null}
+        </span>
+        {onLook !== null ? <button type="button" onClick={onLook} className="shrink-0 rounded-sm text-xs font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{t("Look at it")}</button> : null}
+      </div>
+      {asked.edits !== null ? (
+        <div className="max-h-60 divide-y divide-foreground/[0.08] overflow-auto border-t border-foreground/[0.08] font-mono text-xs leading-relaxed" tabIndex={0} role="group" aria-label={t("Changes")}>
+          {asked.edits.map((edit, index) => (
+            <div key={index} className="py-1">
+              {edit.everywhere ? <p className="px-3 font-sans text-muted-foreground">{t("everywhere")}</p> : null}
+              <EditLines mark="−" text={edit.old} className="bg-diff-deletion/10 text-diff-deletion-foreground" />
+              <EditLines mark="+" text={edit.new} className="bg-diff-addition/10 text-diff-addition-foreground" />
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -25,8 +25,17 @@ export const namedFiles = (output: string): NamedFile[] => [...output.matchAll(H
 export const SEND_FILE = "file_send";
 const OPENING = new Set(["file_read", "file_save", SEND_FILE]);
 
+export interface FileEdit {
+  old: string;
+  new: string;
+  everywhere: boolean;
+}
+
 export interface AskedFile {
+  /** The file of the workspace it sends, or the name of the team's file it edits. */
   path: string;
+  /** The changes to a text that has no copy in the workspace; null when the file itself is sent. */
+  edits: FileEdit[] | null;
   /** Null for the channel the session is shown in. */
   channel: string | null;
   /** The file it is a new version of. */
@@ -36,13 +45,28 @@ export interface AskedFile {
 
 const words = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
+/** Null when one of them is not understood in full. */
+function fileEdits(value: unknown): FileEdit[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const edits: FileEdit[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) return null;
+    const { old, new: next, replace_all: everywhere = false, ...unknown } = item as Record<string, unknown>;
+    if (typeof old !== "string" || typeof next !== "string" || typeof everywhere !== "boolean" || Object.keys(unknown).length > 0) return null;
+    edits.push({ old, new: next, everywhere });
+  }
+  return edits;
+}
+
 /** What `file_send` asks to send. Null when the arguments are not the ones known here: the call is then shown as it is. */
-export function askedFile(call: Pick<ToolCallView, "name" | "args">): AskedFile | null {
+export function askedFile(call: Pick<ToolCallView, "name" | "args" | "subject">): AskedFile | null {
   if (call.name !== SEND_FILE) return null;
-  const { path, channel, file, answers, ...unknown } = call.args;
-  const at = words(path);
+  const { path, channel, file, answers, edits, ...unknown } = call.args;
+  const none = edits === undefined || edits === null || (Array.isArray(edits) && edits.length === 0);
+  const changes = none ? null : fileEdits(edits);
+  const at = none ? words(path) : words(path) === null && changes !== null && words(file) !== null ? call.subject : null;
   if (Object.keys(unknown).length > 0 || at === null) return null;
-  return { path: at, channel: words(channel)?.replace(/^#/, "") ?? null, file: words(file)?.replace(FILE_SCHEME, "") ?? null, answers: Array.isArray(answers) ? answers.length : 0 };
+  return { path: at, edits: changes, channel: words(channel)?.replace(/^#/, "") ?? null, file: words(file)?.replace(FILE_SCHEME, "") ?? null, answers: Array.isArray(answers) ? answers.length : 0 };
 }
 
 /** What `file_save` asks to put in the workspace, and where. Null when the arguments are not the ones known here. */
@@ -140,8 +164,8 @@ export function fixPrompt(file: ChannelFile, channel: string, extra: string): st
   return [
     t("Change the team's file {file} from #{channel}.", { file: fileLink(file.id, file.file.name), channel }),
     open > 0
-      ? t("Read it with file_read: its open notes are there too. Save it into this folder with file_save, change what the notes ask for, then send the new version with file_send, naming the file and the notes you answered.")
-      : t("Read it with file_read, save it into this folder with file_save, change it, then send the new version with file_send, naming the file."),
+      ? t("Read it with file_read: its open notes are there too. Change what the notes ask for and send the new version with file_send, naming the file and the notes you answered. If it is text, send only the edits: no copy in this folder is needed.")
+      : t("Read it with file_read, change it and send the new version with file_send, naming the file. If it is text, send only the edits: no copy in this folder is needed."),
     ...(extra === "" ? [] : [open > 0 ? t("Also: {text}", { text: extra }) : t("What to change: {text}", { text: extra })]),
   ].join("\n\n");
 }

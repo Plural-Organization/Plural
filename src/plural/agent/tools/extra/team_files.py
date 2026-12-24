@@ -7,11 +7,12 @@ this session read it.
 """
 
 import asyncio
+import base64
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Final, Protocol
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from plural.agent.media import SHOWN, document_type, image_type, picture, text_encoding
 from plural.agent.tools.base import (
@@ -23,6 +24,7 @@ from plural.agent.tools.base import (
     ToolSpec,
     TypedTool,
 )
+from plural.agent.tools.core.edit import Replacement, replace_each
 from plural.agent.tools.core.read import MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, numbered, png_size
 from plural.agent.tools.diffs import current_bytes
 from plural.agent.tools.extra.team_tasks import (
@@ -35,6 +37,7 @@ from plural.agent.tools.extra.team_tasks import (
 )
 from plural.agent.tools.truncation import MAX_LINES
 from plural.protocol.hub import (
+    ATTACHMENT_MAX_BYTES,
     AttachmentUpload,
     ChannelFile,
     ChannelFileDetail,
@@ -88,6 +91,14 @@ class FilesDesk(Protocol):
     async def listed(self, channel: str | None, query: str | None) -> FoundFiles: ...
 
     async def opened(self, file: str, version: int | None) -> OpenedFile: ...
+
+    async def read_before(self, file: str) -> OpenedFile:
+        """The version this session read, which has to be the latest."""
+        ...
+
+    def named(self, file: str) -> str | None:
+        """The name of a file this session opened or sent."""
+        ...
 
     async def sent(self, channel: str | None, upload: AttachmentUpload) -> SentFile: ...
 
@@ -198,8 +209,9 @@ class FileReadTool(TypedTool[ReadArgs]):
         risk=ToolRisk.READ,
         args_model=ReadArgs,
         guidelines=(
-            "To change a channel's file: `file_save` it into the workspace, change it there, then "
-            "`file_send` it with `file` set, naming the notes it answers.",
+            "To change a channel's file that is text, `file_send` it with `file` and `edits`, "
+            "naming the notes it answers: nothing has to be saved here. Any other file goes "
+            "through `file_save`, and then `file_send` with its `path`.",
         ),
     )
 
@@ -287,7 +299,17 @@ class FileSaveTool(TypedTool[SaveArgs]):
 
 
 class SendArgs(ToolArgs):
-    path: FilePath = Field(description="A file in this workspace, at most 5 MB")
+    path: FilePath | None = Field(
+        default=None, description="A file in this workspace, at most 5 MB. Not with `edits`"
+    )
+    edits: tuple[Replacement, ...] = Field(
+        default=(),
+        max_length=50,
+        description=(
+            "Instead of `path`, for a `file` that is text: the changes to its latest version, made "
+            "one after another"
+        ),
+    )
     channel: ChannelName | None = Field(
         default=None,
         description=(
@@ -308,6 +330,14 @@ class SendArgs(ToolArgs):
         description="With `file`: the ids of its open notes this version answers, 'fnt_…'",
     )
 
+    @model_validator(mode="after")
+    def _one_source(self) -> "SendArgs":
+        if (self.path is None) == (not self.edits):
+            raise ValueError("give either `path` or `edits`")
+        if self.edits and self.file is None:
+            raise ValueError("`edits` change a `file` of a channel: name it")
+        return self
+
 
 class FileSendTool(TypedTool[SendArgs]):
     spec = ToolSpec(
@@ -315,8 +345,9 @@ class FileSendTool(TypedTool[SendArgs]):
         description=(
             "Send a file of this workspace to a channel in Plural, where the whole team opens it: "
             "a page (one HTML file with its styles and scripts in it), a report in Markdown, a "
-            "picture, a table. With `file` it becomes the next version under the same link. The "
-            "person confirms it before anything is sent. Use it when they ask for it; code goes "
+            "picture, a table. With `file` it becomes the next version under the same link; a "
+            "text is changed with `edits` alone, with no copy in the workspace. The person "
+            "confirms it before anything is sent. Use it when they ask for it; code goes "
             "by git, never here, and a result of a task goes on the task with `task_attach`."
         ),
         # The file leaves this computer for the hub and everybody in the organization.
@@ -330,12 +361,16 @@ class FileSendTool(TypedTool[SendArgs]):
 
     def subject(self, args: SendArgs) -> str:
         if args.file is not None:
-            return f"{args.path} (new version)"
+            return args.path or self._desk.named(args.file) or args.file
         return f"{_where(args.channel)}: {args.path}"
 
     async def run(self, args: SendArgs, ctx: ToolCtx) -> ToolResult:
-        upload = await read_file(args.path, ctx, self._redact)
         try:
+            if args.path is not None:
+                upload = await read_file(args.path, ctx, self._redact)
+            else:
+                assert args.file is not None
+                upload = self._changed(await self._desk.read_before(args.file), args.edits)
             if args.file is None:
                 sent = await self._desk.sent(args.channel, upload)
             else:
@@ -343,3 +378,23 @@ class FileSendTool(TypedTool[SendArgs]):
         except TasksUnavailable as error:
             raise ToolError(str(error)) from None
         return ToolResult(f"{heading(sent.file, sent.channel)}\n{about(sent.file)}")
+
+    def _changed(self, found: OpenedFile, edits: tuple[Replacement, ...]) -> AttachmentUpload:
+        held, name = found.detail.file.file, _line(found.detail.file.file.name)
+        try:
+            before = found.data.decode() if text_encoding(found.data) == "utf-8-sig" else None
+        except UnicodeDecodeError:
+            before = None
+        if before is None or image_type(found.data) or document_type(found.data):
+            raise ToolError(f"{name} is not plain text: `file_save` it and send it with `path`")
+        after = replace_each(before, edits)
+        data = after.encode()
+        if after == before:
+            raise ToolError("the edits change nothing")
+        if not 0 < len(data) <= ATTACHMENT_MAX_BYTES:
+            raise ToolError(f"{name} would be empty or larger than 5 MB")
+        if self._redact(after) != after:
+            raise ToolError(f"{name} holds what looks like a password or a key: take it out first")
+        return AttachmentUpload(
+            kind="file", name=held.name, mime=held.mime, data=base64.b64encode(data).decode()
+        )

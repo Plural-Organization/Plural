@@ -1,10 +1,12 @@
 """`file_list`, `file_read`, `file_save` and `file_send` against the public fake hub (ADR 0062)."""
 
 import base64
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tests.integration.test_agent_tasks import Client, on
 from tests.integration.test_fake_hub_chat import org_with_two, say
 from tests.integration.test_fake_hub_files import add, files, note, version
@@ -139,8 +141,58 @@ async def test_what_is_not_sent_or_overwritten(tmp_path: Path) -> None:
     assert (tmp_path / "key.txt").read_text() == "token swordfish-1234"
 
 
+async def test_a_text_is_changed_with_no_copy_in_the_workspace(tmp_path: Path) -> None:
+    session = Session(tmp_path)
+    file = add(session.hub, "a_bob", session.channel).json()["file"]
+    asked = note(session.hub, "a_bob", file, "Two!", quote="one").json()["notes"][0]["id"]
+    change: dict[str, Any] = {"file": file["id"], "edits": [{"old": "one", "new": "two"}]}
+    with pytest.raises(ToolError, match="file_read"):
+        await session.run(FileSendTool, **change)
+    assert FileSendTool(session.desk).prepare(change).subject == file["id"]
+    await session.run(FileReadTool, file=file["id"])
+    assert FileSendTool(session.desk).prepare(change).subject == file["file"]["name"]
+    both = [{"old": "one", "new": "two"}, {"old": "one", "new": "three"}]
+    with pytest.raises(ToolError, match="edit 2: old text was not found"):
+        await session.run(FileSendTool, file=file["id"], edits=both)
+    result = await session.run(FileSendTool, **change, answers=[asked])
+    assert "· v2" in result.content
+    shown = await session.run(FileReadTool, file=file["id"])
+    assert "     1  two" in shown.content
+    assert "open note" not in shown.content
+    assert os.listdir(tmp_path) == []
+
+    version(session.hub, "a_bob", file, 2)
+    with pytest.raises(ToolError, match="read v2, and the latest is v3"):
+        await session.run(FileSendTool, file=file["id"], edits=[{"old": "two", "new": "x"}])
+
+
+async def test_edits_are_for_a_text_and_keep_secrets_out(tmp_path: Path) -> None:
+    session = Session(tmp_path)
+    table = session.upload("a_bob", "rates.xlsx", b"PK\x03\x04\x00\x00")
+    say(session.hub, "a_bob", session.channel, "look", attachments=[table])
+    await session.run(FileReadTool, file=table)
+    with pytest.raises(ToolError, match="not plain text"):
+        await session.run(FileSendTool, file=table, edits=[{"old": "PK", "new": "x"}])
+    file = add(session.hub, "a_bob", session.channel).json()["file"]
+    await session.run(FileReadTool, file=file["id"])
+    with pytest.raises(ToolError, match="change nothing"):
+        await session.run(FileSendTool, file=file["id"], edits=[{"old": "one", "new": "one"}])
+    tool = FileSendTool(session.desk, Redactor(["swordfish-1234"]).redact)
+    asked: dict[str, Any] = {"file": file["id"], "edits": [{"old": "one", "new": "swordfish-1234"}]}
+    with pytest.raises(ToolError, match="password or a key"):
+        await tool.prepare(asked).execute(on(tmp_path))
+    wrongs: list[dict[str, Any]] = [
+        {"file": "att_1"},
+        {"edits": asked["edits"]},
+        {**asked, "path": "a.md"},
+    ]
+    for wrong in wrongs:
+        with pytest.raises(ValidationError):
+            tool.prepare(wrong)
+
+
 def test_the_card_says_where_the_file_goes(tmp_path: Path) -> None:
     tool = FileSendTool(Session(tmp_path).desk)
     assert tool.prepare({"path": "a.md", "channel": "#x"}).subject == "#x: a.md"
     named = tool.prepare({"path": "a.md", "file": "att_1"}).subject
-    assert named == "a.md (new version)"
+    assert named == "a.md"

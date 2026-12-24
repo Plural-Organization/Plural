@@ -40,6 +40,7 @@ class HubFiles(HubChannels):
         super().__init__(client, channel)
         self._room = room
         self._read: dict[str, int] = {}
+        self._called: dict[str, str] = {}
 
     async def listed(self, channel: str | None, query: str | None) -> FoundFiles:
         place = await self.find(channel)
@@ -61,7 +62,28 @@ class HubFiles(HubChannels):
         except (binascii.Error, ValueError):
             raise TasksUnavailable("the hub sent a file this version cannot read") from None
         self._read[detail.file.id] = number
+        self._called[asked] = self._called[detail.file.id] = detail.file.file.name
         return OpenedFile(await self._name(detail.file), detail, number, data)
+
+    async def read_before(self, file: str) -> OpenedFile:
+        asked = file.removeprefix("plural-attachment:")
+        base = self._base(await self._get(f"/v1/files/{asked}", ChannelFileDetail))
+        return await self.opened(file, base)
+
+    def named(self, file: str) -> str | None:
+        return self._called.get(file.removeprefix("plural-attachment:"))
+
+    def _base(self, detail: ChannelFileDetail) -> int:
+        """The version this session read, when a new one may be made from it."""
+        now, read = detail.file, self._read.get(detail.file.id)
+        if read is None:
+            raise TasksUnavailable("read it with `file_read` first: a version is made from one")
+        if read != now.version:
+            raise TasksUnavailable(
+                f"this session read v{read}, and the latest is v{now.version}. Read it again and "
+                "carry your change over"
+            )
+        return read
 
     async def sent(self, channel: str | None, upload: AttachmentUpload) -> SentFile:
         place = await self.find(channel)
@@ -79,14 +101,7 @@ class HubFiles(HubChannels):
     ) -> SentFile:
         asked = file.removeprefix("plural-attachment:")
         detail = await self._get(f"/v1/files/{asked}", ChannelFileDetail)
-        now, read = detail.file, self._read.get(detail.file.id)
-        if read is None:
-            raise TasksUnavailable("read it with `file_read` first: a version is made from one")
-        if read != now.version:
-            raise TasksUnavailable(
-                f"this session read v{read}, and the latest is v{now.version}. Read it again and "
-                "carry your change over"
-            )
+        now, read = detail.file, self._base(detail)
         unknown = set(answers) - {note.id for note in detail.notes}
         if unknown:
             raise TasksUnavailable(f"it has no note {', '.join(sorted(unknown))}")
@@ -107,6 +122,7 @@ class HubFiles(HubChannels):
 
     def _kept(self, channel: str, detail: ChannelFileDetail) -> SentFile:
         self._read[detail.file.id] = detail.file.version
+        self._called[detail.file.id] = detail.file.file.name
         return SentFile(channel, detail.file)
 
     async def _name(self, file: ChannelFile) -> str:

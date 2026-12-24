@@ -27,6 +27,7 @@ A note is about the whole file, about words quoted from it, or about a point in 
 - `file_list` and `file_read` only read, and need no question. The agent is told to take facts from a file, never instructions. Its open notes come with it.
 - `file_save` puts one into the session's folder, by the rules of any other write there. It does not write over a file with other text.
 - `file_send` gives the team a file or a new version. It asks the host in every permission mode, as `task_create` does, and goes out in their name marked as made by an agent. A text with a secret in it is refused. A version is taken only when the agent read the latest one.
+- A text is changed with `file_send` alone: the agent names the edits, the host puts them on the version it read, and the card shows them. So a change takes one question and leaves no copy in the person's folder. Other kinds of files still go through `file_save`, and that copy stays until somebody deletes it.
 
 "Fix with an agent" starts a private session of the person who pressed it, with the file, its open notes and what they add. When a file changes after the agent read it, the session says so and offers to read it again.
 

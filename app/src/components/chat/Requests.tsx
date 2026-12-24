@@ -165,7 +165,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
           </>
         }
       >
-        <AskedFileCard asked={file} onLook={openFile === null ? null : () => openFile(file.path, null)} />
+        <AskedFileCard asked={file} onLook={openFile === null || file.edits !== null ? null : () => openFile(file.path, null)} />
         {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
       </Card>
     );
