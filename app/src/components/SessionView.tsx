@@ -24,6 +24,7 @@ import {
   type Participant,
   type ProposalView,
   type StartedRoom,
+  lastReply,
 } from "@plural/client";
 import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -1318,6 +1319,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         <DetailsPanel
           tab={details}
           onTab={showDetails}
+          said={details === "changes" ? lastReply(feed) : ""}
           projection={projection}
           isHost={isHost}
           send={send}

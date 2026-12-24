@@ -34,6 +34,9 @@ const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR }
 const history = (path: string): Route => ({ ...route("GET", path), query: BEFORE });
 const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
 
+// One list of a channel's tasks or a search through all of them, then who, which repository and which page.
+const TASKS = /^\?(q=[A-Za-z0-9_.~%!*'()+-]{1,1200}|list=(now|later|done|archived))(&mine=1)?(&repo=[A-Za-z0-9_.~%-]{1,900})?(&cursor=[0-9]{1,12})?(&limit=[0-9]{1,3})?$/;
+
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
@@ -104,6 +107,20 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/messages/{id}"),
   route("DELETE", "/v1/hub/messages/{id}"),
   route("POST", "/v1/hub/messages/{id}/reactions"),
+  // Tasks of a channel (ADR 0057).
+  { ...route("GET", "/v1/hub/channels/{id}/tasks"), query: TASKS },
+  route("POST", "/v1/hub/channels/{id}/tasks"),
+  // What waits for this person's answer.
+  route("GET", "/v1/hub/tasks/inbox"),
+  route("GET", "/v1/hub/tasks/{id}"),
+  route("PATCH", "/v1/hub/tasks/{id}"),
+  route("GET", "/v1/hub/channels/{id}/watches"),
+  route("PUT", "/v1/hub/channels/{id}/watches"),
+  route("DELETE", "/v1/hub/watches/{id}"),
+  route("PATCH", "/v1/hub/tasks/{id}/links"),
+  route("POST", "/v1/hub/tasks/{id}/actions"),
+  route("POST", "/v1/hub/tasks/{id}/files"),
+  route("DELETE", "/v1/hub/tasks/{id}/files/{id2}"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),
@@ -147,6 +164,11 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/github/clone", 11 * MINUTES),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
+  // Taking a team's task fetches from its remote, writes out a worktree and starts a host (ADR 0058).
+  route("POST", "/v1/tasks/{id}/take", 6 * MINUTES),
+  // Which events suggest tasks (ADR 0061): the hub keeps it, then `gh` tells GitHub.
+  route("PUT", "/v1/channels/{id}/watches", 2 * MINUTES),
+  route("DELETE", "/v1/channels/{id}/watches/{id2}", 2 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).
   route("POST", "/v1/rooms/takeover", 16 * MINUTES),
   route("DELETE", "/v1/rooms/{id}"),
@@ -160,6 +182,12 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions/{id}/worktree"),
   route("POST", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),
+  // A team's task: what would be sent for review; sending it fetches, pushes and opens a pull request (ADR 0058).
+  route("GET", "/v1/sessions/{id}/review", 60 * SECONDS),
+  route("POST", "/v1/sessions/{id}/review", 6 * MINUTES),
+  // How that pull request stands, and the logs of its failed checks: asked of GitHub with the person's `gh`.
+  route("GET", "/v1/sessions/{id}/pull-request", 60 * SECONDS),
+  route("GET", "/v1/sessions/{id}/pull-request/failures", 3 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
   // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.

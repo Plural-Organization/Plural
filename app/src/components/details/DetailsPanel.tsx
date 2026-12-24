@@ -44,7 +44,7 @@ import { CONNECTORS } from "~/lib/connectors";
 import { holdsKeys, mcpTarget, mcpToggle } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
-import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
+import { ChangesTab } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
 import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
@@ -79,6 +79,8 @@ interface DetailsProps {
   onWidth: (width: number) => void;
   /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
   changes: Changes | null;
+  /** The agent's last answer. */
+  said: string;
   onOpenDiff: (file: string | null, commit: string | null) => void;
   /** The session was ended from here, with the worktree it worked in. */
   onSessionEnded: () => void;
@@ -125,7 +127,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /></div> : null}
+        {tab === "changes" && props.changes !== null ? <div data-tour="changes"><ChangesTab changes={props.changes} running={props.projection.state.run !== null} said={props.said} onOpen={props.onOpenDiff} onAsk={(text) => props.send({ type: "prompt.submit", text })} onSessionEnded={props.onSessionEnded} /></div> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}

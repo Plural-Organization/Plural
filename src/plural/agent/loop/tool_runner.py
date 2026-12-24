@@ -172,6 +172,9 @@ class ToolRunner:
                 if isinstance(reached, Workspace) and prepared.reach and prepared.reach.write
                 else None
             )
+            if prepared.check is not None and isinstance(reached, Workspace):
+                ready = replace(self._tool_ctx, workspace=reached)
+                await interruptible(prepared.check(ready), cancel, self._timeout_s)
             asking = view if protected is None else view.model_copy(update={"protected": True})
             verdict = (
                 reached

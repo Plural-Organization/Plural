@@ -4,7 +4,7 @@
 import asyncio
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -20,7 +20,7 @@ from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.host.control import AgentConfig
 from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
 from plural.host.system import UlidGenerator
-from plural.protocol.hub import RoomVisibility
+from plural.protocol.hub import RoomVisibility, TeamTask
 from plural.security.private import owner_only
 from plural.security.secrets import Redactor
 from plural.storage.imports import find as find_foreign
@@ -44,6 +44,8 @@ MAX_SESSIONS_LISTED = 50
 ROOM_AGENTS = "room_agents.json"
 # Names the folder a session works in for whoever asked, without saying its path.
 Project = Callable[[Path], dict[str, str]]
+# Starts the room of a task that was taken, off the relay until asked or on it.
+TaskStarter = Callable[[bool], Awaitable[dict[str, object]]]
 
 
 class Problem(Exception):
@@ -115,6 +117,7 @@ class Operations:
                 "branch": worktree.branch,
                 "base": worktree.base,
                 "repo": project(worktree.project),
+                **({"task": worktree.task} if worktree.task else {}),
             }
         }
 
@@ -252,19 +255,18 @@ class Operations:
         audience: RoomVisibility | None = None,
         organization: str | None = None,
         worktree: bool = False,
+        made: Worktree | None = None,
     ) -> dict[str, object]:
         """A new room, on the relay, or off it until asked with `relay_on_request`. A `local`
         room stays on this computer and has none. With `worktree` it works in a git worktree
-        of its own, on a branch cut from what the folder's repository has checked out."""
-        config = self.agent_config(choice)
-        made: Worktree | None = None
-        if worktree:
-            try:
-                made = await worktrees.create(self._state, folder)
-            except WorktreeError as error:
-                raise Problem(409, error.code, str(error)) from error
-            folder = made.workspace
+        of its own, on a branch cut from what the folder's repository has checked out; one that
+        was `made` for it already goes away again when the room does not start."""
         try:
+            config = self.agent_config(choice)
+            if worktree:
+                made = await worktrees.create(self._state, folder)
+            if made is not None:
+                folder = made.workspace
             room = await self.rooms.start(
                 folder,
                 (title or "").strip()[:80] or None,
@@ -280,11 +282,50 @@ class Operations:
         except BaseException as error:
             if made is not None:
                 await worktrees.undo(self._state, made)
-            if isinstance(error, RoomError):
+            if isinstance(error, RoomError | WorktreeError):
                 raise Problem(409, error.code, str(error)) from error
             raise
         self._remember_room_agent(room.room, choice)
         return room.public()
+
+    async def start_task(
+        self, folder: Path, task: TeamTask, base: str | None, *, name: str, choice: Choice
+    ) -> TaskStarter:
+        """Everything a task needs before it is taken: an agent that can run, and the clone with
+        the base as the remote has it now. The answer starts its room, once the hub gave it."""
+        if task.repo is None:
+            raise Problem(409, "no_repository", "say first which repository this task is about")
+        self.agent_config(choice)
+        try:
+            start = await worktrees.start_of_task(
+                folder,
+                task.repo,
+                base,
+                number=task.number,
+                title=task.title,
+                pushed=task.branch,
+            )
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+
+        async def begin(relay_on_request: bool) -> dict[str, object]:
+            try:
+                made = await worktrees.create_for_task(self._state, start, task.id)
+            except WorktreeError as error:
+                raise Problem(409, error.code, str(error)) from error
+            room = await self.start(
+                made.workspace,
+                task.title,
+                name=name,
+                choice=choice,
+                relay_on_request=relay_on_request,
+                organization=task.organization_id,
+                made=made,
+            )
+            branch = {"branch": start.branch, "base": start.base, "continued": start.continued}
+            return {**room, **branch}
+
+        return begin
 
     async def take_over(self, folder: Path, link: str, *, name: str) -> dict[str, object]:
         """Start a host here that takes over a room whose host was offered to this person, with
@@ -519,6 +560,13 @@ class Operations:
         except SessionBusy as error:
             raise _busy() from error
 
+    async def task_worktree(self, room: str) -> Worktree:
+        """The worktree of a session that was started for a task of a team."""
+        worktree = await self._worktree(room)
+        if not worktree.task:
+            raise Problem(409, "no_task", "this session was not started for a task of the team")
+        return worktree
+
     async def _worktree(self, room: str) -> Worktree:
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
         if worktree is None or worktree.discarded:
@@ -537,6 +585,7 @@ class Operations:
             "gone": standing.gone,
             # Said only when so: an app from before it reads the rest as it always did.
             **({"unknown": True} if standing.unknown else {}),
+            **({"task": worktree.task, "sent": standing.sent} if worktree.task else {}),
         }
 
     async def merge_worktree(self, room: str) -> dict[str, object]:

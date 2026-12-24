@@ -19,9 +19,16 @@ export {
   type ConnectorSearch,
   type NewConnector,
   type NewSkill,
+  type NewTask,
+  type NewTaskFile,
   type RoomChange,
   type RoomPublication,
+  type TaskChange,
+  type TaskChoice,
+  type TaskLinks,
+  type TaskQuery,
 } from "./operations";
+export { taskStart, type TaskStart } from "./taskStart";
 export {
   fetchHubTransport,
   HubError,
@@ -103,6 +110,21 @@ export type {
   RoomEntryRequestPage,
   RoomRequestEvent,
   RoomVisibility,
+  ProjectRepo,
+  TaskEvent,
+  TaskShelf,
+  TaskState,
+  TaskTrigger,
+  TaskWatch,
+  TaskWatchHook,
+  TaskWatchPage,
+  TaskWatchPut,
+  TaskWatchSaved,
+  TeamTask,
+  TeamTaskFile,
+  TeamTaskCounts,
+  TeamTaskInbox,
+  TeamTaskPage,
 } from "../protocol/hub";
 
 /** Plural itself: the author of its answers and the name people mention (ADR 0033). */

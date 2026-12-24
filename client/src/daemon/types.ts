@@ -1,3 +1,5 @@
+import type { TaskWatch, TaskWatchHook, TeamTask } from "../protocol/hub";
+
 export interface DaemonStatus {
   version: string;
   linked: boolean;
@@ -15,6 +17,91 @@ export interface SessionWorktree {
   base: string;
   /** The repository folder it was cut from: the session is listed with that folder's others. */
   repo: DaemonProject;
+  /** The team's task it was made for; `base` is then the remote's branch. */
+  task?: string;
+}
+
+/** Taking a team's task: the clone to work in, and the version of the text that was read. */
+export interface TakeOptions {
+  folder: string;
+  textVersion: number;
+  agent?: AgentChoice;
+  relayOnRequest?: boolean;
+}
+
+/** The room a taken task got, on a branch of its own. Its first prompt is still to be sent: `taskStart`. */
+export interface TakenTask extends StartedRoom {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The branch holds work somebody pushed for this task before. */
+  continued: boolean;
+}
+
+/** Events that now suggest tasks. `hook` is there when this person's `gh` could not tell GitHub: `page` is where to add it by hand. */
+export interface WatchedEvents {
+  watch: TaskWatch;
+  hook: (TaskWatchHook & { page: string }) | null;
+}
+
+/** What sending a session's task for review would push. Looking at it sends nothing. */
+export interface OutgoingTask {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The base as git names it in the session's folder, such as `origin/main`. */
+  upstream: string;
+  /** The subjects of the commits, oldest first; with a pull request, those it does not have yet. */
+  commits: string[];
+  /** Files that are committed first. */
+  uncommitted: string[];
+  /** Names that list; sending says which one was seen, and no other files are committed. */
+  files: string;
+  /** Whether a pull request can be opened from here, or only its page offered. */
+  opens: boolean;
+}
+
+/** A task that was sent for review. */
+export interface SentTask {
+  task: TeamTask;
+  pull_request: string | null;
+  /** The page to open the pull request on by hand; null for a repository that is not on GitHub. */
+  page: string | null;
+}
+
+/** What a reviewer wrote on a pull request and nobody resolved. Written by others: show it as text. */
+export interface PullRemark {
+  id: string;
+  author: string;
+  text: string;
+  url: string;
+  path: string | null;
+  line: number | null;
+}
+
+export interface FailedCheck {
+  name: string;
+  url: string | null;
+}
+
+/** How the pull request of a session's task stands on GitHub. */
+export interface PullStanding {
+  url: string;
+  number: number;
+  state: "open" | "closed" | "merged";
+  head: string;
+  /** `failed` only once nothing runs any more. */
+  checks: "none" | "running" | "failed" | "passed";
+  failed: FailedCheck[];
+  remarks: PullRemark[];
+  task: TeamTask;
+  /** The session's folder holds what was pushed and nothing else. */
+  as_pushed: boolean;
+}
+
+export interface CheckFailure extends FailedCheck {
+  /** The end of its log; null for a check that keeps it elsewhere. */
+  output: string | null;
 }
 
 /** A text file of the folder a session works in. */
@@ -33,6 +120,10 @@ export interface WorktreeStanding {
   base: string;
   /** Commits on its branch that the base does not have. */
   ahead: number;
+  /** Set for the work on a team's task: it goes to the others for review and is not merged here (ADR 0058). */
+  task?: string;
+  /** All of that is on the task's branch on the remote already; left out for a session with no task. */
+  sent?: boolean;
   /** Changes that are not committed yet. */
   dirty: boolean;
   /** Its folder is no longer there. */

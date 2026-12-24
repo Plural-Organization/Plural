@@ -51,6 +51,7 @@ from plural.protocol.models import (
     SkillView,
     Span,
     StepView,
+    TaskOrigin,
     TextSelection,
     ToolCallView,
     Usage,
@@ -450,6 +451,8 @@ class PromptAccepted(EventBase):
     via: str | None = None
     display: str | None = None
     client_request_id: str | None = None
+    # The words are a team's task, which the author read and took (ADR 0057).
+    task: TaskOrigin | None = None
 
 
 class RunStarted(EventBase):

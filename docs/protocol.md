@@ -31,14 +31,17 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
   list, change a role or billing role, remove or leave; `agent_writes_context` lets that member's
   agents write the channels' context without review (owner, or an admin as for sharing, ADR 0027);
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
-- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
-  it (owner or admin);
+- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, say its
+  `goal` and the `repos` its tasks are about, or archive it (owner or admin);
 - `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
   list (without codes), create and revoke invites (owner or admin);
 - `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
-- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub.
+- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
+- `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
+  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
+- `GET /v1/tasks/inbox` — what the caller's inbox shows of tasks, in every organization.
 
 Organization rules:
 
@@ -59,6 +62,83 @@ Organization rules:
 - Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
   publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
   channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Tasks (ADR 0057). Every member of the organization reads and adds them; anybody else gets `404`. On
+the public fake only so far:
+
+- A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
+  action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,
+  `ask_review`, `reviewed`,
+  `resume`, `done`, `drop`, `reopen`, `move`, `archive`, `restore`. One that does not fit the state is
+  `409 bad_state`.
+- `take` names the `text_version` the person read. `409 text_changed` when the title, text or
+  repository changed since, `409 already_taken` for the second of two, `409 waits` while a task named in
+  `after` is not done. Nothing takes a task but this request.
+- `PATCH` edits a task that is not closed, by any member, and names the `text_version` it started from.
+  Only the taker changes the links. `room_id` is taken only for the taker's own open room in the
+  channel, and is shown only while the room stays open to the channel.
+- A task nobody has taken is on the shelf `now` or `later`; a new one goes to `later` unless it is
+  offered to somebody or says `now`. What was left in `later` for 30 days is archived, unless another
+  task waits for it. `GET …/tasks?list=now|later|done|archived` reads one list, newest first, with
+  `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
+  `counts` are of the whole channel.
+- When a member leaves, what they had taken is open again.
+- `ask_review` (`to_account`, null to withdraw) names a colleague as the task's `reviewer`; only the taker
+  does it, while the task is in `review`, and not of themselves (`422 own_work`). `reviewed` is that
+  colleague's word that they looked; it clears `reviewer`, as leaving `review` does, and approves nothing.
+- `last_verb`, `last_by` and `last_at` say what was last done with a task. An edit, a link and `ask_review`
+  change none of them.
+- `GET /v1/tasks/inbox` answers `offered` and `reviews`, at most 100 each, and `news`, at most 20, the latest
+  first, archived channels left out. `offered` waits for the caller's answer and `reviews` for their look.
+  `news` are tasks the caller wrote or took that somebody else took, declined, gave back, sent for review,
+  looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
+  that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
+  that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
+- `via` names the assistant outside Plural a task was added from, as that app calls itself. The hub sets
+  it; a task made through these routes has none.
+- `files` are attachments of the task's channel (ADR 0026: at most 5 MB each), at most 10 a task, each with
+  who added it, when, and `made_by` `person` or `agent`. They are uploaded to the channel first and named in
+  `POST …/tasks` or `POST /v1/tasks/{task}/files` (`id`, `made_by`) by who uploaded them. Any member adds
+  one to a task that is not closed; `DELETE /v1/tasks/{task}/files/{attachment}` is for who added it, the
+  task's author, an owner or an admin. Neither changes `text_version`. `422 bad_attachment` (not in this
+  channel, or somebody else's), `409 attachment_sent` (already in a message, a page or a task),
+  `409 too_many_files`.
+- Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
+  optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
+  the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and
+  starts a private room in it (ADR 0058). Before the hub gave the task nothing is changed; when the room
+  does not start, the task is given back. The answer is the room with `task`, `branch`, `base` and
+  `continued`. The client then sends `task.start`.
+- Sending its work for review is the daemon's `POST /v1/sessions/{room}/review` (`title`, `text`, `files`;
+  the apps on this computer only). `GET` first shows what would go: `commits`, `uncommitted` and `files`,
+  which names that list; `commits` leaves out those the pull request has already, and `sent` of
+  `GET /v1/sessions/{room}/worktree` says that all of it is there. When the list is another one by then the answer is `409 files_changed`. It commits,
+  merges the base as the remote has it now, pushes the branch, opens a pull request with `gh` where it is
+  signed in, links both to the task and moves it to `review`. `409 conflicts`: nothing was pushed. The
+  answer has `task`, `pull_request` and `page`, where one is opened by hand. It may be sent again.
+- `GET /v1/sessions/{room}/pull-request` says how that pull request stands, read with the person's `gh`:
+  `state`, `head`, `checks` (`none`, `running`, `failed` once none runs, `passed`), `failed`, `remarks`
+  (threads and requests for changes that nobody resolved, without those the person answered last), the
+  `task`, and `as_pushed`, whether the session's folder holds just what was pushed. `GET
+  /v1/sessions/{room}/pull-request/failures` gives the end of the logs of the checks that failed. Both are
+  for the apps on this computer only. `409 no_pull_request`, `409 not_yours`, `503 github_unread`. The app
+  asks once a minute while it is open; it gives a failure to the agent as a prompt, sends the repair
+  through `review`, and closes the task (`done`) once its pull request is merged.
+- An owner or admin may have events on GitHub suggest tasks (ADR 0061). `PUT /v1/channels/{channel}/watches`
+  (`repo`, one of the channel's on GitHub; `checks`, `issues`, `label`, `language`) sets what one repository
+  suggests, and replaces what was asked before. Its answer has the `watch` and the `hook`: the `url`, `secret`
+  and `events` GitHub's webhook takes. The secret is in no other answer and stays the same when asked again.
+  `GET` on the same path lists the watches for every member, with `heard_at`, when GitHub last sent
+  something; `DELETE /v1/watches/{watch}` ends one, as taking the repository off the channel does.
+- What an event suggests is a `proposed` task on `now` with a `trigger`: `kind` (`check` or `issue`), `url`,
+  `label`, `by`, `outside`. Its `created_by` is who set the watch, but it is not listed as theirs and is
+  never news to them. Any member may `drop` it while it is `proposed`. It is `dropped` by the hub, with no
+  `last_verb`, when the check passes or the issue is closed, and archived when nobody answered for 30 days.
+- The apps on a computer set a watch with the daemon's `PUT /v1/channels/{channel}/watches`, which also adds
+  the webhook with the person's `gh`. The answer is the `watch` and `hook`: null when GitHub took it, else
+  what to add by hand, with the `page` for it. `DELETE /v1/channels/{channel}/watches/{watch}` removes both;
+  `disconnected` is false when the webhook stayed on GitHub. Both are for the apps on this computer only.
+- Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:
 
@@ -212,6 +292,8 @@ Lent agents: a participant (never the host) sends `helper.set` with `agent` (a l
 Questions to a lent agent: the `teammate` tool takes `kind`, `task` (the default) or `question`, and the kind travels in `DelegationView.kind`. A question is answered by reading only. The lender's client runs it in their own session with `prompt.submit` and `read_only: true`, which gives the run `Provenance.read_only`: every tool that is not read-only is denied before any rule, mode or approval. `read_only` is refused with a conflict while a run is going (joined to it, the limit would cover that run too) and where the prompt would wait as a proposal (approved, it would run without the limit). A lender may let questions through without being asked each time; that choice is kept in their client and is off until they turn it on. A task always waits for them.
 
 Sessions asking sessions: in a room shown in a channel, the agent's `ask_session` tool (asks the host by default) lists the other rooms of the organization from the hub, joins one with a room pass as the hub's member, and sends `peer.ask` (`text` up to 8,000 characters, `from_repo`). Only an organization member's connection may send it, one open ask per session. See ADR 0032. `SessionState.briefing_sharing` decides there too: `off` refuses, `ask` waits for the host's `peer.decide` (`request_id`, `allow`), `team` lets it straight in, except in `danger` permission mode, where the host always decides. `peer.asked` (`request`: `id`, `participant_id`, `name`, `from_repo`, `text`, `asked_at`) lives in `SessionState.peer_requests` until `peer.resolved` (`granted`, `decided_by`); an allowed ask becomes a follow-up prompt with `via` `session`, so that session's own rules apply to its agent, and when the run ends `peer.answered` (`to`, `text` of the run's last message, or `error`) goes back. All three go only to the host and the asking session. The asking tool streams the other session's tool calls into its own output and gives up after 30 minutes.
+
+A team's task (ADR 0057, proposed): `task.start` (host only: `task` with `id`, `number`, `title`, `text_version`, `author_name`, `written_by`; `text` up to 8,000 characters; `mode` `default`, `accept_edits`, `sandbox` or `auto`, never `danger`; optional `attachments`, up to 10 ids of files sent with `file.attach`; an optional `client_request_id`) is the first prompt of a room made for a task its host read and took. It is the host's own prompt (`Provenance.origin` `direct`), so the mode and the rules hold as for anything they type; `prompt.accepted.task` keeps whose words they were. A room where something was asked already answers `conflict`.
 
 Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, the item's `kind` (optional), an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. A `draft` of a `handoff` sets `Provenance.handoff`, and the agent is told to write a handoff note (the branch and whether it is pushed, what is done and left, how to check it) instead of a reply; it stays read-only. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
 

@@ -1,7 +1,7 @@
 // Reading what a read-only draft came to from the events of the room it ran in (ADR 0026).
 import type { Event } from "@plural/client";
 
-/** Follows the events of one draft: its prompt by the request id it was given, its run, and what the agent last said. */
+/** Follows the events of one draft, or of any prompt with a request id: its prompt by the request id it was given, its run, and what the agent last said. */
 export class DraftWatch {
   private prompt: string | null = null;
   private run: string | null = null;

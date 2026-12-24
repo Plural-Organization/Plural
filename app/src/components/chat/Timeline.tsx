@@ -30,6 +30,8 @@ import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
 import { useSmoothText } from "./smoothText";
 import { DocCard, OpenDoc } from "./DocCard";
+import { AddedTaskList } from "../hub/tasks/AgentTasks";
+import { addedTasks, ATTACH_FILES, CREATE_TASKS } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
@@ -469,7 +471,7 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "text-foreground", failed && "text-destructive-foreground")}>
-          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : verb(item.call.name, running)}
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : failed && item.call.name === CREATE_TASKS ? (addedTasks(item.output).length > 0 ? t("Added only some of the tasks") : t("No task was added")) : verb(item.call.name, running)}
         </span>
         {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
@@ -836,9 +838,9 @@ function isTeammate(item: FeedItem): boolean {
 }
 
 /** Calls that stand on their own line instead of folding into a block of work: someone else's
- * agent, a sub-agent, or the agent's question to a person. */
+ * agent, a sub-agent, the agent's question to a person, or tasks it added for the team. */
 function breaksWork(item: FeedItem): boolean {
-  return isTeammate(item) || (item.kind === "tool" && item.call.name === "ask_user");
+  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES));
 }
 
 /** A sub-agent on this computer: its critter, what it was asked, its steps while it works, and
@@ -934,6 +936,15 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />;
+      if (item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES) {
+        const added = item.status === "running" ? [] : addedTasks(item.output);
+        return (
+          <div key={item.id} className="flex flex-col gap-1.5">
+            <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
+            {added.length > 0 ? <AddedTaskList tasks={added} /> : null}
+          </div>
+        );
+      }
       return <TeammateRow key={item.id} item={item} />;
     case "chat":
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;

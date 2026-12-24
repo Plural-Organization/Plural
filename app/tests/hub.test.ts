@@ -132,6 +132,16 @@ test("what was sent is hidden for a poll when the hub fails, and for good only w
   expect(await sentList(listing, "a_new")).toEqual([]);
 });
 
+test("a hub without tasks offers none and is not asked again, and a failure is not taken for an answered offer", async () => {
+  const { tasksOf } = await import("../src/state/hub.ts");
+  const without = { taskInbox: vi.fn(() => Promise.resolve(null)) };
+  const none = { offered: [], reviews: [], news: [] };
+  expect(await tasksOf(without, "a_none")).toEqual(none);
+  expect(await tasksOf(without, "a_none")).toEqual(none);
+  expect(without.taskInbox).toHaveBeenCalledTimes(1);
+  await expect(tasksOf({ taskInbox: () => Promise.reject(new Error("502")) }, "a_some")).rejects.toThrow("502");
+});
+
 test("the hub is back when all that had no answer has one, not when something else gets through", async () => {
   const { hubAnswers } = await import("../src/state/hub.ts");
   const { report, snapshot } = await import("../src/state/problems.ts");

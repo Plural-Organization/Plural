@@ -79,6 +79,50 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing would be lost: every commit is on another branch and no file is left uncommitted. Files git ignores go with the folder. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## Putting a task in a channel
+
+Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
+
+### Files on a task
+
+A task holds up to 10 files of 5 MB each: a screenshot, a log, a mockup, a report. Add them in "New task" or in the task itself, by button, by drop or by paste, until the task is closed. Everybody in the organization can open them. Pictures, text, Markdown and HTML pages open inside Plural; the rest is downloaded. A page runs apart from Plural and cannot reach your data.
+
+Your agent can add files too: "attach the report to the task". You see their names and confirm, in every permission mode. They are marked as made by an agent. It does not send a file the session's rules keep from it, nor a text with a password or a key in it.
+
+When you take a task, its files go to your agent with it. They are marked as data from somebody else: only the task's text, which you read, counts as your request.
+
+### Preparing a task with your agent
+
+In "New task", write one line, choose the repository and press "Prepare with your agent". Your agent reads your clone of it in a session that can change nothing and stays on your computer. It asks up to three questions that only a person can answer, then writes what to do, when it is done and where to look. If the work is more than one pull request, it offers to split it into tasks that follow each other. You read the text and create the task; until then the team sees nothing. The session is deleted afterwards. This needs the desktop app.
+
+### A task offered to you
+
+When a colleague offers you a task, Plural makes a sound and shows a system alert, and the inbox in the title bar counts it. The task stays there until you answer: "Look and take" opens the whole text, and "Not now" puts it back in the channel's "Later" list. It also goes by itself when somebody else takes it. Alerts come only while Plural is open; Settings > Alerts turns them off.
+
+### Sending a task for review
+
+A session you took a task in shows "Send for review" on its Changes tab. The window lists the commits and the files that are not committed yet, with a title and a text you can change. Nothing leaves your computer before you press the button. Plural then commits those files, merges in the newest base, pushes the branch with your own git sign-in and opens the pull request with `gh`; without `gh` it offers the page to open it on. The repository's git hooks are not run, and nothing is pushed by force. When the base conflicts, nothing is pushed and you can ask the agent to resolve it. Later changes go to the same pull request with the same button (ADR 0058).
+
+In the same window you can name a colleague who should look at it. They hear a sound, and the work waits in their inbox with a link to the pull request until they press "I looked at it", which tells you. It does not approve the pull request on GitHub, and GitHub is not told whom you asked. To ask somebody later, or somebody else, open the task's menu in the channel.
+
+### Tasks from events on GitHub
+
+An owner or admin can let GitHub suggest tasks: in the channel's Tasks tab press "Events" and choose, for each repository, "A check failed on the main branch" and "A new issue" (all, or only those with a label). Plural adds the webhook with your `gh`, which needs admin rights on the repository. Without them the window shows the address and the secret, for an admin to add by hand.
+
+A suggestion stands under "Suggested" for the whole channel. **No agent starts on it by itself and it uses no tokens**: somebody accepts the task, and somebody takes it. "Not needed" removes it. A check gives one task until it is fixed; when it passes by itself, the suggestion goes away, and so does the one of an issue that was closed. Checks are those of GitHub Actions. The text of an issue is in the task only when somebody from the repository's team wrote it; from others there is the title and a link. A channel gets at most 30 suggestions a day (ADR 0061).
+
+### News of your tasks
+
+Under what waits for you, the inbox lists what others did in the last week with tasks you wrote or took: who took one, sent it for review, looked at it, gave it back or closed it. News make no sound and are not counted.
+
+### After it is sent
+
+While Plural is open, it looks once a minute at the pull request of each task you took on this computer. This needs the GitHub CLI signed in (`gh auth login`).
+
+- **A check failed:** the end of its log goes to the session that wrote the code. The agent repairs it, and Plural sends the repair to the same pull request. It tries twice, then a person has to look. The switch "Repair failed checks without asking" on the Changes tab turns this off. You get the change to look at instead of it being sent when somebody else in the session may write, when the agent made commits itself, and when it changed anything in `.github/`. In the danger zone, nothing is given to the agent.
+- **A colleague left a remark:** it shows on the Changes tab and in the inbox, and waits. "Let the agent do it" gives it to the agent; you look at the change and send it.
+- **It was merged:** the task closes by itself. A person merges it, never Plural.
+
 ## What the agent remembers
 
 Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.
@@ -249,7 +293,7 @@ What does not move: your model key, plugins and MCP servers (hers apply), your f
 
 ### Approvers
 
-When you step away, a run waits on a card only you can answer. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
 
 ## Permission modes
 

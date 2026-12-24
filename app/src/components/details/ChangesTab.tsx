@@ -82,12 +82,12 @@ const drafts = new Map<string, string>();
 /** What the agent is asked when a person presses Review: its review sub-agent reads the change and reports, and nothing is fixed until the person says so. */
 export const REVIEW_PROMPT = "Review the changes in this folder before they are merged: give the task to the review sub-agent, then report its findings as they are. Do not fix anything yet.";
 
-export function ChangesTab({ changes, running, onOpen, onReview, onSessionEnded }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onReview: () => void; onSessionEnded: () => void }) {
+export function ChangesTab({ changes, running, said, onOpen, onAsk, onSessionEnded }: { changes: Changes; running: boolean; /** The agent's last answer. */ said: string; onOpen: (file: string | null, commit: string | null) => void; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSessionEnded: () => void }) {
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex min-h-full flex-col">
-      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
+      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} said={said} onAsk={onAsk} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
           <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />
@@ -98,7 +98,7 @@ export function ChangesTab({ changes, running, onOpen, onReview, onSessionEnded 
       ) : !status.repo ? (
         <NoRepository onCheck={changes.refresh} />
       ) : (
-        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} onReview={onReview} />
+        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} onReview={() => onAsk(REVIEW_PROMPT)} />
       )}
     </div>
   );
@@ -254,12 +254,12 @@ function RepositoryChanges({ changes, active, status, running, onOpen, onReview 
         </div>
       ) : (
         <>
-          <div className="mb-1 flex items-center justify-between gap-2 px-1">
-            <p className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 px-1">
+            <p className="flex shrink-0 items-center gap-2 text-xs font-medium whitespace-nowrap text-muted-foreground">
               <span>{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span>
-              <DiffStats added={totals.added} removed={totals.removed} />
+              <DiffStats added={totals.added} removed={totals.removed} bar={false} />
             </p>
-            <span className="flex shrink-0 items-center">
+            <span className="ms-auto flex shrink-0 items-center">
               <Button size="icon-xs" variant="ghost-muted" disabled={busy !== null || conflicts > 0} aria-label={t("Stash")} title={t("Put every change aside, under the commit message if there is one")} onClick={() => moveFiles("stash", () => shell().gitStash(room, repo, message))}>
                 {busy === "stash" ? <Spinner /> : <ArchiveIcon />}
               </Button>

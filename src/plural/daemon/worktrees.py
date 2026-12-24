@@ -4,9 +4,13 @@ The daemon makes the worktree before it starts the host, on a branch cut from wh
 has checked out, and keeps a note beside it saying where it came from. The session then works
 there like in any folder; its work reaches the repository when the person merges it, and goes
 away when they discard it. Nothing here deletes work that is not merged unless asked to.
+
+A task of a team (ADR 0058) is cut from the remote's branch instead, as it is there now, and its
+work goes to the others for review and not into the person's folder.
 """
 
 import asyncio
+import hashlib
 import json
 import re
 import secrets
@@ -17,6 +21,7 @@ from pathlib import Path
 from typing import Final
 from weakref import WeakValueDictionary
 
+from plural.host.repo import repo_id_from_remote
 from plural.security import git as safe_git
 from plural.security.paths import real_path
 from plural.security.private import owner_only
@@ -28,9 +33,17 @@ BRANCH_PREFIX: Final = "plural/"
 GIT_TIMEOUT_S: Final = 60.0
 # Writing out a large repository. The app waits three minutes for the folder and its host.
 CHECKOUT_TIMEOUT_S: Final = 110.0
+FETCH_TIMEOUT_S: Final = 90.0
 _HEADS: Final = "refs/heads/"
+_REMOTES: Final = "refs/remotes/"
 NAMED: Final = 3
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# What a task's title gives its branch: enough to tell it by.
+BRANCH_WORDS: Final = 5
+BRANCH_WORDS_CHARS: Final = 40
+MAX_SUFFIX: Final = 50
+# A sign-in written into a remote's address, which git repeats when it complains.
+_IN_ADDRESS: Final = re.compile(r"(?<=://)[^/@\s]+@")
 # One merge at a time in a repository: two sessions may be merged at once.
 _merging: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -55,6 +68,10 @@ class Worktree:
     discarded: bool = False
     """Thrown away by the person. The note stays for the chats that are left: they are still
     listed with the project."""
+    remote: str = ""
+    """The remote whose branch `base` is, for a team's task; empty for a branch of the folder."""
+    task: str = ""
+    """The task of a team it was made for."""
 
     @property
     def workspace(self) -> Path:
@@ -68,7 +85,37 @@ class Worktree:
     @property
     def base_ref(self) -> str:
         """The base for git to look up: no tag or option can be meant by it."""
+        if self.remote:
+            return f"{_REMOTES}{self.remote}/{self.base}"
         return self.base if _COMMIT.fullmatch(self.base) else f"{_HEADS}{self.base}"
+
+
+@dataclass(frozen=True, slots=True)
+class Start:
+    """Where the work on a task begins: read from the remote, with nothing made yet."""
+
+    repo: Path
+    remote: str
+    base: str
+    branch: str
+    head: str
+    continued: bool = False
+    """The branch was on the remote already, from whoever had the task before."""
+
+
+@dataclass(frozen=True, slots=True)
+class Outgoing:
+    """What sending a task's work for review would show the others."""
+
+    commits: tuple[str, ...]
+    """The subjects of the commits the base does not have, oldest first."""
+    uncommitted: tuple[str, ...]
+    """Files that would be committed first."""
+
+    @property
+    def files(self) -> str:
+        """Names the list of files, for a sending to say which one the person saw."""
+        return hashlib.sha256("\0".join(self.uncommitted).encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +128,8 @@ class Standing:
     gone: bool = False
     unknown: bool = False
     """The base is gone, or git could not say: nothing here may be taken for merged."""
+    sent: bool = False
+    """A task's branch is on the remote with all of it, as far as was last seen there."""
 
     @property
     def unmerged(self) -> bool:
@@ -94,22 +143,22 @@ async def git(folder: Path | str, *args: str) -> tuple[int, str, str]:
 
 
 async def _whole(
-    folder: Path | str, *args: str, timeout: float = GIT_TIMEOUT_S
+    folder: Path | str, *args: str, timeout: float = GIT_TIMEOUT_S, remote: bool = False
 ) -> tuple[int, str, str]:
     """Without the repository's hooks: they are the person's programs, and run when the person
     commits, not when the daemon does."""
     try:
-        return await safe_git.git(folder, *args, timeout=timeout)
+        return await safe_git.git(folder, *args, timeout=timeout, remote=remote)
     except TimeoutError:
         raise WorktreeError("git_timeout", f"git {args[0]} took too long") from None
     except OSError as error:
         raise WorktreeError("no_git", "git is not installed on this computer") from error
 
 
-async def _refuse_programs(repo: Path | str) -> None:
+async def _refuse_programs(repo: Path | str, *, remote: bool = False) -> None:
     """Files are written and merged here through the filters and drivers the repository's config
     names, and a project may have come from somebody else with that config."""
-    found = await safe_git.programs(repo, timeout=GIT_TIMEOUT_S)
+    found = await safe_git.programs(repo, timeout=GIT_TIMEOUT_S, remote=remote)
     if found:
         raise WorktreeError(
             "runs_programs",
@@ -186,18 +235,27 @@ async def create(state: Path, folder: Path) -> Worktree:
     base = await _checked_out(repo)
     tag = secrets.token_hex(4)
     path = state / ROOT / f"{repo.name}-{tag}"
-    # Git keeps branches as files: beside one named "plural" there is no room for "plural/…".
-    taken = await _resolves(repo, f"{_HEADS}{BRANCH_PREFIX.rstrip('/')}")
-    branch = f"{BRANCH_PREFIX.replace('/', '-') if taken else BRANCH_PREFIX}{tag}"
-    await asyncio.to_thread(_private_dir, path.parent)
     made = Worktree(
         path=str(path),
         repo=str(repo),
-        branch=branch,
+        branch=f"{await _prefix(repo)}{tag}",
         base=base or head,
         inside=await asyncio.to_thread(_inside, repo, folder),
     )
-    add = ("worktree", "add", "--no-checkout", "-b", branch, str(path), head)
+    return await _add(state, made, head)
+
+
+async def _prefix(repo: Path) -> str:
+    # Git keeps branches as files: beside one named "plural" there is no room for "plural/…".
+    taken = await _resolves(repo, f"{_HEADS}{BRANCH_PREFIX.rstrip('/')}")
+    return BRANCH_PREFIX.replace("/", "-") if taken else BRANCH_PREFIX
+
+
+async def _add(state: Path, made: Worktree, head: str) -> Worktree:
+    """Has git make the worktree with its branch at `head`, or leaves nothing of it behind."""
+    repo, path = Path(made.repo), Path(made.path)
+    await asyncio.to_thread(_private_dir, path.parent)
+    add = ("worktree", "add", "--no-checkout", "-b", made.branch, str(path), head)
     write = ("checkout", "--force", "--quiet", "--no-recurse-submodules")
     try:
         await _must(repo, "worktree_failed", *add)
@@ -216,6 +274,103 @@ async def create(state: Path, folder: Path) -> Worktree:
         await undo(state, made)
         raise
     return made
+
+
+async def start_of_task(
+    folder: Path, repo_id: str, base: str | None, *, number: int, title: str, pushed: str | None
+) -> Start:
+    """Where a task's work begins in the person's clone: at the base as the remote has it now, or
+    at the branch somebody `pushed` for it before. Fetches, and changes nothing the person sees."""
+    status, top, _ = await git(folder, "rev-parse", "--show-toplevel")
+    if status != 0:
+        raise WorktreeError("not_a_repository", "a worktree needs a git repository")
+    repo = Path(top)
+    await _refuse_programs(repo, remote=True)
+    remote = await _remote_named(repo, repo_id)
+    prefix = await _prefix(repo)
+    wanted = f"{prefix}t{number}"
+    asked = ("HEAD", f"{_HEADS}{wanted}*", *((f"{_HEADS}{pushed}",) if pushed else ()))
+    listed = await _reach(repo, "ls-remote", "--symref", "--", remote, *asked)
+    there = set[str]()
+    for line in listed.splitlines():
+        value, _, ref = line.partition("\t")
+        if ref == "HEAD" and value.startswith("ref: ") and base is None:
+            base = value.removeprefix("ref: ").removeprefix(_HEADS)
+        elif ref.startswith(_HEADS):
+            there.add(ref.removeprefix(_HEADS))
+    if base is None:
+        raise WorktreeError("no_base", f"{repo_id} does not say which branch is its main one")
+    continued = pushed is not None and pushed in there
+    names = [base, pushed] if continued and pushed is not None else [base]
+    await _fetch(repo, remote, *names)
+    tip = f"{_REMOTES}{remote}/{names[-1]}^{{commit}}"
+    head = await _must(repo, "git_failed", "rev-parse", "--verify", tip)
+    branch = pushed if continued and pushed is not None else f"{wanted}{_words(title)}"
+    return Start(
+        repo=repo,
+        remote=remote,
+        base=base,
+        # The branch that is gone on with keeps its name; any other never takes one that is used.
+        branch=await _free_name(repo, branch, there - {pushed} if continued else there),
+        head=head,
+        continued=continued,
+    )
+
+
+async def create_for_task(state: Path, start: Start, task: str) -> Worktree:
+    """The worktree a task is worked on in, at the root of its repository."""
+    made = Worktree(
+        path=str(state / ROOT / f"{start.repo.name}-{secrets.token_hex(4)}"),
+        repo=str(start.repo),
+        branch=start.branch,
+        base=start.base,
+        remote=start.remote,
+        task=task,
+    )
+    if await _resolves(start.repo, f"{_HEADS}{start.branch}"):
+        # Taken since it was chosen: what is undone below would be somebody's branch.
+        raise WorktreeError("branch_exists", f"there is a branch {start.branch} already")
+    return await _add(state, made, start.head)
+
+
+async def _remote_named(repo: Path, repo_id: str) -> str:
+    """The remote that is `repo_id`: `origin` first, but a person who works from a fork has the
+    team's repository under another name."""
+    names = (await _must(repo, "git_failed", "remote")).splitlines()
+    for name in sorted(names, key=lambda name: name != "origin"):
+        _, url, _ = await git(repo, "config", "--get", f"remote.{name}.url")
+        if repo_id_from_remote(url) == repo_id:
+            return name
+    raise WorktreeError("other_repository", f"none of this folder's remotes is {repo_id}")
+
+
+async def _fetch(repo: Path, remote: str, *branches: str) -> None:
+    refs = [f"+{_HEADS}{name}:{_REMOTES}{remote}/{name}" for name in branches]
+    quietly = ("--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head")
+    await _reach(repo, "fetch", *quietly, "--no-auto-maintenance", "--", remote, *refs)
+
+
+async def _reach(repo: Path, *args: str) -> str:
+    status, out, err = await _whole(repo, *args, timeout=FETCH_TIMEOUT_S, remote=True)
+    if status != 0:
+        said = _IN_ADDRESS.sub("", _last_line(err))
+        raise WorktreeError("remote_failed", said or f"git {args[0]} failed")
+    return out
+
+
+def _words(title: str) -> str:
+    """A title as the end of a branch's name; nothing for one with no letters git tools agree on."""
+    words = re.findall(r"[a-z0-9]+", title.lower())[:BRANCH_WORDS]
+    said = "-".join(words)[:BRANCH_WORDS_CHARS].rstrip("-")
+    return f"-{said}" if said else ""
+
+
+async def _free_name(repo: Path, branch: str, there: set[str]) -> str:
+    for n in range(1, MAX_SUFFIX + 1):
+        name = branch if n == 1 else f"{branch}-{n}"
+        if name not in there and not await _resolves(repo, f"{_HEADS}{name}"):
+            return name
+    raise WorktreeError("no_branch_name", f"there are too many branches named {branch}")
 
 
 async def undo(state: Path, worktree: Worktree) -> None:
@@ -243,7 +398,7 @@ def _write_note(path: Path, worktree: Worktree) -> None:
     with path.open("w", encoding="utf-8") as file:
         owner_only(file.fileno())
         # Said only when so: a version from before it takes no note with a field it does not know.
-        known = {key: value for key, value in asdict(worktree).items() if value is not False}
+        known = {key: value for key, value in asdict(worktree).items() if value or key == "inside"}
         json.dump(known, file, indent=2)
 
 
@@ -288,7 +443,19 @@ async def standing(worktree: Worktree) -> Standing:
     except WorktreeError:
         # An app that does not know `unknown` is told there is something to lose.
         return Standing(ahead=0, dirty=True, gone=gone, unknown=True)
-    return Standing(ahead=ahead, dirty=dirty, gone=gone, unknown=not based)
+    sent = not dirty and not gone and await _sent(worktree)
+    return Standing(ahead=ahead, dirty=dirty, gone=gone, unknown=not based, sent=sent)
+
+
+def _pushed(worktree: Worktree) -> str:
+    """The task's branch as the remote had it when git last pushed or fetched."""
+    return f"refs/remotes/{worktree.remote}/{worktree.branch}"
+
+
+async def _sent(worktree: Worktree) -> bool:
+    if not worktree.task or not await _resolves(worktree.repo, _pushed(worktree)):
+        return False
+    return await _commits(worktree, _pushed(worktree)) == 0
 
 
 async def merge(worktree: Worktree, message: str) -> int:
@@ -312,13 +479,18 @@ async def merge(worktree: Worktree, message: str) -> int:
                     " are not merged: switch it back to that branch first",
                 )
             raise WorktreeError("nothing_to_merge", "the session changed nothing yet")
-        await _bring(worktree, head)
+        branch = await _checked_out(worktree.path) or worktree.branch
+        await _bring(worktree.repo, head, f"Merge branch '{branch}'", named=worktree.base)
     return ahead
 
 
 async def _check_mergeable(worktree: Worktree) -> None:
     """Refuses what cannot be merged as it is, before anything is committed."""
     repo, base = worktree.repo, worktree.base
+    if worktree.task:
+        raise WorktreeError(
+            "team_task", "this is a task of the team: its work goes to them for review"
+        )
     await _refuse_programs(repo)
     if not await asyncio.to_thread(Path(worktree.path).is_dir):
         raise WorktreeError("worktree_gone", "the session's folder is gone")
@@ -341,6 +513,10 @@ async def _check_mergeable(worktree: Worktree) -> None:
             "other_branch",
             f"the repository is on {current or 'no branch'}: switch it to {base} first",
         )
+    await _refuse_nested(worktree)
+
+
+async def _refuse_nested(worktree: Worktree) -> None:
     new = await _must(
         worktree.path, "git_failed", "ls-files", "--others", "--exclude-standard", "-z"
     )
@@ -348,19 +524,20 @@ async def _check_mergeable(worktree: Worktree) -> None:
     if nested := [name.rstrip("/") for name in new.split("\0") if name.endswith("/")]:
         raise WorktreeError(
             "nested_repository",
-            f"a repository was made inside the worktree, and its files would not be merged:"
+            f"a repository was made inside the worktree, and its files would be left out:"
             f" {_named(nested)}. Move it out, or remove its .git",
         )
 
 
-async def _bring(worktree: Worktree, head: str) -> None:
-    """Merge one commit into what the repository has checked out, or leave it as it was."""
-    repo = worktree.repo
-    branch = await _checked_out(worktree.path) or worktree.branch
+async def _bring(
+    repo: Path | str, head: str, message: str, *, named: str, conflict: str = "merge_refused"
+) -> None:
+    """Merge one commit into what a folder has checked out, or leave the folder as it was. `named`
+    is the base of the two, for the person to read."""
     # Said in full: the repository's config may ask for a merge that is not committed.
-    how = ("--commit", "--no-squash", "--no-edit", "-m", f"Merge branch '{branch}'")
+    how = ("--commit", "--no-squash", "--no-edit", "-m", message)
     failed: BaseException | None = None
-    err = ""
+    code, err = "merge_refused", ""
     try:
         status, _, err = await _whole(repo, "merge", *how, head)
         if status == 0:
@@ -373,14 +550,101 @@ async def _bring(worktree: Worktree, head: str) -> None:
         _, conflicts, _ = await git(repo, "diff", "--name-only", "--diff-filter=U", "-z")
         await git(repo, "merge", "--abort")
         if conflicts:
-            err = f"it conflicts with {worktree.base} in {_named(conflicts.split('\0'))}"
+            code = conflict
+            err = f"it conflicts with {named} in {_named(conflicts.split('\0'))}"
     elif in_the_way := [line.strip() for line in err.splitlines() if line.startswith("\t")]:
         # Git names the files between its own words, which may be in any language.
         err = f"files in the repository that are not committed are in the way: {_named(in_the_way)}"
     raise failed or WorktreeError(
-        "merge_refused",
-        _last_line(err) or f"{branch} does not merge into {worktree.base} as it is",
+        code, _last_line(err) or f"it does not merge with {named} as it is"
     )
+
+
+def _checked_task(worktree: Worktree) -> Worktree:
+    if not worktree.task:
+        raise WorktreeError("no_task", "this session was not started for a task of the team")
+    if not Path(worktree.path).is_dir():
+        raise WorktreeError("worktree_gone", "the session's folder is gone")
+    return worktree
+
+
+async def outgoing(worktree: Worktree, *, again: bool = False) -> Outgoing:
+    """Looks only, and reaches no remote: the base is as it was last fetched. When it goes `again`
+    to a pull request, the commits that are there already are left out."""
+    await asyncio.to_thread(_checked_task, worktree)
+    besides = [worktree.base_ref]
+    if again and await _resolves(worktree.repo, _pushed(worktree)):
+        besides.append(_pushed(worktree))
+    said = ("log", "--reverse", "--no-merges", "--format=%s", "HEAD", "--not", *besides)
+    commits = await _must(worktree.path, "git_failed", *said)
+    changed = ("diff", "--name-only", "-z", "HEAD")
+    new = ("ls-files", "--others", "--exclude-standard", "-z")
+    files = [await _must(worktree.path, "git_failed", *ask) for ask in (changed, new)]
+    return Outgoing(
+        commits=tuple(line for line in commits.splitlines() if line),
+        uncommitted=tuple(sorted({name for part in files for name in part.split("\0") if name})),
+    )
+
+
+async def head(worktree: Worktree) -> tuple[str, bool]:
+    """The commit a task's worktree is at, and whether something in it is not committed."""
+    await asyncio.to_thread(_checked_task, worktree)
+    at = await _must(worktree.path, "git_failed", "rev-parse", "--verify", "HEAD")
+    return at, await _dirty(worktree)
+
+
+async def send(worktree: Worktree, repo_id: str, *, message: str, files: str) -> None:
+    """Brings a task's branch up to its base as the remote has it now, and pushes it there with
+    the person's own sign-in, never by force. What is not committed is committed first, when it is
+    the `files` the person saw. On a conflict nothing is pushed, and the branch is as it was."""
+    await asyncio.to_thread(_checked_task, worktree)
+    path, branch = worktree.path, worktree.branch
+    async with _merging.setdefault(worktree.repo, asyncio.Lock()):
+        await _refuse_programs(path, remote=True)
+        await _check_remote(worktree, repo_id)
+        if await _resolves(path, "MERGE_HEAD"):
+            raise WorktreeError(
+                "merge_unfinished", "the session is in the middle of a merge of its own"
+            )
+        if (current := await _checked_out(path)) != branch:
+            raise WorktreeError(
+                "other_branch",
+                f"the session is on {current or 'no branch'}: switch it back to {branch} first",
+            )
+        if await _dirty(worktree):
+            if (await outgoing(worktree)).files != files:
+                raise WorktreeError(
+                    "files_changed", "the files have changed since you looked: look again first"
+                )
+            await _refuse_nested(worktree)
+            await _must(path, "commit_failed", "add", "-A")
+            await _must(path, "commit_failed", "commit", "-m", message)
+        await _fetch(Path(worktree.repo), worktree.remote, worktree.base)
+        base = await _must(path, "git_failed", "rev-parse", "--verify", worktree.base_ref)
+        if await _must(path, "git_failed", "rev-list", "--count", "HEAD", "--not", base) == "0":
+            raise WorktreeError("nothing_to_review", "the session changed nothing yet")
+        named = worktree.base
+        message = f"Merge branch '{named}' into {branch}"
+        await _bring(path, base, message, named=named, conflict="conflicts")
+        # Whatever the config adds to a push is left out: this branch goes, and nothing with it.
+        plain = ("--no-follow-tags", "--no-signed", "--recurse-submodules=no", "--quiet")
+        ref = f"{_HEADS}{branch}:{_HEADS}{branch}"
+        await _reach(Path(path), "push", *plain, "--", worktree.remote, ref)
+
+
+async def _check_remote(worktree: Worktree, repo_id: str) -> None:
+    """The remote may have been pointed elsewhere since the task was taken, or push to a place it
+    does not fetch from: the work goes to the task's repository and nowhere else."""
+    for key in ("url", "pushurl"):
+        name = f"remote.{worktree.remote}.{key}"
+        _, urls, _ = await git(worktree.repo, "config", "--get-all", name)
+        found = urls.splitlines()
+        if any(repo_id_from_remote(url) != repo_id for url in found) or (
+            key == "url" and not found
+        ):
+            raise WorktreeError(
+                "other_repository", f"{worktree.remote} is not only {repo_id} any more"
+            )
 
 
 def _named(files: list[str]) -> str:

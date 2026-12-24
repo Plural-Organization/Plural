@@ -3571,7 +3571,8 @@
           "attachments": [],
           "via": null,
           "display": null,
-          "client_request_id": null
+          "client_request_id": null,
+          "task": null
         }
       },
       "state": {
@@ -3838,7 +3839,8 @@
           "attachments": [],
           "via": null,
           "display": null,
-          "client_request_id": null
+          "client_request_id": null,
+          "task": null
         }
       },
       "state": {
@@ -3999,7 +4001,8 @@
           "attachments": [],
           "via": null,
           "display": null,
-          "client_request_id": null
+          "client_request_id": null,
+          "task": null
         }
       },
       "state": {
@@ -10715,7 +10718,8 @@
           "attachments": [],
           "via": null,
           "display": null,
-          "client_request_id": null
+          "client_request_id": null,
+          "task": null
         }
       },
       "state": {

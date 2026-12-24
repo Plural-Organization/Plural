@@ -138,24 +138,42 @@ export function squeeze(levels: number[], steps: number): number[] {
 }
 
 const loaded = new Map<string, Promise<string>>();
+// What may stand at an address of the app: a page or a drawing opened there would run its scripts as the app.
+const HARMLESS = /^(image\/(png|jpeg|gif|webp)|audio\/[a-z0-9.+-]+)$/i;
 
 /** A local address for an attachment's bytes, fetched once per window. */
+function addressOf(id: string): Promise<string> {
+  let found = loaded.get(id);
+  if (found === undefined) {
+    found = hub()
+      .attachment(id)
+      .then(({ mime, data }) => {
+        const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+        return URL.createObjectURL(new Blob([bytes], { type: HARMLESS.test(mime) ? mime : "application/octet-stream" }));
+      });
+    found.catch(() => loaded.delete(id));
+    loaded.set(id, found);
+  }
+  return found;
+}
+
+export async function attachmentBytes(id: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetch(await addressOf(id))).arrayBuffer());
+}
+
+/** Downloads it under its own name. */
+export async function saveAttachment(id: string, name: string): Promise<void> {
+  const link = document.createElement("a");
+  link.href = await addressOf(id);
+  link.download = name;
+  link.click();
+}
+
 export function useAttachment(id: string): { url: string | null; error: boolean } {
   const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
   useEffect(() => {
     let alive = true;
-    let found = loaded.get(id);
-    if (found === undefined) {
-      found = hub()
-        .attachment(id)
-        .then(({ mime, data }) => {
-          const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-          return URL.createObjectURL(new Blob([bytes], { type: mime }));
-        });
-      found.catch(() => loaded.delete(id));
-      loaded.set(id, found);
-    }
-    found.then(
+    addressOf(id).then(
       (url) => alive && setState({ url, error: false }),
       () => alive && setState({ url: null, error: true }),
     );

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 from pathlib import Path
 
 from plural.agent.context.context import ContextBuilder
@@ -10,7 +11,7 @@ from plural.agent.loop.messages import UserTurn
 from plural.agent.providers.base import LLMProvider
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
-from plural.agent.tools.base import ToolCtx
+from plural.agent.tools.base import Tool, ToolCtx
 from plural.agent.tools.registry import builtin_tools
 from plural.core.provenance import direct, from_proposal, is_guest_originated
 from plural.host.system import UlidGenerator
@@ -71,11 +72,15 @@ def make_loop(
     helper: LLMProvider | None = None,
     hooks: LoopHooks | None = None,
     context: ContextBuilder | None = None,
+    extra: Sequence[Tool] = (),
 ) -> AgentLoop:
     (tmp_path / "a.txt").write_text("alpha\n")
+    tools = builtin_tools()
+    for tool in extra:
+        tools.register(tool)
     return AgentLoop(
         provider=provider,
-        tools=builtin_tools(),
+        tools=tools,
         gate=gate,
         context=context or ContextBuilder(),
         tool_ctx=ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend()),
