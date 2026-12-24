@@ -7,8 +7,7 @@ import { t } from "~/i18n";
 import { storyText, type Story } from "~/lib/chapters";
 import { daemon, reason } from "~/platform";
 import { hub } from "~/state/hub";
-import { storyOf } from "~/state/story";
-import { forTask } from "~/state/taskReading";
+import { shareStory, storyNow } from "~/state/story";
 import { Pick } from "../hub/tasks/parts";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -107,6 +106,8 @@ function Listed({ title, icon, items, mono = false }: { title: string; icon: Rea
 
 export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: string; /** The agent's last answer. */ said: string; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSent: () => void; onClose: () => void }) {
   const [outgoing, setOutgoing] = useState<OutgoingTask | null>(null);
+  // Undefined until it is known to be of the code as it is now.
+  const [story, setStory] = useState<Story | null>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [sent, setSent] = useState<SentTask | null>(null);
@@ -126,6 +127,18 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
     };
   }, [room]);
 
+  const first = outgoing === null ? null : outgoing.task.pull_request == null;
+  useEffect(() => {
+    if (first === null) return;
+    // Only a new pull request takes its words from the story.
+    if (!first) return setStory(null);
+    let current = true;
+    storyNow(room).then((found) => current && setStory(found), () => current && setStory(null));
+    return () => {
+      current = false;
+    };
+  }, [room, first]);
+
   const organization = outgoing?.task.organization_id;
   const me = outgoing?.task.taken_by;
   useEffect(() => {
@@ -144,9 +157,7 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
     setFailure(null);
     try {
       const done = await daemon().sendTask(room, { title, text, files: outgoing.files });
-      // Whoever looks at it reads the same chapters; without them it is read by file.
-      const story = storyOf(room);
-      if (story !== null) await hub().tellTask(done.task.id, forTask(story)).catch(() => undefined);
+      await shareStory(room, done.task.id);
       // The work is sent whatever comes of asking somebody.
       if (colleagues.length > 0 && done.task.state === "review" && reviewer !== (done.task.reviewer ?? null)) {
         await hub().actOnTask(done.task.id, { verb: "ask_review", toAccount: reviewer }, crypto.randomUUID()).catch((error: unknown) => setUnasked(t("Nobody was asked to look at it: {reason}", { reason: t(reason(error)) })));
@@ -192,10 +203,10 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
               </Button>
             ) : null}
           </DialogFooter>
-        ) : outgoing === null ? (
-          <DialogPanel>{failure === null ? <div className="flex justify-center py-6 text-muted-foreground"><Spinner /></div> : <p role="alert" className="text-sm text-destructive-foreground">{failure.text}</p>}</DialogPanel>
+        ) : outgoing === null || story === undefined ? (
+          <DialogPanel>{failure === null ? <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground" role="status"><Spinner />{outgoing === null ? null : t("Bringing the chapters up to date…")}</div> : <p role="alert" className="text-sm text-destructive-foreground">{failure.text}</p>}</DialogPanel>
         ) : (
-          <ReviewForm outgoing={outgoing} said={said} story={storyOf(room)} colleagues={colleagues} busy={busy} failure={failure} onSend={(title, text, reviewer) => void send(title, text, reviewer)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
+          <ReviewForm outgoing={outgoing} said={said} story={story} colleagues={colleagues} busy={busy} failure={failure} onSend={(title, text, reviewer) => void send(title, text, reviewer)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
         )}
       </DialogPopup>
     </Dialog>

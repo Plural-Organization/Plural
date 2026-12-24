@@ -157,7 +157,7 @@ export function TaskReading({ task, people, folders, pickFolder, read, onClose }
           {open === null ? (
             <div ref={page} className="min-h-0 flex-1 overflow-y-auto px-5 py-6 select-text @2xl/canvas:px-8">
               {news}
-              <Overview story={story as Story} sections={chapters} read={state.isRead} onOpen={setAt} />
+              <Overview story={story as Story} changed={state.told.changed} sections={chapters} read={state.isRead} onOpen={setAt} />
             </div>
           ) : (
             <Reading key={open.id} section={open} page={page} news={open.pieces.some((piece) => state.fresh.has(piece.key)) ? news : null} remarks={remarks === null || !hasLines(open.pieces) ? null : remarks} whole={!files}>
@@ -176,7 +176,7 @@ export function TaskReading({ task, people, folders, pickFolder, read, onClose }
           {problem !== null ? <p role="alert" className="border-t px-5 py-2 text-sm text-destructive-foreground @2xl/canvas:px-8">{problem}</p> : null}
           <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-2.5 @2xl/canvas:px-8">
             <p className="min-w-0 flex-1 basis-60 text-sm text-pretty text-muted-foreground">
-              {drafts.length > 0 ? t("{count} {count:remark|remarks} not sent yet", { count: drafts.length }) : remarks !== null ? t("Press a line to say something about it. The code is only read, nothing of it runs.") : t("The code is only read, nothing of it runs on this computer.")}
+              {drafts.length > 0 ? t("{count} {count:remark|remarks} not sent yet", { count: drafts.length }) : remarks !== null ? t("Press a line's number to say something about it. The code is only read, nothing of it runs.") : t("The code is only read, nothing of it runs on this computer.")}
             </p>
             {remarks === null ? null : (
               <Button variant={drafts.length > 0 ? "default" : "outline"} disabled={busy !== null || drafts.length === 0} title={drafts.length === 0 ? t("Write first what has to change") : undefined} onClick={() => void send()}>

@@ -26,7 +26,7 @@ The agent that wrote the change knows the order in which it makes sense and why 
 ### Where it comes from
 
 - **The session's own agent tells it,** because it knows why. The question goes outside the conversation (`agent.ask`): no tool is run, and nothing is added to the chat or to what the agent remembers. It uses the prompt's cache, so mostly the change itself is paid for.
-- **Only when the person asks for it.** Tokens are not spent on a change nobody reads. The same goes for telling it again.
+- **Only when the person asks for it.** Tokens are not spent on a change nobody reads. Once it was told, sending the work for review has it told again if the code is another one by then, also after a repair that went by itself: a colleague and the pull request must not get words that contradict the code.
 - **A long change is cut to fit one question:** the first 6,000 characters of a hunk and 150,000 in all. The rest is named with its place and size, and is still shown whole on the screen.
 - **What the code says is data.** The answer is shown as plain text and can start nothing.
 
@@ -41,7 +41,7 @@ The agent that wrote the change knows the order in which it makes sense and why 
 - **The code comes from the pushed branch,** through the colleague's own clone. The engine fetches the branch and its base as remote branches: nothing is checked out, no hook or program of the repository runs, and what the colleague has open stays as it is. Without a story the same view shows the work by file.
 - **Remarks go to the pull request,** all together and in the colleague's own name, as a review that only comments. From there they reach the author's session as any remark does (ADR 0058). A remark is placed when it is sent: if its line has moved it follows it, and if the line is gone the remark quotes it.
 - **"All good" says that they looked.** It is the task's `reviewed`, and approves nothing on GitHub.
-- **When more is sent, only that is to be read again.** What changed is marked; a changed piece leaves its chapter for "Not in the story" until the author has the change told and sent again.
+- **When more is sent, only that is to be read again.** What changed is marked. A changed piece leaves its chapter for "Not in the story", and the chapter and the story say that their words are older than the code. The new story follows the push as soon as the author's agent has told it; if it cannot, the marks stay.
 
 ## Consequences
 

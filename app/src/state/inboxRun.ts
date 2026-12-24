@@ -33,6 +33,21 @@ export function draftIn(link: JoinLink, name: string, start: InboxStart, signal?
   return runIn(link, name, start, signal);
 }
 
+/** Asks the room's agent outside the conversation, as its host (`agent.ask`); rejects with why there is no answer. */
+export function askIn(link: JoinLink, name: string, question: string): Promise<string> {
+  return inRoom(link, name, async (client, events) => {
+    const id = crypto.randomUUID();
+    await client.send({ type: "agent.ask", request_id: id, question });
+    for (;;) {
+      const next = await events.next();
+      if (next.done) throw new Error("The connection was lost before the agent answered.");
+      if (next.value.type !== "agent.answered" || next.value.request_id !== id) continue;
+      if (next.value.problem) throw new Error(next.value.problem);
+      return next.value.text;
+    }
+  });
+}
+
 /** Sends a prompt of the host and waits until its run is over, for what the agent said last; `signal` stops the wait, not the run. */
 export function runIn(link: JoinLink, name: string, start: InboxStart | Extract<Command, { type: "prompt.submit" }>, signal?: AbortSignal): Promise<string> {
   const requestId = start.client_request_id;

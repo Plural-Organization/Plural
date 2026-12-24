@@ -32,12 +32,14 @@ export interface Section {
   pieces: Piece[];
   /** Its number, for a chapter. */
   number: number | null;
+  /** Its words are older than its code. */
+  changed?: boolean;
 }
 
 export function sectionsOf({ told, story }: Pick<StoryState, "told" | "story">): Section[] {
   if (story === null) return [];
   return [
-    ...told.chapters.map(({ chapter, pieces }, index): Section => ({ id: `chapter ${index}`, title: chapter.title, text: chapter.text, line: chapter.line, pieces, number: index + 1 })),
+    ...told.chapters.map(({ chapter, pieces, changed }, index): Section => ({ id: `chapter ${index}`, title: chapter.title, text: chapter.text, line: chapter.line, pieces, number: index + 1, changed })),
     ...(told.untold.length === 0 ? [] : [{ id: "untold", title: t("Not in the story"), text: t("No chapter speaks of these changes: the agent left them out, or they came after."), line: "", pieces: told.untold, number: null }]),
     ...(told.quiet.length === 0 ? [] : [{ id: "quiet", title: t("Can be skimmed"), text: t("Tests, lock files and generated code."), line: "", pieces: told.quiet, number: null }]),
   ];
@@ -122,7 +124,7 @@ export function StoryPage({ state, running, onAsk }: { state: StoryState; runnin
         {problem !== null ? <div className="px-4 pt-3"><Notice text={problem} /></div> : null}
         {open === null ? (
           <div ref={page} className="min-h-0 flex-1 overflow-y-auto px-5 py-6 select-text @2xl/canvas:px-8">
-            <Overview story={story} sections={chapters} read={state.isRead} onOpen={setAt} />
+            <Overview story={story} changed={state.told.changed} sections={chapters} read={state.isRead} onOpen={setAt} />
           </div>
         ) : (
           <Reading key={open.id} section={open} page={page} remarks={{ onAdd: (place, text) => onAsk(placePrompt(place, text)) }} whole>
@@ -160,6 +162,7 @@ export function Contents({ sections, open, read, fresh, overview, onOpen, childr
               {overview ? t("{count} {count:file|files}", { count: files(section.pieces) }) : null}
               <DiffStats added={added(section.pieces)} removed={removed(section.pieces)} />
               {fresh !== undefined && section.pieces.some((piece) => fresh.has(piece.key)) ? <span className="text-warning-foreground">{t("Changed since you read it")}</span> : null}
+              {section.changed ? <span className="text-warning-foreground">{t("Its code has changed")}</span> : null}
             </span>
           </span>
         </button>
@@ -179,12 +182,13 @@ function Mark({ number, read, current }: { number: number | null; read: boolean;
   );
 }
 
-export function Overview({ story, sections, read, onOpen }: { story: Story; sections: Section[]; read: ReadonlySet<string>; onOpen: (id: string) => void }) {
+export function Overview({ story, changed, sections, read, onOpen }: { story: Story; /** Its words are older than the code. */ changed: boolean; sections: Section[]; read: ReadonlySet<string>; onOpen: (id: string) => void }) {
   const first = nextUnread(sections, null, read);
   return (
     <article className="max-w-2xl">
       <h2 className="font-display text-xl leading-tight font-semibold text-balance">{story.title}</h2>
       <p className="mt-2.5 text-sm leading-relaxed text-pretty whitespace-pre-wrap text-foreground/80">{story.text}</p>
+      {changed ? <OldWords /> : null}
       {story.before.length === 0 ? null : (
         <div className="mt-5 flex flex-col gap-2.5">
           <Path name={t("How it was")} steps={story.before} known={null} />
@@ -215,6 +219,8 @@ export function Overview({ story, sections, read, onOpen }: { story: Story; sect
     </article>
   );
 }
+
+const OldWords = () => <p className="mt-2.5 max-w-2xl text-sm text-pretty text-warning-foreground">{t("The code has changed since this was written, so some of it may no longer be true.")}</p>;
 
 /** How something goes, step by step; the steps that were not there before stand out. */
 function Path({ name, steps, known }: { name: string; steps: string[]; known: string[] | null }) {
@@ -292,6 +298,7 @@ export function Reading({ section, page, remarks, whole, news, children }: { sec
             <div className="mb-5">
               <h2 className="font-display text-lg leading-snug font-semibold text-balance">{section.title}</h2>
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-pretty whitespace-pre-wrap text-foreground/80 select-text">{section.text || section.line}</p>
+              {section.changed ? <OldWords /> : null}
             </div>
           ) : null}
           <div className="flex flex-col gap-3.5">

@@ -35,7 +35,9 @@ export interface Story {
 
 /** The story laid over the change as it is now. */
 export interface Told {
-  chapters: { chapter: Chapter; pieces: Piece[] }[];
+  chapters: { chapter: Chapter; pieces: Piece[]; /** Some of its code is no longer what it speaks of. */ changed: boolean }[];
+  /** So for the story as a whole, also when a chapter is gone. */
+  changed: boolean;
   /** Tests, lock files and what is generated: nobody has to tell it. */
   quiet: Piece[];
   /** What no chapter speaks of. */
@@ -187,13 +189,18 @@ export function tell(story: Story | null, pieces: readonly Piece[]): Told {
     if (chapter !== undefined) mine.set(chapter, [...(mine.get(chapter) ?? []), piece]);
     else (isQuiet(piece.file.path) ? quiet : untold).push(piece);
   }
+  const changed = (chapter: Chapter) => (mine.get(chapter)?.length ?? 0) < chapter.pieces.length;
   return {
     // A chapter whose change is gone is gone with it.
-    chapters: (story?.chapters ?? []).flatMap((chapter) => (mine.has(chapter) ? [{ chapter, pieces: mine.get(chapter)! }] : [])),
+    chapters: (story?.chapters ?? []).flatMap((chapter) => (mine.has(chapter) ? [{ chapter, pieces: mine.get(chapter)!, changed: changed(chapter) }] : [])),
+    changed: story?.chapters.some(changed) ?? false,
     quiet,
     untold,
   };
 }
+
+/** Whether the change is another one than the story was told from; `known` are the keys of what it was told from. */
+export const isOld = (known: readonly string[], pieces: readonly Piece[]): boolean => known.length !== pieces.length || pieces.some((piece) => !known.includes(piece.key));
 
 /** Whether all of it was looked at: a hunk that changed since has another key, so its chapter opens again. */
 export const isRead = (pieces: readonly Piece[], read: ReadonlySet<string>): boolean => pieces.length > 0 && pieces.every((piece) => read.has(piece.key));

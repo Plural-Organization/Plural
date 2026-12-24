@@ -1,6 +1,6 @@
 // A change told in chapters (ADR 0060): what the agent is asked, and that no hunk is lost whatever it answers.
 import { expect, test } from "vitest";
-import { isQuiet, isRead, piecesOf, readStory, storyPrompt, storyText, tell } from "../src/lib/chapters";
+import { isOld, isQuiet, isRead, piecesOf, readStory, storyPrompt, storyText, tell } from "../src/lib/chapters";
 import type { WorkFile } from "../src/platform";
 
 const hunk = (at: number, ...lines: string[]) => `@@ -${at},${lines.filter((line) => !line.startsWith("+")).length} +${at},${lines.filter((line) => !line.startsWith("-")).length} @@\n${lines.join("\n")}\n`;
@@ -56,8 +56,17 @@ test("a hunk that moved stays in its chapter and stays read; one that changed is
   expect(told.untold.map((piece) => piece.hunk)).toEqual([hunk(50, "+fifty")]);
   expect(told.chapters.every((item) => isRead(item.pieces, read))).toBe(true);
   expect(isRead(told.untold, read)).toBe(false);
+  expect([told.changed, told.chapters.map((item) => item.changed)], "the first chapter lost a hunk").toEqual([true, [true, false]]);
+  expect(tell(story, all)).toMatchObject({ changed: false });
+  expect(tell(story, all.slice(0, 2)), "a chapter is gone").toMatchObject({ changed: true, chapters: [{ changed: false }] });
   expect(tell(story, []).chapters).toEqual([]);
   expect(tell(null, all).untold).toHaveLength(3);
+});
+
+test("a story is old when hunks came, went or changed, not when they moved", () => {
+  const known = loud.map((piece) => piece.key);
+  expect(isOld(known, piecesOf([file("src/a.ts", hunk(9, "-one", "+two"), hunk(60, "+forty")), file("src/b.ts", hunk(5, " x", "+five"))]))).toBe(false);
+  expect([isOld(known, loud.slice(1)), isOld(known, all), isOld(known, [all[3]!, ...loud.slice(1)])]).toEqual([true, true, true]);
 });
 
 test("tests, lock files and generated code may be skimmed, code with such words in its name may not", () => {
