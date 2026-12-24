@@ -23,9 +23,9 @@ The host decides what the agent may do.
 - The **permission mode** (ask before changes, accept edits, plan mode, auto mode, danger mode) sets what the agent does without asking. Only the host changes it.
 - Anything outside it waits for the host: allow once, allow for the session, reject, or block. Each request shows the tool and its target, and long ones must be opened in the session before they can be allowed, including from the menu bar.
 - An approval to open a folder outside the project grants read access only.
-- **Rules** in session details list what is allowed and refused without asking, and the host can remove them.
+- **Rules**, under Agent in the panel beside the chat, list what is allowed and refused without asking, and the host can remove them.
 - Guests cannot answer approvals. A guest's prompt can be held for the host's review, and a new guest can be made to knock before joining.
-- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy in the Crew tab: ask me, allow, or off.
+- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy under Agent, Helpers: ask me, allow, or off.
 
 ## The window
 

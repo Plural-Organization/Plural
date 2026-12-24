@@ -10,7 +10,7 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 - [The agent's questions](#the-agents-questions)
 - [Mission control, quick prompt and the menu bar](#mission-control-quick-prompt-and-the-menu-bar)
 - [Organizations](#organizations)
-- [Sub-agents and the Crew tab](#sub-agents-and-the-crew-tab)
+- [Sub-agents and helpers](#sub-agents-and-helpers)
 - [Teammates lending agents](#teammates-lending-agents)
 - [Sessions asking sessions](#sessions-asking-sessions)
 - [Changes](#changes)
@@ -20,7 +20,7 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 - [Attachments](#attachments)
 - [Voice](#voice)
 - [Usage and budget](#usage-and-budget)
-- [Session details](#session-details)
+- [The panel beside the chat](#the-panel-beside-the-chat)
 - [Settings](#settings)
 
 ## First run
@@ -42,7 +42,7 @@ A session is one conversation with an agent in one project folder. Open a folder
 - **Prompting.** Type in the message box and press Enter (or `⌘Enter`, as set in Settings, Chat). `/` lists commands and skills, `@` mentions people and the agent. A message sent while the agent works reaches it after its current step.
 - **The timeline.** Your prompts on the right, the agent's answers as prose, and tool calls as compact rows (`read`, `edit`, `bash`). An edit opens as a diff with line numbers. Long runs fold their older steps behind one toggle so the answer stays in view.
 - **Stopping.** The host can stop a run with the stop button in the message box.
-- **Header.** The title, the folder (click to show it in Finder), who else is here, Copy link with more ways to invite beside it, and toggles for the preview (`⌘⇧P`), the board (`⌘⇧B`) and session details (`⌘I`). The more menu has room and sharing options, the trace, skills, plugins, MCP servers and forking.
+- **Header.** The title, the folder (click to show it in Finder), who else is here, Copy link with more ways to invite beside it, and a button for [the panel beside the chat](#the-panel-beside-the-chat) (`⌘I`) while it is hidden. The more menu has the room's settings, the trace, plugins and forking.
 - **Invites.** A new session is only on this computer. Copy link opens it to others through the Plural relay: whoever has the link can watch for 24 hours and ask to write. The arrow beside it has a one-use invite to write, the permanent room link, and resetting or closing them.
 - **Stopping and deleting.** Stopping ends the host process; the session stays in the sidebar and resumes when opened. Deleting ends it for everyone and removes its history from this computer, after a confirmation (turn the confirmation off in Settings, General).
 - **Limits.** A computer runs up to 30 sessions at once; after that the app asks which one to end. The relay carries up to 20 shared sessions for an account.
@@ -103,18 +103,18 @@ When the agent needs a decision, it stops and asks with a card above the message
 
 An organization lets teammates share sessions in channels, join them, chat, and let their agents ask each other for help. Create one, or join with an invite link or code, from the rail on the left of the app. See [the docs](https://plrl.host/docs/workspaces). Organizations need a Plural account.
 
-## Sub-agents and the Crew tab
+## Sub-agents and helpers
 
 Sub-agents are helpers the agent hands a task to and gets a short report from: `explore` for read-only research, a reviewer, a test runner. They are defined as files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or your home folder, so Claude Code's agents work too.
 
-While sub-agents work, a crew of pixel figures above the message box shows each one and what it is doing (turn it off in Settings, Chat). The Crew tab in session details (`⌘I`) shows the same crew larger, and:
+While sub-agents work, a crew of pixel figures above the message box shows each one and what it is doing (turn it off in Settings, Chat). Agent, Helpers in the panel (`⌘I`) shows the same crew larger, and:
 
 - lists the sub-agents with their model (fast or main) and whether they only read, with a switch to turn each off for this session;
 - adds one from a template (reviewer, test runner, docs writer), saved to `.agents/agents` in the project;
 - lists the commands and sub-agents running in the background, with a button to stop each;
 - sets the policy for teammates' agents and the team's other sessions: ask me, allow, or off.
 
-![The Crew tab while explore works](images/crew.png)
+![The helpers while explore works](images/crew.png)
 
 What each sub-agent spent shows in the [usage popover](#usage-and-budget).
 
@@ -122,25 +122,25 @@ What each sub-agent spent shows in the [usage popover](#usage-and-budget).
 
 A guest can lend their own agent to the room from the session's more menu, "Lend my agent…", and pick a folder on their computer. The room's agent can then hand that agent a task (the `teammate` tool). The guest sees a card with the task in plain text and takes it or declines. A taken task runs in a new session of the guest's own, on their computer, in the folder they lent; its steps scroll by on the card and go back to the room as progress, and its last answer goes back as the report. Nothing else from that session reaches the room.
 
-The host chooses in the more menu whose agent answers guests ("Mine, on this computer" or "Their own, if they lend one"), and in the Crew tab whether the agent asks before handing work to a teammate's agent.
+The host chooses in the more menu whose agent answers guests ("Mine, on this computer" or "Their own, if they lend one"), and under Agent, Helpers whether the agent asks before handing work to a teammate's agent.
 
 ## Sessions asking sessions
 
-In a session shown in a channel, the agent can ask another running session of the organization a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off in the Crew tab, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
+In a session shown in a channel, the agent can ask another running session of the organization a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off under Agent, Helpers, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
 
 ## Changes
 
-The Changes tab in session details reads git in the session's folder. It works for sessions this app hosts.
+The Changes tab of the panel reads git in the session's folder. It works for sessions this app hosts.
 
 The folder may be a repository, hold several, or both. Repositories are looked for up to three folders down; hidden folders and `node_modules` are left out, and so is what a repository below holds itself.
 
 ![The changes of a repository side by side, beside the Changes tab](images/changes.png)
 
 - **Repository menu**, when there is more than one: every repository with a filter, those with changes first, each with how many files changed and an icon for the kind (conflicts, modified, added, deleted). The tab opens on the first one with changes and stays at the one you pick; each keeps its own unsent commit message.
-- **Branch line**: the current branch, push, fetch and refresh. It refreshes on its own after the agent's tool calls.
+- **Branch line**: the current branch, push, and a "⋯" menu with the history, the stashes, stashing, fetching and refreshing. It refreshes on its own after the agent's tool calls.
 - **Branch menu**: the local branches and the remote ones with no local branch, the last worked on first. Pick one to switch, or type a new name to create a branch from where you are. Uncommitted changes come along; when the other branch would overwrite them, git refuses and the tab names the files.
-- **Fetch** asks the remote for new commits. When there are some the button becomes **Pull**, which only moves the branch forward: a branch with commits of its own is left as it is. Switching and pulling ask first while the agent works.
-- **Push** shows how many commits the remote does not have yet. It sends the branch to the branch of the same name, and the first time ("Publish") makes your branch follow it. It never forces: when the remote has commits yours does not, pull first.
+- **Fetch**, in the "⋯" menu, asks the remote for new commits. When there are some, **Pull** shows on the branch line; it only moves the branch forward: a branch with commits of its own is left as it is. Switching and pulling ask first while the agent works.
+- **Push** shows how many commits the remote does not have yet, and is the button at the bottom when nothing is left to commit. It sends the branch to the branch of the same name, and the first time ("Publish") makes your branch follow it. It never forces: when the remote has commits yours does not, pull first.
 - **Files** grouped as conflicts, modified, added, deleted and untracked, each with its line counts. Click a file to see it in the wide diff.
 - **Stage and unstage** files with the checkboxes or "Stage all", and single hunks in the wide diff.
 - **Discard** a file, or one hunk in the wide diff, where it leaves the staged changes too. Discarding always asks first; an untracked file is deleted.
@@ -236,21 +236,19 @@ The number under the message box is how many tokens the session has used; its fi
 
 When the context reaches 80% and again at 95%, a notice offers the host a one-click **Compact**, which summarises older turns so the agent keeps room to work.
 
-## Session details
+## The panel beside the chat
 
-`⌘I` opens the side panel with tabs:
+`⌘I` opens and hides it. Its own tabs are always there:
 
 | Tab | What it shows |
 | --- | --- |
-| Room | Who is here, their role, who lends an agent, and the room's settings |
-| Changes | Git changes, see [Changes](#changes) |
-| Skills | Skills the agent can use, and which ones it used |
-| Plugins | The session's plugins |
-| MCP | MCP servers, with a store of ready-made connectors and every server in the official MCP registry. Adding one gives this session's agent its tools; servers that sign in with OAuth open the browser |
-| Crew | Sub-agents and helpers, see [Crew](#sub-agents-and-the-crew-tab) |
-| Rules | The policy rules that decide what the agent may do without asking |
-| Usage | What the session spent |
-| Trace | A tree of every run's steps and timings |
+| Changes | Git changes, see [Changes](#changes). Only for a session this app hosts |
+| People | Who is here, their role, who lends an agent, the link to send, and the room's settings |
+| Agent | What the agent can use, each on a page of its own: Skills, Connections (MCP servers, with a store of ready-made connectors and every server in the official MCP registry; servers that sign in with OAuth open the browser), Helpers (see [Sub-agents and helpers](#sub-agents-and-helpers)) and Rules (what it may do without asking) |
+
+The plus opens a tool beside them, in a tab of its own: the [preview](#preview) (`⌘⇧P`), the terminal, the [board](#board) (`⌘⇧B`) and the documents of the session. Close it with its ×; a site or a program goes on, and a green dot on the plus says that something still runs. The same keys open a tool and put it away again.
+
+The trace, a tree of every run's steps and timings, and the session's plugins open from the more menu in the header. What the session spent is in the [usage popover](#usage-and-budget).
 
 ## Settings
 

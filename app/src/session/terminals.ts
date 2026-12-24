@@ -1,6 +1,6 @@
 // The terminals of the sessions hosted here, as the page knows them (ADR 0043). They belong to a session, not to its
 // view: a session taken off the screen, or connected anew, finds its tabs as they were. What is in them is drawn by
-// components/terminal/screen.ts, which loads with the first card.
+// components/terminal/screen.ts, which loads with the first one opened.
 import { useEffect, useSyncExternalStore } from "react";
 import { reason, shell, type TerminalEvent, type TerminalInfo, type TerminalOpened } from "~/platform";
 
@@ -10,7 +10,6 @@ export interface TerminalProblem {
 }
 
 export interface RoomTerminals {
-  shown: boolean;
   list: TerminalInfo[];
   active: string | null;
   /** The list was asked for: an empty one is empty. */
@@ -19,7 +18,7 @@ export interface RoomTerminals {
   problem: TerminalProblem | null;
 }
 
-const NONE: RoomTerminals = { shown: false, list: [], active: null, loaded: false, opening: false, problem: null };
+const NONE: RoomTerminals = { list: [], active: null, loaded: false, opening: false, problem: null };
 const rooms = new Map<string, RoomTerminals>();
 const listeners = new Set<() => void>();
 const outputs = new Set<(event: TerminalEvent) => void>();
@@ -33,12 +32,11 @@ function change(room: string, part: Partial<RoomTerminals>): void {
 }
 
 function without(room: string, id: string): void {
-  const { list, active, shown } = stateOf(room);
+  const { list, active } = stateOf(room);
   const at = list.findIndex((item) => item.id === id);
   if (at === -1) return;
   const left = list.filter((item) => item.id !== id);
-  // The last one closed takes the card with it.
-  change(room, { list: left, active: active === id ? ((left[at] ?? left.at(-1))?.id ?? null) : active, shown: shown && left.length > 0 });
+  change(room, { list: left, active: active === id ? ((left[at] ?? left.at(-1))?.id ?? null) : active });
 }
 
 function listen(): void {
@@ -91,7 +89,6 @@ export function useTerminals(room: string | null): RoomTerminals {
   return state;
 }
 
-export const showTerminals = (room: string, shown: boolean): void => change(room, { shown, problem: null });
 export const pickTerminal = (room: string, id: string): void => change(room, { active: id, problem: null });
 export const forgetProblem = (room: string): void => change(room, { problem: null });
 

@@ -1,4 +1,4 @@
-// What the terminal card works out from text and numbers alone.
+// What the terminal works out from text and numbers alone.
 import { parsePreviewInput } from "@plural/client";
 
 /** The part of a piece of output the page has not written yet; null when some before it was missed. */
@@ -34,15 +34,4 @@ export const QUOTE_CHARS = 20_000;
 export function quotable(selected: string): string {
   const text = selected.replace(/[ \t]+$/gm, "").replace(/^\n+|\s+$/g, "");
   return text.length > QUOTE_CHARS ? `…${text.slice(-QUOTE_CHARS)}` : text;
-}
-
-export const CARD_MIN = 360;
-export const CARD_MARGIN = 12;
-const CHAT_MIN = 400;
-
-/** How wide the card is in a session this wide, and whether the chat fits beside it or it lies over the chat. */
-export function cardLayout(session: number, wanted: number): { width: number; beside: boolean } {
-  const free = session - CARD_MARGIN * 2;
-  if (free - CHAT_MIN >= CARD_MIN) return { width: Math.min(wanted, free - CHAT_MIN), beside: true };
-  return { width: Math.max(0, Math.min(wanted, free)), beside: false };
 }
