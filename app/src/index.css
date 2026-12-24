@@ -1495,7 +1495,7 @@ body {
 @layer components {
   /* The caret of a reply being written sits at the end of its last line, not on a row of its own
      below it, so it does not jump as the reply grows. */
-  .chat-markdown[data-streaming] > :last-child:not(ul, ol)::after,
+  .chat-markdown[data-streaming] > :last-child:not(ul, ol, button)::after,
   .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child::after {
     content: "";
     display: inline-block;
@@ -1651,21 +1651,10 @@ body {
   background: radial-gradient(circle, rgb(140 220 255 / 45%) 0%, rgb(60 140 255 / 18%) 30%, transparent 62%);
 }
 .live-ribbons {
-  filter: blur(14px);
   opacity: 0.9;
 }
 .dark .live-ribbons {
   opacity: 0.55;
-  mix-blend-mode: screen;
-}
-.live-drift-a {
-  animation: live-drift 26s ease-in-out infinite alternate;
-}
-.live-drift-b {
-  animation: live-drift 34s ease-in-out infinite alternate-reverse;
-}
-.live-drift-c {
-  animation: live-drift 41s ease-in-out infinite alternate;
 }
 /* Chrome: slow pools of polished metal with a faint oil-slick tint. */
 .live-chrome {
@@ -1753,14 +1742,6 @@ body {
   animation: live-wander-a 38s ease-in-out infinite alternate-reverse;
 }
 
-@keyframes live-drift {
-  from {
-    transform: translate3d(-4%, 2%, 0) skewY(-1.5deg);
-  }
-  to {
-    transform: translate3d(4%, -3%, 0) skewY(1.5deg);
-  }
-}
 @keyframes live-breathe {
   from {
     transform: scale(0.94);
