@@ -9,7 +9,7 @@ from plural.host.hub_admission import HubAnswer
 from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
-from plural.protocol.events import AgentAnswered, SkillsFound
+from plural.protocol.events import AgentAnswered, AppAsked, SkillsFound
 from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
@@ -219,6 +219,14 @@ class PreviewRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class AppRequest:
+    """The agent asks the host's app to open a part of itself; the reply is whether one is there."""
+
+    event: AppAsked
+    reply: "asyncio.Future[bool]"
+
+
+@dataclass(frozen=True, slots=True)
 class PluginReply:
     command: str
     invoker_id: str
@@ -363,6 +371,7 @@ InboxMessage = (
     | SkillsReply
     | AsideReply
     | BoardRequest
+    | AppRequest
     | PreviewRequest
     | PluginReply
     | PluginPrompt

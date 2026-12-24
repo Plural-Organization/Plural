@@ -84,6 +84,9 @@ import { closeTool, HIDDEN, hidePanel, isTool, keptPage, openTab, pageOf, reopen
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile, type FileOpener } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
+import { isFresh, isOutside, tabOf } from "~/lib/appPlace";
+import { ReviewAsked } from "./details/WorktreeBar";
+import { OpenPlace } from "./OpenPlace";
 import { Requests, waitingRequests } from "./chat/Requests";
 import { QuoteButton } from "./chat/QuoteButton";
 import { SelectionLayer, type Selector } from "./chat/SelectionLayer";
@@ -830,6 +833,40 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
     openDiff(null, null);
     setDiffTarget({ repo: changes?.active?.path ?? "", file: null, commit: null, told: true });
   };
+  // What the agent was asked to open (ADR 0064). It waits until this session is on screen, and not for long.
+  const goTo = useContext(OpenPlace);
+  const [inviting, setInviting] = useState(false);
+  const [reviewAsked, setReviewAsked] = useState(false);
+  const reviewOpened = useCallback(() => setReviewAsked(false), []);
+  const idleSince = useRef(0);
+  useEffect(() => {
+    if (!running) idleSince.current = Date.now();
+  }, [running]);
+  useEffect(() => {
+    if (!active || !projection.ready || session.openings.length === 0) return;
+    // The work can be sent only once the agent is done with it.
+    const due = session.openings.filter(({ ask }) => ask.place !== "review" || !running);
+    if (due.length === 0) return;
+    session.opened(due);
+    const missing = (text: string) => session.notify("dim", text);
+    for (const opening of due) {
+      const { place, target } = opening.ask;
+      if (!isFresh(opening, Date.now(), place === "review" ? idleSince.current : 0)) continue;
+      if (isOutside(place)) goTo === null ? missing(t("This opens only in the Plural app on the host's computer.")) : goTo(place, target ?? null, opening.ask.organization ?? null);
+      else if (place === "file") openFile === null || target == null ? missing(t("Files open only on the computer where the session runs.")) : openFile(target, null);
+      else if (place === "terminal" && terminalRoom === null) missing(t("The terminal opens only in the Plural app on the host's computer."));
+      else if (place === "invite") hosted === null ? showTab("people") : setInviting(true);
+      else if ((place === "changes" || place === "chapters" || place === "review") && changes === null) missing(t("The changes show only on the computer where the session runs."));
+      else if (place === "chapters") openStory();
+      else if (place === "review") {
+        showTab("changes");
+        setReviewAsked(true);
+      } else {
+        const tab = tabOf(place);
+        if (tab !== null) showTab(tab);
+      }
+    }
+  }, [active, projection.ready, session.openings, running]);
   const openFileHistory = (path: string) => {
     changes?.setView({ tab: "history", path });
     showTab("changes");
@@ -948,7 +985,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
           reply={reply}
           restore={restore}
           files={channelFiles.items ?? undefined}
-          banner={<OpenFile value={openFile}><Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<NewerFileBanners newer={newerFiles} onAgain={isHost && connection === "online" ? ({ file, latest }) => submit(againPrompt(file.id, file.name, latest)) : null} /><SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} /></OpenFile>}
+          banner={<OpenFile value={openFile}><Requests state={state} items={feed.items} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<NewerFileBanners newer={newerFiles} onAgain={isHost && connection === "online" ? ({ file, latest }) => submit(againPrompt(file.id, file.name, latest)) : null} /><SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} /></OpenFile>}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -1048,7 +1085,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
                   <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
                 </Button>
               </Tip>
-            <Menu>
+            <Menu open={inviting} onOpenChange={setInviting}>
               <MenuTrigger render={<Button size="sm" variant="outline" data-tour="invites" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
                 <ChevronDownIcon className="size-3 opacity-60" />
               </MenuTrigger>
@@ -1334,6 +1371,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
           }
         >
           {!isTool(shown) ? (
+            <ReviewAsked value={{ asked: reviewAsked, onOpened: reviewOpened }}>
             <DetailsPage
               tab={shown}
               onTab={showTab}
@@ -1353,6 +1391,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
               onInvite={isHost && hosted !== null ? inviteToWatch : null}
               inviting={reaching}
             />
+            </ReviewAsked>
           ) : shown === "terminal" ? (
             terminalRoom === null ? null : (
               <Suspense fallback={null}>

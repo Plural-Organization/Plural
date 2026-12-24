@@ -104,6 +104,34 @@ export type BriefingSharing = "off" | "ask" | "team";
  */
 export type DequeueReason = "delivered" | "cancelled" | "dropped";
 /**
+ * A part of the app the agent opens for the host (ADR 0064).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AppPlace".
+ */
+export type AppPlace =
+  | "terminal"
+  | "preview"
+  | "board"
+  | "changes"
+  | "chapters"
+  | "review"
+  | "trace"
+  | "people"
+  | "invite"
+  | "connectors"
+  | "skills"
+  | "rules"
+  | "file"
+  | "task"
+  | "tasks"
+  | "team_file"
+  | "team_files"
+  | "context"
+  | "chat"
+  | "inbox"
+  | "settings";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AskKind".
  */
@@ -258,6 +286,7 @@ export interface EventsSchema {
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified
@@ -946,6 +975,19 @@ export interface PreviewOpened {
   path: string;
   preview_id: string;
   type: "preview.opened";
+}
+/**
+ * The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the
+ * host. It is not logged, and changes nothing by itself.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AppAsked".
+ */
+export interface AppAsked {
+  organization: string | null;
+  place: AppPlace;
+  target: string | null;
+  type: "app.asked";
 }
 /**
  * What a plugin command shows the person who ran it, and nobody else. It is not logged.
@@ -2033,6 +2075,7 @@ export interface EventRecord {
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

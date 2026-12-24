@@ -238,6 +238,75 @@
       ],
       "type": "object"
     },
+    "AppAsked": {
+      "description": "The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the\nhost. It is not logged, and changes nothing by itself.",
+      "properties": {
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "$ref": "#/$defs/AppPlace"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "app.asked",
+          "default": "app.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "place",
+        "target",
+        "organization"
+      ],
+      "type": "object"
+    },
+    "AppPlace": {
+      "description": "A part of the app the agent opens for the host (ADR 0064).",
+      "enum": [
+        "terminal",
+        "preview",
+        "board",
+        "changes",
+        "chapters",
+        "review",
+        "trace",
+        "people",
+        "invite",
+        "connectors",
+        "skills",
+        "rules",
+        "file",
+        "task",
+        "tasks",
+        "team_file",
+        "team_files",
+        "context",
+        "chat",
+        "inbox",
+        "settings"
+      ],
+      "type": "string"
+    },
     "ApprovalDecision": {
       "enum": [
         "once",
@@ -1718,6 +1787,7 @@
               "agent.answered": "#/$defs/AgentAnswered",
               "agent.changed": "#/$defs/AgentChanged",
               "agents.changed": "#/$defs/AgentsChanged",
+              "app.asked": "#/$defs/AppAsked",
               "approval.requested": "#/$defs/ApprovalRequested",
               "approval.resolved": "#/$defs/ApprovalResolved",
               "approver.changed": "#/$defs/ApproverChanged",
@@ -1951,6 +2021,9 @@
             },
             {
               "$ref": "#/$defs/PreviewOpened"
+            },
+            {
+              "$ref": "#/$defs/AppAsked"
             },
             {
               "$ref": "#/$defs/PluginShown"
@@ -5495,6 +5568,7 @@
           "agent.answered": "#/$defs/AgentAnswered",
           "agent.changed": "#/$defs/AgentChanged",
           "agents.changed": "#/$defs/AgentsChanged",
+          "app.asked": "#/$defs/AppAsked",
           "approval.requested": "#/$defs/ApprovalRequested",
           "approval.resolved": "#/$defs/ApprovalResolved",
           "approver.changed": "#/$defs/ApproverChanged",
@@ -5728,6 +5802,9 @@
         },
         {
           "$ref": "#/$defs/PreviewOpened"
+        },
+        {
+          "$ref": "#/$defs/AppAsked"
         },
         {
           "$ref": "#/$defs/PluginShown"

@@ -80,6 +80,7 @@ from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
     Answers,
+    AppRequest,
     ApprovalExpired,
     ApprovalNeeded,
     AsideReply,
@@ -1070,6 +1071,10 @@ class SessionActor:
                 else:
                     if shown is not None:
                         reply.set_result(shown)
+            case AppRequest(event=asked, reply=reply):
+                # The host's screen is the host's: nobody else is told what is opened there.
+                self._publisher.deliver_to(self._host.id, asked)
+                reply.set_result(self._publisher.is_online(self._host.id))
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))

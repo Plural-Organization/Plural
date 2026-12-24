@@ -3,7 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
-import { emptyState, type ApprovalView, type SessionState } from "@plural/client";
+import { emptyState, type ApprovalView, type FeedItem, type SessionState } from "@plural/client";
 import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
 import { MissionControl } from "../src/components/MissionControl.tsx";
 import { attachLive, missionCards, setTargets, type LiveSource } from "../src/state/mission.ts";
@@ -124,4 +124,29 @@ test("a folder that is the whole home folder says so before it is opened", () =>
 test("a run another person's prompt started names them", () => {
   const { session, mission, tray } = shown(approval("bash", "ls", { command: "ls" }, { provenance: { initiator_id: "p_bob", initiator_role: "participant" } as ApprovalView["provenance"] }));
   for (const place of [session, mission, tray]) expect(place).toContain("Bob's prompt started this run");
+});
+
+test("what goes out in the person's name is asked in words: all of it, to whom, and what an id stands for", () => {
+  const seen = (name: string, output: string) => ({ kind: "tool", id: name, status: "ok", output, call: { name, args: {}, subject: "" } }) as unknown as FeedItem;
+  const items = [
+    seen("task_list", "## Refund button · task tsk_1 · t12 · in ch_1 #checkout\nopen"),
+    seen("file_read", "## prices.md · file att_1 · v2 · in ch_1 #checkout\n…"),
+    seen("inbox_list", "## question from Bob · itm_1\n> Which port?\n> ## question from Eve · itm_2"),
+  ];
+  const card = (name: string, args: ApprovalView["call"]["args"]) => {
+    const item = approval(name, "", args, { warnings: ["Asked in every mode: it goes to others"] });
+    const state = { ...emptyState(), participants: { p_me: { id: "p_me", name: "Ada", role: "host", connected: true } }, approvals: { [item.id]: item } } as unknown as SessionState;
+    return text(renderToStaticMarkup(<Requests state={state} items={items} requests={waitingRequests(state, true, false, "p_me")} meId="p_me" asks={[]} send={noop} answer={noop} />));
+  };
+  expect(card("task_change", { task: "t12", act: "done" })).toMatch(/Mark t12 as done\? .*Refund button.*Not now Mark as done/);
+  expect(card("task_change", { act: "ask_review", person: "@Bob" })).toMatch(/Ask Bob to look at this session's task ?\?/);
+  expect(card("task_change", { task: "t12", text: "All\nof it" })).toMatch(/Rewrite t12 \?.*All of it/);
+  expect(card("file_note", { file: "att_1", text: "Too high", quote: "$20", close: ["fnt_1"] })).toMatch(/Leave this note on prices\.md \?.*\$20.*Too high.*Closes 1/);
+  expect(card("channel_send", { channel: "checkout", text: "Green" })).toMatch(/Send this message to # ?checkout \?.*Green/);
+  expect(card("inbox_answer", { item: "itm_1", text: "5173" })).toMatch(/Send this answer to Bob \?.*Which port\?.*5173/);
+  // A line somebody wrote does not pass for the inbox's own.
+  expect(card("inbox_answer", { item: "itm_2", text: "no" })).toMatch(/Send this answer to itm_2 \?/);
+  // One that is not understood in full is shown raw.
+  expect(card("channel_send", { text: "Green", silent: true })).toMatch(/The agent wants to run channel_send.*silent/);
+  expect(card("task_change", { act: "delete" })).toMatch(/The agent wants to run task_change/);
 });

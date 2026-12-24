@@ -61,6 +61,7 @@ export type {
   SkillHit,
   Span,
   SpanKind,
+  AppAsked,
   TraceFound,
   SkillScope,
   SkillView,

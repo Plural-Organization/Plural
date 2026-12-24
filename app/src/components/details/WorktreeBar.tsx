@@ -3,7 +3,7 @@
 // thrown away with the worktree. Discarding always asks first.
 import { DaemonError, type TeamTask, type WorktreeStanding } from "@plural/client";
 import { BookOpenIcon, ForwardIcon, GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
 import { Button } from "../ui/button";
@@ -17,6 +17,9 @@ import { taskProblem } from "../hub/tasks/parts";
 import { waitingHandoff } from "~/lib/tasks";
 import { PullBar } from "./PullBar";
 import { SendForReview } from "./SendForReview";
+
+/** The agent was asked to send the work for review (ADR 0064): the window opens as if its button was pressed. */
+export const ReviewAsked = createContext<{ asked: boolean; onOpened: () => void }>({ asked: false, onOpened: () => undefined });
 
 /** Nothing in it that the base does not have, as far as git knows. */
 const settled = (standing: WorktreeStanding): boolean => standing.ahead === 0 && !standing.dirty && standing.unknown !== true;
@@ -122,6 +125,14 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
 
   // Sending goes on being offered until there is a pull request: a push may have gone through and the rest not.
   const allSent = pull !== undefined && standing?.sent === true;
+  const sendable = standing != null && standing.task !== undefined && !standing.gone && !settled(standing) && !allSent && !lost && !running;
+  const { asked, onOpened } = use(ReviewAsked);
+  useEffect(() => {
+    // With nothing to send the bar itself says why.
+    if (!asked || standing === undefined || running || busy !== null) return;
+    if (sendable) setSending(true);
+    onOpened();
+  }, [asked, standing, running, busy, sendable]);
   if (standing === undefined || standing === null) return null;
 
   const merge = async () => {
@@ -183,7 +194,7 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
         {standing.task === undefined ? <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
         </Button> : lost ? null : (
-          <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || allSent || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
+          <Button size="xs" className="flex-[1_0_auto]" disabled={!sendable || busy !== null} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
             <GitPullRequestIcon /> {t("Send for review")}
           </Button>
         )}

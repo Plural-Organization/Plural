@@ -33,6 +33,12 @@ const VERBS: Record<string, [running: string, done: string]> = {
   file_read: ["Reading a team file", "Read a team file"],
   file_save: ["Saving a team file", "Saved a team file"],
   file_send: ["Sending a file", "Sent a file"],
+  open_in_plural: ["Opening in Plural", "Opened in Plural"],
+  task_change: ["Changing a task", "Changed a task"],
+  file_note: ["Leaving a note on a file", "Left a note on a file"],
+  channel_send: ["Writing to the channel", "Wrote to the channel"],
+  inbox_list: ["Looking through the inbox", "Looked through the inbox"],
+  inbox_answer: ["Answering from the inbox", "Answered from the inbox"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };
