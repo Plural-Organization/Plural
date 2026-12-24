@@ -181,32 +181,79 @@ def _by_plural(text: str) -> bool:
     return any(mark in text[:2000] for mark in _PLURAL_RUN)
 
 
-def _claude_head(path: Path) -> Foreign | None:
+@dataclass(frozen=True, slots=True)
+class _ClaudeRead:
+    """What a Claude Code file said up to `offset`, the end of its last whole line."""
+
+    offset: int = 0
+    # The bytes just before `offset`: the same ones are there while the file was only added to.
+    tail: bytes = b""
     workspace: str | None = None
     # The name the person gave it, before the one Claude Code came up with.
     named: str | None = None
     title: str | None = None
     first: str | None = None
-    for line in _lines(path):
+    # One of Plural's own runs: it stays one, whatever is added.
+    skipped: bool = False
+
+    def after(self, raw: bytes) -> "_ClaudeRead":
+        """The same with one more line taken in."""
+        try:
+            line = _obj(_parsed(raw.decode("utf-8", "replace")))
+        except ValueError:
+            return self
+        if line is None:
+            return self
         kind = line.get("type")
         if kind == "custom-title":
-            named = _text(line.get("customTitle")) or named
-        elif kind == "ai-title":
-            title = _text(line.get("aiTitle")) or title
-        elif kind == "summary" and title is None:
-            title = _text(line.get("summary"))
-        elif kind == "user":
-            workspace = workspace or _text(line.get("cwd"))
-            if first is None and (first := _claude_prompt(line)) is not None and _by_plural(first):
-                return None
-    if first is None:
+            return replace(self, named=_text(line.get("customTitle")) or self.named)
+        if kind == "ai-title":
+            return replace(self, title=_text(line.get("aiTitle")) or self.title)
+        if kind == "summary" and self.title is None:
+            return replace(self, title=_text(line.get("summary")))
+        if kind == "user" and (self.workspace is None or self.first is None):
+            workspace = self.workspace or _text(line.get("cwd"))
+            first = self.first if self.first is not None else _claude_prompt(line)
+            skipped = self.first is None and first is not None and _by_plural(first)
+            return replace(self, workspace=workspace, first=first, skipped=skipped)
+        return self
+
+
+# How much of a file's end is compared before it is read on from there.
+_TAIL_BYTES: Final = 256
+# Claude Code's files by path, as far as they were read. They only grow, to hundreds of megabytes,
+# and a title may come on any line: the next look reads what was added, not the whole file.
+_CLAUDE_READ: Final[dict[Path, _ClaudeRead]] = {}
+
+
+def _claude_head(path: Path) -> Foreign | None:
+    with path.open("rb") as file:
+        read = _CLAUDE_READ.get(path, _ClaudeRead())
+        file.seek(read.offset - len(read.tail))
+        if file.read(len(read.tail)) != read.tail:
+            # Written anew, not added to.
+            read = _ClaudeRead()
+            file.seek(0)
+        offset, tail, now = read.offset, read.tail, read
+        for raw in file:
+            if read.skipped:
+                break
+            now = read.after(raw)
+            if not raw.endswith(b"\n"):
+                # Still being written: it counts for this look, and is read again on the next.
+                break
+            offset += len(raw)
+            tail = (tail + raw)[-_TAIL_BYTES:] if len(raw) < _TAIL_BYTES else raw[-_TAIL_BYTES:]
+            read = now
+    _CLAUDE_READ[path] = replace(read, offset=offset, tail=tail)
+    if now.first is None or now.skipped:
         return None
     return Foreign(
         id=f"claude-code:{path.stem}",
         source="claude-code",
         path=path,
-        workspace=workspace,
-        title=_one_line(named or title or first),
+        workspace=now.workspace,
+        title=_one_line(now.named or now.title or now.first),
         updated_at=_when(path),
     )
 
@@ -340,12 +387,35 @@ def _heads(home: Path, folder: Path | None) -> Iterator[Foreign]:
         yield from islice(found, LISTED if folder is None else FOLDER_LISTED)
 
 
+# A file's identity, size and time of its last change.
+_Stamp = tuple[int, int, int]
+# What each file was found to be. The app asks for the list every few seconds, and hardly any of
+# the files changed in between.
+_HEADS: Final[dict[Path, tuple[_Stamp, Foreign | None]]] = {}
+
+
 def _head(read: Callable[[Path], Foreign | None], path: Path) -> Foreign | None:
-    """What a file starts with, or None for one this user may not read: the others still count."""
+    """What a file starts with, or None for one this user may not read: the others still count.
+    A file is read again only when it changed."""
     try:
-        return read(path)
+        # Taken before the reading: what is written meanwhile makes the next look read again.
+        stat = path.stat()
+        stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        known = _HEADS.get(path)
+        if known is not None and known[0] == stamp:
+            return known[1]
+        item = read(path)
     except OSError:
         return None
+    _HEADS[path] = (stamp, item)
+    return item
+
+
+def _forget_deleted() -> None:
+    for path in list(_HEADS):
+        if not path.exists():
+            _HEADS.pop(path, None)
+            _CLAUDE_READ.pop(path, None)
 
 
 def _codex_in(path: Path, folder: Path) -> bool:
@@ -369,6 +439,7 @@ def find(home: Path, folder: Path | None = None) -> list[Foreign]:
     """Other agents' sessions on this computer, newest first: the newest of each agent's, or all
     of them that worked in `folder`, when it is given."""
     # A session Codex resumed is written to a new file under the same id: the newest one is it.
+    _forget_deleted()
     newest: dict[str, Foreign] = {}
     for item in sorted(_heads(home, folder), key=lambda item: item.updated_at, reverse=True):
         newest.setdefault(item.id, item)
