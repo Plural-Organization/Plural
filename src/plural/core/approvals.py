@@ -1,6 +1,6 @@
 from plural.core.errors import Forbidden, Invalid, NotFound
 from plural.protocol.events import ApprovalResolved
-from plural.protocol.models import ApprovalDecision, Participant, Role, SessionState
+from plural.protocol.models import ApprovalDecision, Origin, Participant, Role, SessionState
 
 FOLDER_ONLY = frozenset({ApprovalDecision.READ, ApprovalDecision.WRITE})
 FOLDER_ANSWERS = FOLDER_ONLY | {ApprovalDecision.REJECT}
@@ -20,7 +20,11 @@ def authorize_response(
         raise NotFound(f"approval {approval_id}")
     if responder.role is not Role.PARTICIPANT or responder.id not in state.approvers:
         raise Forbidden("only the host or an approver the host named can answer")
-    if approval.provenance.initiator_id == responder.id:
+    # Their own run is theirs to answer only once the host trusts them as well: it already edits and
+    # runs commands unasked. A colleague's inbox item is never covered by trust.
+    if approval.provenance.initiator_id == responder.id and (
+        responder.id not in state.trusted or approval.provenance.origin is Origin.INBOX
+    ):
         raise Forbidden("you cannot approve what your own prompt started")
     # Another guest's prompt joined the run, and it does not say whose: it may be theirs.
     if approval.provenance.mixed:

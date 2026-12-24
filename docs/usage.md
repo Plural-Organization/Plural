@@ -308,7 +308,7 @@ What does not move: your model key, plugins and MCP servers (hers apply), your f
 
 ### Approvers
 
-When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started (unless you also [trust them](#trusting-one-person)), or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
 
 ## Permission modes
 
@@ -320,10 +320,10 @@ The host decides how much the agent may do without asking. The host picks the mo
 | accept edits | Edits files without asking; commands still ask |
 | sandboxed commands (Mac) | Edits files and runs commands without asking, each command in a sandbox; one that has to leave it asks |
 | plan mode | Only reads and researches, then replies with a plan. Edits and commands are refused |
-| auto mode | Edits and runs commands without asking, as long as the run is yours |
-| danger zone | Edits and runs commands without asking, also when a guest started the run |
+| auto mode | Edits, runs commands and reads the web without asking, as long as the run is yours |
+| danger zone | Edits, runs commands and reads the web without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, except the danger zone, which goes back to the default; one handed the room by another host starts in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits, commands and web pages, even in auto mode. **For the session** on a web page allows its whole site, and on a web search every search, for every run in the session; what already waits and is now allowed goes on by itself. Pages the agent asks for at once stand on one card with one answer. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, except the danger zone, which goes back to the default; one handed the room by another host starts in the default mode.
 
 ### Sandboxed commands
 
@@ -345,7 +345,7 @@ Hosts who tire of answering for every command a guest's prompt starts can turn o
 
 #### Trusting one person
 
-To skip the Allow button for one colleague and not for everyone, open their menu in the people panel and pick **Trust: run their prompts without asking**. What their own prompts start then edits and runs on your computer as in the danger zone, while everyone else still asks. Everyone sees a *trusted* mark by their name. It does not cover a colleague's inbox item or a run someone else's prompt joined, and the same limits as the danger zone hold. Trust ends when they leave or lose write access, and when the room restarts; pick **Ask me again for their runs** to end it sooner.
+To skip the Allow button for one colleague and not for everyone, open their menu in the people panel and pick **Trust: run their prompts without asking**. What their own prompts start then edits, runs commands and reads the web on your computer as in the danger zone, while everyone else still asks. Everyone sees a *trusted* mark by their name. It does not cover a colleague's inbox item or a run someone else's prompt joined, and the same limits as the danger zone hold. Trust ends when they leave or lose write access, and when the room restarts; pick **Ask me again for their runs** to end it sooner.
 
 ## Folders outside the session
 

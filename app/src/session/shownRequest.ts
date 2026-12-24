@@ -1,12 +1,19 @@
 // Which request is on the card and when an answer to it counts, for the mouse and the keys alike: an answer is
 // for what the person read, not for what has just taken its place.
-import type { InboxRequest } from "@plural/client";
+import { pagesTogether, type InboxRequest } from "@plural/client";
 import { useState, type MouseEvent } from "react";
 
 // Nobody reads a request faster than this.
 const READ_MS = 500;
 
 export const requestKey = (request: InboxRequest): string => `${request.kind}:${request.id}`;
+
+/** What is on the card: the first request, or every web page that waits together with it. */
+export function shownKey(requests: InboxRequest[]): string | null {
+  const pages = pagesTogether(requests);
+  if (pages.length > 0) return `pages:${pages.map((page) => page.id).join(",")}`;
+  return requests[0] === undefined ? null : requestKey(requests[0]);
+}
 
 /** Whether an answer was meant for the card before this one: the second click of a double click, or one already on its way. */
 export const isStray = (clicks: number, shownForMs: number): boolean => clicks > 1 || shownForMs < READ_MS;

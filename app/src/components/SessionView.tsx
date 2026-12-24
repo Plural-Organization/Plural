@@ -865,7 +865,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const editProposal = (proposal: ProposalView) => setEditingProposalId(proposal.id);
   useRequestKeys({
     root,
-    first: questioned ? "other" : requests[0],
+    waiting: questioned ? "other" : requests,
     approver,
     send,
     onEdit: editProposal,

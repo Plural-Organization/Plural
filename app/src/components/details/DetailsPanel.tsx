@@ -259,7 +259,7 @@ function People(props: DetailsProps) {
                       <MenuItem
                         variant={trusted ? undefined : "destructive"}
                         onClick={() => {
-                          if (trusted || window.confirm(t("Trust {name}? What their prompts start will edit files and run commands on your computer without asking you, until they leave or the session restarts. Folders outside the project and protected files still ask.", { name: person.name }))) {
+                          if (trusted || window.confirm(t("Trust {name}? What their prompts start will edit files, run commands and open web pages on your computer without asking you, until they leave or the session restarts. Folders outside the project and protected files still ask.", { name: person.name }))) {
                             send({ type: "trusted.set", participant_id: person.id, enabled: !trusted });
                           }
                         }}

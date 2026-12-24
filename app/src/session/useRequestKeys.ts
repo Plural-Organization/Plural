@@ -1,10 +1,10 @@
 // Answering what waits from the keyboard, in the session on screen: y/n and friends for the first request,
 // e to edit a proposed prompt, t for the trace and typing into the box when nothing waits.
-import { approvalDecisionFor, type Command, type InboxRequest, type ProposalView } from "@plural/client";
+import { answerPages, approvalDecisionFor, pagesTogether, type Command, type InboxRequest, type ProposalView } from "@plural/client";
 import { useEffect, useRef, type RefObject } from "react";
 import { DIALOGS, onScreen } from "~/lib/onScreen";
 import { letterOf } from "~/lib/shortcuts";
-import { isStray, requestKey } from "./shownRequest";
+import { isStray, shownKey } from "./shownRequest";
 
 /** The command a key gives this request, or null when the key is not one of its answers. */
 export function requestCommand(request: InboxRequest, key: string, approver: boolean): Command | null {
@@ -27,6 +27,18 @@ export function requestCommand(request: InboxRequest, key: string, approver: boo
   }
 }
 
+/** The commands a key gives what is on the card: for web pages that wait together, one answer to each of them. */
+export function shownCommands(requests: InboxRequest[], key: string, approver: boolean): Command[] {
+  const pages = pagesTogether(requests);
+  if (pages.length > 0) {
+    const decision = approvalDecisionFor(pages[0], key, approver);
+    // A lasting "no" is given page by page: this card does not offer it.
+    return decision === undefined || decision === "block" ? [] : answerPages(pages, decision);
+  }
+  const command = requests[0] === undefined ? null : requestCommand(requests[0], key, approver);
+  return command === null ? [] : [command];
+}
+
 /** True when a bare key press is meant for the session on screen, not for a field, a dialog or a shortcut. */
 export function bareKey(event: KeyboardEvent, root: HTMLElement | null): boolean {
   // A held key must not answer the next request too.
@@ -38,8 +50,8 @@ export function bareKey(event: KeyboardEvent, root: HTMLElement | null): boolean
 
 interface RequestKeys {
   root: RefObject<HTMLDivElement | null>;
-  /** The first thing waiting: a request the keys answer, "other" for a question, or nothing. */
-  first: InboxRequest | "other" | undefined;
+  /** What waits, the one on the card first: requests the keys answer, or "other" for a question. */
+  waiting: InboxRequest[] | "other";
   approver: boolean;
   send: (command: Command) => void;
   onEdit: (proposal: ProposalView) => void;
@@ -50,23 +62,25 @@ interface RequestKeys {
 export function useRequestKeys(keys: RequestKeys) {
   const latest = useRef(keys);
   latest.current = keys;
-  const shown = typeof keys.first === "object" ? requestKey(keys.first) : null;
+  const shown = keys.waiting === "other" ? null : shownKey(keys.waiting);
   const since = useRef(0);
   useEffect(() => {
     since.current = performance.now();
   }, [shown]);
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      const { root, first, approver, send, onEdit, onType, onTrace } = latest.current;
+      const { root, waiting, approver, send, onEdit, onType, onTrace } = latest.current;
       if (!bareKey(event, root.current)) return;
-      const request = typeof first === "object" ? first : null;
-      const command = request === null || isStray(1, performance.now() - since.current) ? null : requestCommand(request, letterOf(event), approver);
-      if (command !== null) send(command);
+      const requests = waiting === "other" ? [] : waiting;
+      const request = requests[0];
+      const idle = waiting !== "other" && request === undefined;
+      const commands = isStray(1, performance.now() - since.current) ? [] : shownCommands(requests, letterOf(event), approver);
+      if (commands.length > 0) commands.forEach(send);
       else if (request?.kind === "proposal" && letterOf(event) === "e") onEdit(request.proposal);
-      else if (first === undefined && event.key === "t") onTrace();
+      else if (idle && event.key === "t") onTrace();
       else {
         // Not prevented: the character lands in the box that just took the focus.
-        if (event.key === "/" || (first === undefined && event.key.length === 1 && /\S/.test(event.key))) onType();
+        if (event.key === "/" || (idle && event.key.length === 1 && /\S/.test(event.key))) onType();
         return;
       }
       event.preventDefault();

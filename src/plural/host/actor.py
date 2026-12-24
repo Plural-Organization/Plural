@@ -1002,6 +1002,8 @@ class SessionActor:
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
+                # The rules may have changed while it was on its way here.
+                await self._answer_settled(actor_id=self._host.id)
             case ShellsChanged():
                 await self._sync_background()
                 await self._shells_ended()
@@ -1236,6 +1238,8 @@ class SessionActor:
                         await self._emit(rule, actor_id=participant.id)
                 self._cancel_timer(command.approval_id)
                 self._registry.resolve(command.approval_id, command.decision)
+                if remembered:
+                    await self._answer_settled(actor_id=participant.id)
             case RunAbort():
                 if self._state.run is None:
                     raise Conflict("no active run")
@@ -1266,12 +1270,14 @@ class SessionActor:
                 await self._set_approver(command, actor_id=participant.id)
             case TrustedSet():
                 await self._set_trusted(command, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case HostHandoverOffer() | HostHandoverAnswer() | HostHandoverCancel():
                 await self._handover_step(participant, command)
             case HostHandoverFetch() | HostHandoverReady():
                 await self._handover_transfer(participant, connection, command)
             case PermissionModeSet():
                 await self._set_permission_mode(command.mode, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case ChatModeSet():
                 await self._set_chat_mode(command.mode, actor_id=participant.id)
             case AgentsToggle(name=name, enabled=enabled):
@@ -1471,6 +1477,7 @@ class SessionActor:
                     action=command.action,
                 )
                 await self._emit(added, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case PolicyRemove():
                 await self._emit(
                     policies.remove(self._state, command.rule_id), actor_id=participant.id
@@ -2296,6 +2303,19 @@ class SessionActor:
             return
         log.warning("host.handover_lapsed", room=self._publisher.room, successor=participant_id)
         await self._end_handover(HandoverEnd.EXPIRED)
+
+    async def _answer_settled(self, *, actor_id: str) -> None:
+        """Lets go on what waits for an answer the host has just given for all such calls."""
+        for approval_id in self._gate.settled():
+            if approval_id not in self._state.approvals:
+                continue
+            once = ApprovalDecision.ONCE
+            resolved = approvals.resolve(
+                self._state, approval_id=approval_id, decision=once, resolved_by=actor_id
+            )
+            await self._emit(resolved, actor_id=actor_id)
+            self._cancel_timer(approval_id)
+            self._registry.resolve(approval_id, once)
 
     async def _set_approver(self, command: ApproverSet, *, actor_id: str) -> None:
         person = self._state.participants.get(command.participant_id)
