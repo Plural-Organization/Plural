@@ -16,10 +16,13 @@ from plural.protocol.events import ParticipantJoined, PromptAccepted
 from plural.protocol.models import Delivery, Origin, Participant, Provenance, Role
 from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import (
+    NAME,
+    UNTITLED,
     WATCHING,
     delete_session,
     fork_session,
     list_sessions,
+    prompt_seq,
     read_session,
     session_path,
 )
@@ -144,6 +147,44 @@ def test_a_chosen_title_wins_and_a_long_prompt_is_cut(data: Path, tmp_path: Path
     folder.mkdir()
     build(data, "r_BBBB2", when=START, prompts=("hello",), workspace=folder, title="refactor auth")
     assert {info.room: info.title for info in list_sessions(data)}["r_BBBB2"] == "refactor auth"
+
+
+def test_the_first_prompt_is_told_whole_beside_the_title(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("fix  the login\n" + "x" * 200,))
+    (info,) = list_sessions(data)
+    assert (info.title, info.asked) == ("fix  the login", "fix the login " + "x" * 200)
+    assert (info.named, info.titled) == (False, False)
+
+
+async def set_name(data: Path, room: str, name: str) -> None:
+    store = await SqliteEventStore.open(session_path(data, room))
+    await store.set_meta(NAME, name)
+    await store.close()
+
+
+def test_a_name_the_agent_gave_shows_until_a_person_chooses_one(data: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "app"
+    folder.mkdir()
+    build(data, "r_AAAA1", when=START, prompts=("x" * 200,))
+    build(data, "r_BBBB2", when=START, prompts=("hello",), workspace=folder, title="Chosen")
+    for room in ("r_AAAA1", "r_BBBB2"):
+        asyncio.run(set_name(data, room, "Login loop"))
+    found = {info.room: (info.title, info.titled) for info in list_sessions(data)}
+    assert found == {"r_AAAA1": ("Login loop", False), "r_BBBB2": ("Chosen", True)}
+
+
+def test_a_fork_keeps_the_name_while_it_keeps_the_first_prompt(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("one", "two"))
+    asyncio.run(set_name(data, "r_AAAA1", "Login loop"))
+    for room, prompt, title in (
+        ("r_LATE1", "pm_1", "Login loop"),
+        ("r_FIRST1", "pm_0", UNTITLED),
+    ):
+        cut = prompt_seq(data, "r_AAAA1", prompt)
+        fork_session(data, "r_AAAA1", room, before_seq=cut, now=START)
+        info = read_session(session_path(data, room))
+        assert info is not None
+        assert info.title == title
 
 
 def test_the_newest_session_comes_first_and_the_folder_filters(data: Path, tmp_path: Path) -> None:

@@ -22,9 +22,33 @@ function HostCode({ hostKey }: { hostKey: string }) {
   return <p className="min-h-6 font-mono text-base tracking-wide text-foreground select-text tabular-nums">{code}</p>;
 }
 
-export function SealBadge({ state, hostKey, meId }: { state: SessionState; hostKey: string | null; meId: string | null }) {
+/** The code for the host, who reads it out. Alone there is nobody to compare it with, yet someone at the
+ * door may ask for it (NewHostDialog), so it stays a press away. */
+function OwnCode({ hostKey, alone }: { hostKey: string; alone: boolean }) {
+  const [shown, setShown] = useState(false);
+  if (alone && !shown) {
+    return (
+      <>
+        <p>{t("You are alone here, so there is nobody to compare the code with.")}</p>
+        <Button size="xs" variant="outline" className="mt-2" onClick={() => setShown(true)}>
+          {t("Show my code")}
+        </Button>
+      </>
+    );
+  }
+  return (
+    <>
+      <p className="font-medium text-foreground">{t("Your code")}</p>
+      <HostCode hostKey={hostKey} />
+      <p>{t("Read it out to your guest, in a call for example. Under the lock they must see the same one: then they are connected to your computer and nobody stands in between.")}</p>
+    </>
+  );
+}
+
+export function SealBadge({ state, hostKey, meId, host }: { state: SessionState; hostKey: string | null; meId: string | null; host: boolean }) {
   const { sealed, open } = roomSeal(state, hostKey);
   const others = open.filter((person) => person.id !== meId).map((person) => label(state, person));
+  const alone = !Object.values(state.participants).some((person) => person.connected && person.id !== meId);
   const title = sealed ? t("The relay cannot read this session") : t("The relay can read this session");
   const Icon = sealed ? LockIcon : LockOpenIcon;
   return (
@@ -38,14 +62,26 @@ export function SealBadge({ state, hostKey, meId }: { state: SessionState; hostK
             <Popover.Title className="flex items-center gap-2 text-sm font-medium text-foreground">
               <Icon className={cn("size-4 shrink-0", !sealed && "text-warning-foreground")} /> {title}
             </Popover.Title>
-            {sealed ? <p>{t("Everything is encrypted between each person and the host's computer. The relay still sees who connects and when, and any preview the host shares.")}</p> : null}
+            {sealed ? (
+              <p>
+                {host
+                  ? t("Everything is encrypted between each person and your computer. The relay still sees who connects and when, and any preview you share.")
+                  : t("Everything is encrypted between each person and the host's computer. The relay still sees who connects and when, and any preview the host shares.")}
+              </p>
+            ) : null}
             {hostKey === null ? <p>{t("You joined without the host's key. Update Plural and ask the host for a new link.")}</p> : null}
             {others.length > 0 ? <p>{t("Not encrypted for: {names}. The host sends them everything in plain text. They need the latest Plural and a new link.", { names: others.join(", ") })}</p> : null}
             {hostKey !== null ? (
               <div className="border-t pt-2.5">
-                <p className="font-medium text-foreground">{t("The host's code")}</p>
-                <HostCode hostKey={hostKey} />
-                <p>{t("Compare it with the host aloud. If you both see the same one, this is their computer and nobody stands in between.")}</p>
+                {host ? (
+                  <OwnCode hostKey={hostKey} alone={alone} />
+                ) : (
+                  <>
+                    <p className="font-medium text-foreground">{t("The host's code")}</p>
+                    <HostCode hostKey={hostKey} />
+                    <p>{t("Compare it with the host aloud. If you both see the same one, this is their computer and nobody stands in between.")}</p>
+                  </>
+                )}
               </div>
             ) : null}
           </Popover.Popup>

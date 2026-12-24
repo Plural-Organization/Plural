@@ -70,6 +70,7 @@ from plural.host.attachments import (
     size_text,
 )
 from plural.host.briefing import BriefingService
+from plural.host.config import DEMO_AGENT
 from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
@@ -126,6 +127,7 @@ from plural.host.inbox_text import item_text
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.jobs import JOB, JOBS_IN_A_ROW, job_text, job_title
 from plural.host.ledger import ChangeLedger
+from plural.host.naming import SessionNamer
 from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
     CommandContext,
@@ -520,7 +522,9 @@ class SessionActor:
         # nobody but the host: what the person does there is theirs until they share it.
         follower: Follower | None = None,
         private: Callable[[], bool] = lambda: False,
+        namer: SessionNamer | None = None,
     ) -> None:
+        self._namer = namer
         self._follower = follower
         self._private = private
         self._desk = handover_desk
@@ -2739,6 +2743,9 @@ class SessionActor:
             client_request_id=client_request_id,
         )
         await self._emit(accepted, actor_id=author.id)
+        # The scripted agent has no words for a name.
+        if self._namer is not None and self._agent_label not in ("", DEMO_AGENT):
+            self._background(self._namer.prompted())
         if via != JOB:
             self._job_wakes = JOBS_IN_A_ROW
         await self._set_typing(author.id, typing=False)

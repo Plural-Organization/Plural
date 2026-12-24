@@ -4,6 +4,7 @@ from pathlib import Path
 
 from plural.host.config import HostSettings
 from plural.host.control import Control
+from plural.host.inbox import Reconfigure
 from plural.protocol.commands import ApprovalRespond, PromptSubmit
 from plural.protocol.events import (
     AgentChanged,
@@ -13,8 +14,9 @@ from plural.protocol.events import (
     ToolEnded,
 )
 from plural.protocol.models import ApprovalDecision
+from plural.storage.sessions import read_session
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import Session, running_session
+from tests.e2e.support import ROOM, Session, running_session
 
 SECRET = "gsk_Zq9vLw3pT7xN2mB8kR4yH6cD1fJ5sG0aE"
 
@@ -169,3 +171,27 @@ async def test_garbage_is_ignored_without_echoing_it(tmp_path: Path) -> None:
             await control.handle(line)
         await asyncio.sleep(0.05)
         assert replies.items == []
+
+
+async def test_a_session_started_on_the_scripted_agent_is_named_by_the_one_chosen_after(
+    tmp_path: Path,
+) -> None:
+    # As the daemon starts one: the room is up first, then gets its agent.
+    script = [reply("<title>Sign-in loop</title>")] * 2
+    async with running_session(tmp_path, relayed=False, provider=FakeProvider()) as session:
+        owner = await session.owner()
+        done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        session.host.inbox.put(Reconfigure(FakeProvider(script), "Real · model", None, (), done))
+        await done
+        await owner.client.send(PromptSubmit(text="find out why signing in goes round in circles"))
+        await owner.next(RunEnded)
+        path = tmp_path / "data" / "sessions" / f"{ROOM}.db"
+        info = read_session(path)
+        for _ in range(200):
+            if info is not None and info.named:
+                break
+            await asyncio.sleep(0.01)
+            info = read_session(path)
+        assert info is not None
+        assert info.title == "Sign-in loop"
+        assert info.asked == "find out why signing in goes round in circles"

@@ -62,7 +62,7 @@ The colleague's daemon is the same line with `/tmp/plural-b` and another port. F
 
 A host logs JSON lines to `~/.plural/logs/host.log`, each with the `room`, and with the `run_id` while a run is going. Three kinds of line say where tokens and time went:
 
-- `llm.call`: one per model call, with its `purpose` (`turn`, `compact`, `briefing`, `ask`), the tokens billed (`input`, `cache_read`, `cache_write`, `output`), `hit`, the share of the prompt read from the provider's cache, and `first_ms` and `total_ms`. A sub-agent's lines also carry `agent` and `agent_model`.
+- `llm.call`: one per model call, with its `purpose` (`turn`, `compact`, `briefing`, `ask`, `title`), the tokens billed (`input`, `cache_read`, `cache_write`, `output`), `hit`, the share of the prompt read from the provider's cache, and `first_ms` and `total_ms`. A sub-agent's lines also carry `agent` and `agent_model`.
 - `tool.call`: the tool, whether it was allowed, how long the approval (`wait_ms`) and the call (`run_ms`) took, the size of its result and whether it was truncated.
 - `context.compacted`: why the conversation was summarized, and its size before and after.
 

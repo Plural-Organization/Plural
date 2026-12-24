@@ -151,6 +151,9 @@ class AgentRun:
             cancel=asyncio.Event(),
         )
 
+    async def title(self, asked: str) -> str:
+        return await self._loop.title(asked)
+
     def cancel_pending(self, prompt_id: str) -> bool:
         return self._loop.cancel_pending(prompt_id)
 

@@ -887,6 +887,24 @@ code {
 }
 
 
+/* A name on one line that fades out where it does not fit, and only there: the scroll timeline exists
+   just while the text overflows. Where a browser has none, the end is an ellipsis. */
+.name-fade {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .name-fade {
+    text-overflow: clip;
+    animation: name-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes name-fade {
+  from, to { mask-image: linear-gradient(to right, black calc(100% - 1.75rem), transparent); }
+}
+
 /* The app draws its own titlebar: these areas move the window, controls inside them do not. */
 .drag-region {
   -webkit-app-region: drag;

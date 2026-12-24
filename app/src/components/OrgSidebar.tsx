@@ -63,6 +63,13 @@ export function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings 
   );
 }
 
+/** A session this computer keeps: whether this app runs it now and can stop it, and what its hover tells. */
+export interface HereSession {
+  stoppable: boolean;
+  asked?: string | undefined;
+  folder: string | null;
+}
+
 export function OrgSidebar({
   view,
   organization,
@@ -117,7 +124,7 @@ export function OrgSidebar({
   /** This person's private sessions of this organization, which only this computer knows. */
   own: (Thread & { folder: string })[];
   /** Every session this computer keeps, shared ones too, and whether this app runs it now and can stop it. */
-  here: ReadonlyMap<string, boolean>;
+  here: ReadonlyMap<string, HereSession>;
   /** A new session, in `channel` when asked from one. */
   onNewSession: (channel: string | null) => void;
   onOpenOwn: (folder: string, room: string) => void;
@@ -175,7 +182,7 @@ export function OrgSidebar({
     .sort((a, b) => a.lastActivity - b.lastActivity)
     .map((card) => {
       const found = hubRoom.get(card.room);
-      return { id: card.room, title: found?.room.title ?? card.title, state: "waiting", note: noteOf("waiting", card, found?.room), owner: ownerOf(found?.room), channel: found?.channel.name ?? null, open: () => (found ? onOpen(found.channel.id, found.room) : onOpenCard(card)) };
+      return { id: card.room, title: found?.room.title ?? card.title, asked: here.get(card.room)?.asked, folder: here.get(card.room)?.folder, state: "waiting", note: noteOf("waiting", card, found?.room), owner: ownerOf(found?.room), channel: found?.channel.name ?? null, open: () => (found ? onOpen(found.channel.id, found.room) : onOpenCard(card)) };
     });
   // A room that waits is listed once, under "Waiting for you"; it goes back to its place in "In progress" when answered.
   const waitingIds = new Set(waiting.map((room) => room.id));
@@ -197,10 +204,11 @@ export function OrgSidebar({
   };
   // A shared room of one's own is stopped and deleted where its session is kept: from another computer
   // a delete would reach nothing, and the row would stay.
-  const kept = (room: string): Pick<SidebarRoom, "stop" | "remove"> => {
-    const stoppable = here.get(room);
-    if (stoppable === undefined) return {};
-    return { stop: stoppable ? () => onStop(room) : undefined, remove: shell().kind === "desktop" ? () => onDelete(room) : undefined };
+  const kept = (room: string): Pick<SidebarRoom, "stop" | "remove" | "asked" | "folder"> => {
+    const found = here.get(room);
+    if (found === undefined) return {};
+    const { stoppable, asked, folder } = found;
+    return { asked, folder, stop: stoppable ? () => onStop(room) : undefined, remove: shell().kind === "desktop" ? () => onDelete(room) : undefined };
   };
   const mine: SidebarRoom[] = [
     ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: { ...shared(item), ...kept(item.room.id) } })),
@@ -211,8 +219,8 @@ export function OrgSidebar({
         at: since(thread.room),
         made: thread.updatedAt,
         row: {
-          id: thread.room, title: thread.title, state, note: noteOf(state, card, undefined), owner: null, channel: null, open: () => onOpenOwn(thread.folder, thread.room), local: true,
-          stop: here.get(thread.room) ? () => onStop(thread.room) : undefined,
+          id: thread.room, title: thread.title, asked: thread.asked, folder: thread.folder, state, note: noteOf(state, card, undefined), owner: null, channel: null, open: () => onOpenOwn(thread.folder, thread.room), local: true,
+          stop: here.get(thread.room)?.stoppable ? () => onStop(thread.room) : undefined,
           // The engine deletes a session only for the app on its computer: a page is always refused.
           remove: shell().kind === "desktop" ? () => onDelete(thread.room) : undefined,
         } satisfies SidebarRoom,
