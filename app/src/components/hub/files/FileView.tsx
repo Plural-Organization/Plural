@@ -204,8 +204,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function FileView({ id, channel, people, host, at, contextAt, writable }: { id: string; channel: HubChannel; people: ChatPeople; host: FilesHost; at: number; contextAt: number; writable: boolean }) {
+export function FileView({ id, channel, people, host, at, contextAt, writable: mayWrite }: { id: string; channel: HubChannel; people: ChatPeople; host: FilesHost; at: number; contextAt: number; writable: boolean }) {
   const { detail, error, set } = useFile(id, at);
+  // Deleted while it is on screen: it can still be read, and a note half written can be copied.
+  const gone = (error as { status?: number } | null)?.status === 404;
+  const writable = mayWrite && !gone;
   // An earlier version to look at; null follows the latest.
   const [shown, setShown] = useState<number | null>(null);
   const [place, setPlace] = useState<Place>(null);
@@ -234,7 +237,7 @@ export function FileView({ id, channel, people, host, at, contextAt, writable }:
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
         {back}
-        {error === null ? <ListSkeleton rows={6} /> : <p role="alert" className="text-sm text-muted-foreground">{(error as { status?: number }).status === 404 ? t("This file is no longer there.") : fileProblem(error)}</p>}
+        {error === null ? <ListSkeleton rows={6} /> : <p role="alert" className="text-sm text-muted-foreground">{gone ? t("This file is no longer there.") : fileProblem(error)}</p>}
       </div>
     );
   }
@@ -325,6 +328,7 @@ export function FileView({ id, channel, people, host, at, contextAt, writable }:
           <button type="button" className="underline" onClick={() => setSaid(null)}>{t("Dismiss")}</button>
         </p>
       ) : null}
+      {gone ? <p role="alert" className="bg-error-surface px-4 py-1.5 text-destructive-foreground text-xs">{t("This file is no longer there.")}</p> : null}
       {!latest ? (
         <p className="flex items-center gap-2 bg-muted px-4 py-1.5 text-xs">
           <span className="flex-1">{t("This is version {number}. The latest is version {latest}.", { number, latest: file.version })}</span>
