@@ -54,7 +54,7 @@ import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
 import { againPrompt } from "~/lib/files";
 import { useFileList } from "~/state/files";
-import { NewerFileBanners, useNewerFiles } from "./hub/files/SessionFiles";
+import { NewerFileBanners, useFilesChannel, useNewerFiles } from "./hub/files/SessionFiles";
 import { TeamFilesContext } from "./hub/files/parts";
 import { useAttachments } from "~/session/useAttachments";
 import { readBudget } from "~/lib/pricing";
@@ -418,9 +418,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     }
   }, [tasks.map((task) => `${task.id}:${task.status}`).join(), lending?.answers]);
   const newerFiles = useNewerFiles(feed.items, active && hosted !== null);
-  // What can be named after "@" here besides people: the files of the channel the session is shown in.
+  // What can be named after "@" here besides people: the files of the session's channel.
   const teamFiles = use(TeamFilesContext);
-  const channelFiles = useFileList(active ? (teamFiles?.channelOf(room) ?? null) : null, NO_FILE_QUERY, teamFiles?.at ?? 0);
+  const filesChannel = useFilesChannel(room, feed.items, active);
+  const channelFiles = useFileList(filesChannel, NO_FILE_QUERY, teamFiles?.at ?? 0);
   const taskBanners =
     tasks.length > 0 ? (
       <>

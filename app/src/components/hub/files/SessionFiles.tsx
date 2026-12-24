@@ -1,4 +1,4 @@
-// What a session shows of the team's files (ADR 0062): that one its agent read has a newer version since.
+// What a session shows of the team's files (ADR 0062): which channel they are from, and that one its agent read has a newer version since.
 import type { FeedItem } from "@plural/client";
 import { FileClockIcon } from "lucide-react";
 import { use, useEffect, useMemo, useState } from "react";
@@ -11,6 +11,31 @@ import { TeamFilesContext } from "./parts";
 
 const FOLLOWED = 3;
 
+/** The channel whose files a session can name: where it is shown, or its task's, or that of the file its agent opened last. */
+export function sessionChannel(shown: string | null, task: string | null, opened: readonly NamedFile[]): string | null {
+  return shown ?? task ?? opened[0]?.channelId ?? null;
+}
+
+const openedIn = (items: readonly FeedItem[]) => openedFiles(items.flatMap((item) => (item.kind === "tool" && item.status === "ok" ? [{ name: item.call.name, output: item.output }] : [])));
+
+export function useFilesChannel(room: string, items: readonly FeedItem[], active: boolean): string | null {
+  const files = use(TeamFilesContext);
+  const task = files?.taskOf(room) ?? null;
+  const [found, setFound] = useState<{ task: string; channel: string } | null>(null);
+  const wanted = active && files?.channelOf(room) == null ? task : null;
+  useEffect(() => {
+    if (wanted === null) return;
+    let alive = true;
+    // A task that is gone has no files to offer.
+    void hub().task(wanted).then((read) => alive && setFound({ task: wanted, channel: read.channel_id }), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [wanted]);
+  if (files === null || !active) return null;
+  return sessionChannel(files.channelOf(room), found !== null && found.task === task ? found.channel : null, openedIn(items));
+}
+
 export interface NewerFile {
   file: NamedFile;
   latest: number;
@@ -19,8 +44,7 @@ export interface NewerFile {
 /** The files this session's agent opened last that have a newer version now. */
 export function useNewerFiles(items: readonly FeedItem[], active: boolean): NewerFile[] {
   const files = use(TeamFilesContext);
-  const calls = items.flatMap((item) => (item.kind === "tool" && item.status === "ok" ? [{ name: item.call.name, output: item.output }] : []));
-  const key = JSON.stringify(openedFiles(calls).slice(0, FOLLOWED));
+  const key = JSON.stringify(openedIn(items).slice(0, FOLLOWED));
   const [latest, setLatest] = useState<Record<string, number>>({});
   const at = files?.at ?? null;
   useEffect(() => {

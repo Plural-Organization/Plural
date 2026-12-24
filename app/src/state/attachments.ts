@@ -2,7 +2,7 @@
 // uploaded when the message is sent, and fetched once when shown.
 import { useEffect, useState } from "react";
 import type { NewAttachment } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { hub } from "./hub";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
@@ -187,9 +187,10 @@ export function useAttachment(id: string, latest?: number): { url: string | null
 }
 
 export function sizeOf(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KB`;
-  return `${Math.round(bytes / 104857.6) / 10} MB`;
+  const size = (value: number) => new Intl.NumberFormat(lang(), { maximumFractionDigits: 1 }).format(value);
+  if (bytes < 1024) return t("{size} B", { size: size(bytes) });
+  if (bytes < 1024 * 1024) return t("{size} KB", { size: size(bytes / 1024) });
+  return t("{size} MB", { size: size(bytes / 1024 / 1024) });
 }
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;

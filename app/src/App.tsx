@@ -791,8 +791,8 @@ export function App() {
   const versionsAt = useChat(chat, (state) => state.versionsAt);
   const sharedRooms = organization.data?.rooms;
   const teamFiles = useMemo<TeamFiles | null>(
-    () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null }),
-    [who, versionsAt, sharedRooms],
+    () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null, taskOf: (room) => (hosted.find((entry) => entry.room === room) ?? sessions.find((entry) => entry.room === room))?.worktree?.task ?? null }),
+    [who, versionsAt, sharedRooms, hosted, sessions],
   );
   const openedOrg = useRef(false);
   useEffect(() => {

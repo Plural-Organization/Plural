@@ -73,6 +73,9 @@ interface ComposerProps {
   restore?: { text: string; key: number } | null;
 }
 
+/** Whether Enter takes the marked suggestion instead of sending. A command that has its words already is sent as it stands. */
+export const enterPicks = (value: string, command: boolean): boolean => !command || !value.includes(" ");
+
 export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, files, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null, restore = null }: ComposerProps) {
   // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
   const { value, setValue, quotes, setQuotes, pastes, setPastes } = useDraft(draftKey, editing !== null);
@@ -261,7 +264,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         setPick((current) => (current + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length);
         return;
       }
-      if (!event.nativeEvent.isComposing && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && hints[pick] && !value.includes(" ")))) {
+      if (!event.nativeEvent.isComposing && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && hints[pick] && enterPicks(value, commandHints.length > 0)))) {
         event.preventDefault();
         choose(hints[pick]!);
         return;
@@ -503,7 +506,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                       }}
                     />
                     <Tip label={t("Attach files or images (or drop them here)")} side="top">
-                      <Button size="icon-xs" variant="ghost-muted" className="shrink-0 rounded-full before:rounded-full" disabled={disabled !== null} onClick={() => picker.current?.click()} aria-label={t("Attach files")}>
+                      <Button size="icon-xs" variant="ghost-muted" className="shrink-0 rounded-full before:rounded-full" disabled={disabled !== null} onClick={() => picker.current?.click()} aria-label={t("Attach files to the message")}>
                         <PaperclipIcon />
                       </Button>
                     </Tip>

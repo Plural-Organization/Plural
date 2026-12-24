@@ -588,7 +588,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
           />
         ) : (
         <div className="flex items-end gap-2 px-3 py-2">
-          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
+          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files to the message")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
             <PaperclipIcon />
           </Button>
           <input
@@ -1038,11 +1038,11 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           </>
         ) : null}
         {tabs || hasFiles ? (
-          <div className="no-drag relative shrink-0 [&_button]:flex-none [&_button]:px-3">
+          <div className="no-drag shrink-0 [&_button]:flex-none [&_button]:px-3">
             <Segmented
               label={t("What of the channel is shown")}
               value={tasksShown ? "tasks" : filesShown ? "files" : "chat"}
-              options={[{ id: "chat", label: t("Chat") }, ...(tabs ? [{ id: "tasks", label: t("Tasks") }] : []), ...(hasFiles ? [{ id: "files", label: t("Files") }] : [])]}
+              options={[{ id: "chat", label: t("Chat") }, ...(tabs ? [{ id: "tasks", label: t("Tasks"), count: { value: list.counts?.waiting_for_me ?? 0, title: t("Tasks offered to you") } }] : []), ...(hasFiles ? [{ id: "files", label: t("Files") }] : [])]}
               onChange={(id) => {
                 if (topic !== null) onTopic(null);
                 if (id === "files") files?.onShow(true);
@@ -1050,11 +1050,6 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
                 else (files ?? tasks)?.onShow(false);
               }}
             />
-            {(list.counts?.waiting_for_me ?? 0) > 0 ? (
-              <span className="pointer-events-none absolute -end-1.5 -top-1.5 rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast tabular-nums" title={t("Tasks offered to you")}>
-                {list.counts!.waiting_for_me}
-              </span>
-            ) : null}
           </div>
         ) : null}
         <span className="flex-1" />

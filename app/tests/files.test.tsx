@@ -2,7 +2,10 @@
 import type { ChannelFile } from "@plural/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
+import { enterPicks } from "../src/components/chat/Composer.tsx";
 import { sourceText } from "../src/components/hub/files/FilesTab.tsx";
+import { sessionChannel } from "../src/components/hub/files/SessionFiles.tsx";
+import { Segmented } from "../src/components/ui/segmented.tsx";
 import { AskedFileCard, FileLinkButton, SentFile, TeamFilesContext } from "../src/components/hub/files/parts.tsx";
 import { chatParts } from "../src/lib/chatText.ts";
 import { askedFile, fileCompletions, fileLink, findQuote, fixPrompt, linkedParts, namedFiles, openedFiles, savedTo } from "../src/lib/files.ts";
@@ -25,11 +28,11 @@ test("a file's link survives its name and is a part of a message", () => {
 });
 
 test("what is sent is taken only when all of it is understood", () => {
-  expect(askedFile({ name: "file_send", args: { path: "out/plan.md", channel: "#checkout" } })).toEqual({ path: "out/plan.md", channel: "checkout", file: null, answers: 0 });
-  expect(askedFile({ name: "file_send", args: { path: "p", file: "plural-attachment:att_1", answers: ["n1", "n2"] } })).toMatchObject({ file: "att_1", answers: 2 });
-  expect(askedFile({ name: "file_send", args: { path: "p", also: "x" } })).toBeNull();
-  expect(askedFile({ name: "file_send", args: {} })).toBeNull();
-  expect(askedFile({ name: "bash", args: { path: "p" } })).toBeNull();
+  expect(askedFile({ name: "file_send", subject: "plan.md", args: { path: "out/plan.md", channel: "#checkout" } })).toEqual({ path: "out/plan.md", edits: null, channel: "checkout", file: null, answers: 0 });
+  expect(askedFile({ name: "file_send", subject: "plan.md", args: { path: "p", file: "plural-attachment:att_1", answers: ["n1", "n2"] } })).toMatchObject({ file: "att_1", answers: 2 });
+  expect(askedFile({ name: "file_send", subject: "plan.md", args: { path: "p", also: "x" } })).toBeNull();
+  expect(askedFile({ name: "file_send", subject: "plan.md", args: {} })).toBeNull();
+  expect(askedFile({ name: "bash", subject: "", args: { path: "p" } })).toBeNull();
 });
 
 test("the version an agent knows is the last one it read, saved or sent", () => {
@@ -71,10 +74,10 @@ test("files say where they came from, and lead there only where there is a way",
   expect(sourceText(file({ source: { kind: "task", id: "tsk_1", title: "Refund" } as ChannelFile["source"] }))).toBe("from the task “Refund”");
   const sent = namedFiles(heading(2))[0]!;
   expect(renderToStaticMarkup(<SentFile file={sent} />)).not.toContain("<button");
-  const inside = renderToStaticMarkup(<TeamFilesContext value={{ open: () => undefined, at: 0, channelOf: () => null }}><SentFile file={sent} /><FileLinkButton id="att_1" name="📎 a.md" /></TeamFilesContext>);
+  const inside = renderToStaticMarkup(<TeamFilesContext value={{ open: () => undefined, at: 0, channelOf: () => null, taskOf: () => null }}><SentFile file={sent} /><FileLinkButton id="att_1" name="📎 a.md" /></TeamFilesContext>);
   expect(inside.match(/<button/g)).toHaveLength(2);
   expect(inside).not.toContain("📎");
-  expect(renderToStaticMarkup(<AskedFileCard asked={{ path: "out/plan.md", channel: null, file: "att_1", answers: 2 }} onLook={null} />)).toContain("Closes notes: 2");
+  expect(renderToStaticMarkup(<AskedFileCard asked={{ path: "out/plan.md", edits: null, channel: null, file: "att_1", answers: 2 }} onLook={null} />)).toContain("Closes notes: 2");
 });
 
 test("a prompt's links to files are cut out and the rest stays as written", () => {
@@ -86,4 +89,35 @@ test("saving a file is said in words only when all of the call is understood", (
   expect(savedTo({ name: "file_save", args: { file: "att_1", path: "plan.md" } })).toBe("plan.md");
   expect(savedTo({ name: "file_save", args: { file: "att_1", path: "plan.md", force: true } })).toBeNull();
   expect(savedTo({ name: "write", args: { file: "att_1", path: "plan.md" } })).toBeNull();
+});
+
+test("Enter takes the marked file wherever it stands in the text, and sends a command that has its words", () => {
+  expect(enterPicks("look at @pl", false)).toBe(true);
+  expect(enterPicks("/mod", true)).toBe(true);
+  expect(enterPicks("/model fast", true)).toBe(false);
+});
+
+test("a private session of a task names the files of the task's channel", () => {
+  const opened = namedFiles(heading(1));
+  expect(sessionChannel("ch_shown", "ch_task", opened)).toBe("ch_shown");
+  expect(sessionChannel(null, "ch_task", opened)).toBe("ch_task");
+  expect(sessionChannel(null, null, opened)).toBe("ch_1");
+  expect(sessionChannel(null, null, [])).toBeNull();
+});
+
+test("a count stands in the choice it belongs to", () => {
+  const html = renderToStaticMarkup(<Segmented label="Shown" value="files" onChange={() => undefined} options={[{ id: "tasks", label: "Tasks", count: { value: 2, title: "Offered" } }, { id: "files", label: "Files", count: { value: 0, title: "None" } }]} />);
+  expect(html).toMatch(/Tasks<span[^>]*title="Offered"[^>]*>2<\/span><\/button>/);
+  expect(html).not.toContain("None");
+});
+
+test("edits to a team's text are shown before they go, or the call is shown as it is", () => {
+  const asked = (args: Record<string, unknown>) => askedFile({ name: "file_send", subject: "plan.md", args: { file: "att_1", ...args } });
+  const edited = asked({ edits: [{ old: "10 January", new: "20 January\nfor all\u202e" }, { old: "a", new: "", replace_all: true }] })!;
+  expect(edited).toMatchObject({ path: "plan.md", edits: [{ old: "10 January", new: "20 January\nfor all\u202e", everywhere: false }, { old: "a", new: "", everywhere: true }] });
+  const html = renderToStaticMarkup(<AskedFileCard asked={edited} onLook={null} />);
+  for (const shown of ["10 January", "20 January", "for all", "U+202E", "everywhere"]) expect(html).toContain(shown);
+  expect(asked({ edits: [{ old: "a", new: "b", why: "x" }] })).toBeNull();
+  expect(asked({ path: "plan.md", edits: [{ old: "a", new: "b" }] })).toBeNull();
+  expect(asked({ edits: [] })).toBeNull();
 });
