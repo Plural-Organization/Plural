@@ -138,6 +138,20 @@ While Plural is open, it looks once a minute at the pull request of each task yo
 - **A colleague left a remark:** it shows on the Changes tab and in the inbox, and waits. "Let the agent do it" gives it to the agent; you look at the change and send it.
 - **It was merged:** the task closes by itself. A person merges it, never Plural.
 
+## Asking the agent to run Plural
+
+You do not have to know where a thing is. Write it to your agent in your own words, in any language:
+
+- "open the terminal", "show what changed", "open notes.txt", "open the browser";
+- "show me the tasks of #checkout", "close t12", "put t12 up next", "rename t12";
+- "send the report to #checkout", "leave a note on plan.md that the price is missing";
+- "write to #checkout that the build is green", "ask Bob which port he uses";
+- "what is in my inbox?", "answer Bob: 5173".
+
+What only opens on your screen opens at once. What others will see as yours asks you first, in every permission mode, and shows the whole text.
+
+Some things stay your own click: taking a task, sending work for review, inviting somebody, letting people in and what they may do, the permission mode and rules, handing over the host, merging and deleting. For most of them the agent opens the right place, and you press the button. Your inbox is not read out while anybody else is in the session. Guests cannot use any of this through your agent.
+
 ## What the agent remembers
 
 Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.
