@@ -321,9 +321,22 @@ export class OrgChat {
     if (thread !== undefined) this.set({ threads: { ...this.state.threads, [key]: { ...thread, items: upsert(thread.items, message) } } });
   }
 
+  private unanswered: { same: string; key: string } | null = null;
+
   async send(channel: string, topic: string | null, message: NewMessage): Promise<void> {
     this.typedAt = 0;
-    const made = topic === null ? await hub().send(channel, message, once()) : await hub().sendInTopic(topic, message, once());
+    // Without an answer the message may still have reached the hub: sent again, it keeps its key and is not said twice.
+    const same = JSON.stringify([channel, topic, message]);
+    const key = this.unanswered?.same === same ? this.unanswered.key : once();
+    this.unanswered = null;
+    let made: ChatMessage;
+    try {
+      made = topic === null ? await hub().send(channel, message, key) : await hub().sendInTopic(topic, message, key);
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status ?? 0;
+      if (status < 400 || status >= 500) this.unanswered = { same, key };
+      throw error;
+    }
     this.landed(made);
   }
 
