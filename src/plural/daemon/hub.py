@@ -84,6 +84,11 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "tasks/{id}/actions"),
     ("POST", "tasks/{id}/files"),
     ("DELETE", "tasks/{id}/files/{id}"),
+    # Which events suggest tasks (ADR 0061). The app sets one at `/v1/channels/{id}/watches`, where
+    # GitHub is told of it too.
+    ("GET", "channels/{id}/watches"),
+    ("PUT", "channels/{id}/watches"),
+    ("DELETE", "watches/{id}"),
     # Direct messages (plan stage 2): their chat uses the channel routes with their id.
     ("GET", "orgs/{id}/conversations"),
     ("POST", "orgs/{id}/conversations"),

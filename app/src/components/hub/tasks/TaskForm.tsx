@@ -4,7 +4,7 @@ import { SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import type { PreparedTask } from "~/lib/prepareTask";
-import { cloneChoice, likelyFolder, repoName } from "~/lib/tasks";
+import { cloneChoice, hasWords, lengthOf, likelyFolder, MAX_TEXT, MAX_TITLE, repoName } from "~/lib/tasks";
 import { MAX_TASK_FILES } from "~/lib/taskFiles";
 import type { Pending } from "~/state/attachments";
 import { hub } from "~/state/hub";
@@ -15,7 +15,7 @@ import { Spinner } from "../../ui/spinner";
 import { Textarea } from "../../ui/textarea";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
-import { once, personName, Pick, taskProblem } from "./parts";
+import { once, personName, Pick, Room, taskProblem } from "./parts";
 import { PrepareTask } from "./PrepareTask";
 import { PendingFiles, readyFiles, takesFiles } from "./TaskFiles";
 import type { TaskHost } from "./TasksTab";
@@ -80,8 +80,11 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
     };
   }, [channel.id, task?.id]);
 
+  // Said under the field, and no button sends it: a text that was cut without a word would go to the agent as it is.
+  const long = lengthOf(title) > MAX_TITLE || lengthOf(text) > MAX_TEXT;
+  const ready = hasWords(title) && !long;
   const save = async () => {
-    if (busy || title.trim() === "") return;
+    if (busy || !ready) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -155,11 +158,14 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
           <DialogPanel {...(task === null ? takesFiles((picked) => void addFiles(picked)) : {})}>
             <label className={field}>
               {t("Task title")}
-              <Input autoFocus maxLength={200} value={title} onChange={(event) => setTitle(event.currentTarget.value)} />
+              <Input autoFocus aria-invalid={lengthOf(title) > MAX_TITLE} aria-describedby="task-title-room" value={title} onChange={(event) => setTitle(event.currentTarget.value)} />
+              <Room id="task-title-room" text={title} limit={MAX_TITLE} />
             </label>
             <label className={field}>
               {t("What to do and when it is done")}
-              <Textarea rows={6} maxLength={8000} value={text} onChange={(event) => setText(event.currentTarget.value)} className="font-normal" />
+              <Textarea rows={6} aria-invalid={lengthOf(text) > MAX_TEXT} aria-describedby="task-text-room" value={text} onChange={(event) => setText(event.currentTarget.value)} className="font-normal" />
+              <Room id="task-text-room" text={text} limit={MAX_TEXT} />
+              {hasWords(title) && !hasWords(text) ? <span className="font-normal text-muted-foreground">{t("With no text the agent has only the title to go by.")}</span> : null}
             </label>
             {task === null ? <PendingFiles items={files} busy={busy || readying} onFiles={(picked) => void addFiles(picked)} onRemove={(gone) => setFiles((now) => now.filter((item) => item.key !== gone))} /> : null}
             <div className="grid grid-cols-3 gap-3 phone:grid-cols-1">
@@ -205,14 +211,14 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
           </DialogPanel>
           <DialogFooter>
             {task === null && host.prepare !== null ? (
-              <Button type="button" variant="outline" className="sm:me-auto" disabled={busy || title.trim() === "" || repo === NONE} title={repo === NONE ? t("Choose the repository first") : t("Your agent reads the code, asks what is unclear and writes the text")} onClick={() => void prepare()}>
+              <Button type="button" variant="outline" className="sm:me-auto" disabled={busy || !ready || repo === NONE} title={repo === NONE ? t("Choose the repository first") : t("Your agent reads the code, asks what is unclear and writes the text")} onClick={() => void prepare()}>
                 <SparklesIcon /> {t("Prepare with your agent")}
               </Button>
             ) : null}
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {t("Cancel")}
             </Button>
-            <Button type="submit" disabled={busy || readying || title.trim() === ""}>
+            <Button type="submit" disabled={busy || readying || !ready}>
               {busy ? <Spinner size="sm" /> : null}
               {task === null ? t("Create task") : t("Save")}
             </Button>

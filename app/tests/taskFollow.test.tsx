@@ -25,7 +25,7 @@ vi.mock("~/platform", () => ({
 }));
 vi.mock("../src/state/hub", () => ({ hub: () => ({}) }));
 vi.mock("../src/state/preferences", () => ({ notify: () => undefined, preferences: () => ({}), usePreferences: () => ({}), setPreferences: () => undefined }));
-vi.mock("../src/components/details/CrewTab", () => ({ Switch: () => <i>switch</i> }));
+vi.mock("../src/components/ui/switch", () => ({ Switch: () => <i>switch</i> }));
 vi.mock("../src/state/mission", () => ({ linkOf: () => ({}), missionCards: () => [{ room: "r", people: at.people }] }));
 vi.mock("../src/state/inboxRun", () => ({
   inRoom: (_link: unknown, _name: string, use: (client: unknown) => Promise<unknown>) => use({ projection: { state: { permission_mode: at.mode } } }),

@@ -743,6 +743,21 @@ class TeamTaskFileAdd(HubWrite):
     made_by: Literal["person", "agent"] = "person"
 
 
+class TaskTrigger(Model):
+    """What happened on GitHub that a task was suggested for (ADR 0061)."""
+
+    # A check that failed on the branch tasks are cut from, or a new issue.
+    kind: Literal["check", "issue"]
+    # Where it is on GitHub.
+    url: PullRequestUrl
+    # The check's name, or the issue's number as "#128".
+    label: str = Field(min_length=1, max_length=200)
+    # Who wrote the issue there, and whether they are somebody from outside the repository's team:
+    # then its words are not in the task, only the title and the link.
+    by: str | None = Field(default=None, max_length=100)
+    outside: bool = False
+
+
 class TeamTask(Model):
     """A piece of a channel's work. Every member of the organization reads it. Taking it makes
     its text the taker's own prompt, so `text_version` says which text that was."""
@@ -784,6 +799,8 @@ class TeamTask(Model):
     room_id: ResourceId | None = None
     branch: BranchName | None = None
     pull_request: PullRequestUrl | None = None
+    # Set when an event suggested it: then no person asked for it, and `created_by` is who watches.
+    trigger: TaskTrigger | None = None
     archived_at: AwareDatetime | None = None
     created_at: AwareDatetime
     updated_by: ResourceId
@@ -906,6 +923,65 @@ class TeamTaskInbox(Model):
     reviews: tuple[TeamTask, ...] = Field(max_length=100)
     # Tasks the reader wrote or took that something happened to lately: `last_verb` says what.
     news: tuple[TeamTask, ...] = Field(max_length=TASK_NEWS_MAX)
+
+
+WatchedRepo = Annotated[
+    str, Field(max_length=300, pattern=r"^github\.com/[a-z0-9][a-z0-9-]*/[a-z0-9._-]*[a-z0-9_-]$")
+]
+IssueLabel = Annotated[str, Field(min_length=1, max_length=50, pattern=r"\S")]
+
+
+class TaskWatchPut(HubWrite):
+    """Which events of one of the channel's repositories suggest tasks in it. One per repository:
+    sent again it replaces what was asked before."""
+
+    repo: WatchedRepo
+    checks: bool = False
+    issues: bool = False
+    # Only issues with this label; none: every new one.
+    label: IssueLabel | None = None
+    # What the suggested tasks are written in.
+    language: Literal["en", "ru", "kk", "zh"] = "en"
+
+    @model_validator(mode="after")
+    def watches_something(self) -> "TaskWatchPut":
+        if not self.checks and not self.issues:
+            raise ValueError("name an event, or delete the watch")
+        if self.label is not None and not self.issues:
+            raise ValueError("a label is of issues")
+        return self
+
+
+class TaskWatch(Model):
+    id: ResourceId
+    channel_id: ResourceId
+    repo: WatchedRepo
+    checks: bool
+    issues: bool
+    label: IssueLabel | None = None
+    language: Literal["en", "ru", "kk", "zh"] = "en"
+    created_by: ResourceId
+    created_at: AwareDatetime
+    # When GitHub last sent something; none: it is not connected yet.
+    heard_at: AwareDatetime | None = None
+
+
+class TaskWatchPage(Model):
+    items: tuple[TaskWatch, ...] = Field(max_length=100)
+
+
+class TaskWatchHook(Model):
+    """What GitHub is told: where to send events, and the secret it signs them with. Shown only to
+    who sets a watch up."""
+
+    url: str = Field(min_length=1, max_length=500)
+    secret: str = Field(min_length=16, max_length=128)
+    events: tuple[str, ...] = Field(max_length=10)
+
+
+class TaskWatchSaved(Model):
+    watch: TaskWatch
+    hook: TaskWatchHook
 
 
 class HubProblemDetail(Model):
@@ -1900,3 +1976,6 @@ class HubContract(BaseModel):
     team_task_action: TeamTaskAction
     team_task_page: TeamTaskPage
     team_task_inbox: TeamTaskInbox
+    task_watch_put: TaskWatchPut
+    task_watch_page: TaskWatchPage
+    task_watch_saved: TaskWatchSaved

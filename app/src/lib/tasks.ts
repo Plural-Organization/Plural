@@ -15,7 +15,7 @@ export interface TaskSections {
   /** Work this person was asked to look at. */
   asked: TeamTask[];
   review: TeamTask[];
-  /** Written by an agent on its own; nobody has said yes to it. */
+  /** Suggested by an agent or an event; nobody has said yes to it. */
   proposed: TeamTask[];
 }
 
@@ -64,7 +64,7 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
     case "done":
       return working || task.state === "open";
     case "drop":
-      return !closed(task) && (task.created_by === me || own || manages);
+      return !closed(task) && (task.created_by === me || own || manages || (task.state === "proposed" && task.trigger != null));
     case "reopen":
       return closed(task);
     case "move":
@@ -161,6 +161,15 @@ export function shownText(text: string): Piece[] {
   });
   return pieces;
 }
+
+/** What the hub takes for a task, in characters as it counts them. */
+export const MAX_TITLE = 200;
+export const MAX_TEXT = 8000;
+
+export const lengthOf = (text: string): number => [...text.trim()].length;
+
+/** Whether there is anything in it that can be seen: spaces and characters drawn as nothing are not a title. */
+export const hasWords = (text: string): boolean => shownText(text).some((piece) => !piece.hidden && /\S/.test(piece.text));
 
 const CHOICES = "plural.tasks.clones";
 

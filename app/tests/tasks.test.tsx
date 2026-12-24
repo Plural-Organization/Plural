@@ -4,9 +4,10 @@ import type { TeamTask, TeamTaskPage } from "@plural/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { ChatPeople } from "../src/components/hub/ChannelChat.tsx";
+import { Room } from "../src/components/hub/tasks/parts.tsx";
 import { TaskText } from "../src/components/hub/tasks/TaskDialog.tsx";
 import { NowList, TaskRow, type TaskHost } from "../src/components/hub/tasks/TasksTab.tsx";
-import { baseOf, likelyFolder, may, repoId, repoName, sectionsOf, shownText } from "../src/lib/tasks.ts";
+import { baseOf, hasWords, lengthOf, likelyFolder, may, repoId, repoName, sectionsOf, shownText } from "../src/lib/tasks.ts";
 import { pagesOf } from "../src/state/tasks.ts";
 
 vi.mock("~/platform", () => ({ reason: String, folderName: (path: string) => path.split("/").pop(), shell: () => ({ kind: "desktop", can: {} }) }));
@@ -59,6 +60,24 @@ test("a row says who added the task, and through which assistant", () => {
   expect(row(task("own"))).toContain("Bob added it ");
   expect(row(task("agent", { written_by: "agent" }))).toContain("Bob added it with an agent");
   expect(row(task("claude", { written_by: "agent", via: "Claude" }))).toContain("Bob added it from Claude");
+});
+
+test("what an event suggested says what happened, and anybody may say it is not needed", () => {
+  const trigger = { kind: "check" as const, url: "https://github.com/acme/shop/actions/runs/1", label: "Tests", by: null, outside: false };
+  const failed = task("red", { state: "proposed", written_by: "agent", trigger });
+  const answered = (item: TeamTask) => renderToStaticMarkup(<TaskRow task={item} people={people} host={host()} titleOf={() => undefined} onOpen={() => undefined} onAnswer={() => undefined} />);
+  const html = answered(failed);
+  expect(html).toContain("The check “Tests” failed ");
+  expect(html).not.toContain("Bob");
+  expect(html).toContain(">Not needed</button>");
+  expect(html).toContain(">Accept</button>");
+  expect(answered(task("new", { state: "proposed", trigger: { ...trigger, kind: "issue", label: "#128", by: "marat-k" } }))).toContain("Issue #128 by marat-k, ");
+  // A colleague's agent wrote this one: only they and an admin may drop it.
+  expect(answered(task("idea", { state: "proposed", written_by: "agent" }))).not.toContain(">Not needed</button>");
+  // In a channel nobody can write in there is nothing to press.
+  expect(row(failed)).not.toContain("</button><button");
+  // Once accepted it is a task like others.
+  expect(may("drop", { ...failed, state: "open" }, "a_me", false)).toBe(false);
 });
 
 test("a row offers to take a free task, and says what one that waits is waiting for", () => {
@@ -120,4 +139,21 @@ test("a list asked for again brings back as much of it as was on screen", async 
   expect(await pagesOf(ask, 3)).toMatchObject({ items: [{ id: "5" }, { id: "4" }, { id: "3" }, { id: "2" }], next: "2" });
   expect(ask).toHaveBeenCalledTimes(2);
   expect((await pagesOf(ask, 100)).next).toBeNull();
+});
+
+test("a title needs something that can be seen", () => {
+  expect(["Refunds", "x", "7", "?", "修", "👩‍💻"].map(hasWords)).toEqual([true, true, true, true, true, true]);
+  expect(["", "  \n", "\u200b", " \u2060 ", "\u3164", "\ufeff"].map(hasWords)).toEqual([false, false, false, false, false, false]);
+  // One that got in from elsewhere still has something to press.
+  expect(row(task("blank", { title: "\u200b" }))).toContain("U+200B");
+});
+
+test("what does not fit is said, never cut", () => {
+  // As the hub counts: one emoji is one character, and spaces around are not sent.
+  expect(lengthOf("  💥💥 ")).toBe(2);
+  const room = (length: number) => renderToStaticMarkup(<Room id="r" text={"💥".repeat(length)} limit={200} />);
+  expect(room(180)).toBe("");
+  expect(room(200)).toContain("200 of 200");
+  expect(room(200)).not.toContain("alert");
+  expect(room(203)).toContain("Too long by 3 ");
 });

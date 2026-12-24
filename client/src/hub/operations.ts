@@ -50,6 +50,9 @@ import type {
   SharedRoom,
   ProjectRepo,
   TaskShelf,
+  TaskWatchPage,
+  TaskWatchPut,
+  TaskWatchSaved,
   TeamTask,
   TeamTaskAction,
   TeamTaskInbox,
@@ -1071,6 +1074,25 @@ export function createHub(transport: HubTransport) {
     /** For good: who added it, who wrote the task and an admin may. */
     removeTaskFile(task: string, file: string): Promise<TeamTask> {
       return answer(transport, { method: "DELETE", path: `/v1/tasks/${part(task)}/files/${part(file)}` });
+    },
+
+    /** Which events of the channel's repositories suggest tasks in it (ADR 0061); null from a hub that cannot. */
+    async taskWatches(channel: string): Promise<TaskWatchPage | null> {
+      try {
+        return await answer<TaskWatchPage>(transport, { method: "GET", path: `/v1/channels/${part(channel)}/watches` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    /** Only an owner or admin may. GitHub still has to be told of `hook`: in the app on a computer, `daemon.watchEvents` does both. */
+    watchEvents(channel: string, watch: TaskWatchPut): Promise<TaskWatchSaved> {
+      return answer(transport, { method: "PUT", path: `/v1/channels/${part(channel)}/watches`, body: watch });
+    },
+
+    unwatchEvents(watch: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/watches/${part(watch)}` });
     },
 
     linkTask(task: string, links: TaskLinks): Promise<TeamTask> {
