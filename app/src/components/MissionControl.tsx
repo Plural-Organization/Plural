@@ -10,9 +10,9 @@ import { t } from "~/i18n";
 import { heard } from "~/i18n/heard";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile } from "~/lib/files";
-import { askedFiles, askedTasks } from "~/lib/taskCalls";
+import { askedFiles, askedHandover, askedTasks } from "~/lib/taskCalls";
 import { AskedFileCard } from "./hub/files/parts";
-import { AskedFileList, AskedTaskList } from "./hub/tasks/AgentTasks";
+import { AskedFileList, AskedHandoverCard, AskedTaskList } from "./hub/tasks/AgentTasks";
 import { cn } from "~/lib/utils";
 import { useStrayClicks } from "~/session/shownRequest";
 import { useShortcutKeys } from "~/state/shortcuts";
@@ -457,12 +457,13 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
   const tasks = askedTasks(approval.call);
   const file = askedFile(approval.call);
   const files = askedFiles(approval.call);
+  const handover = askedHandover(approval.call);
   const subject = approval.folder ? approval.folder.folder : callText(approval.call).trim();
   return (
     <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
       <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
         <ShieldAlertIcon className="size-3.5" />
-        {approval.folder ? t("Wants to open a folder") : tasks !== null ? (tasks.channel === null ? t("Wants to add tasks to its channel") : t("Wants to add tasks to #{channel}", { channel: tasks.channel })) : file !== null ? (file.file !== null ? t("Wants to send a new version of a team file") : file.channel === null ? t("Wants to send a file to its channel") : t("Wants to send a file to #{channel}", { channel: file.channel })) : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
+        {approval.folder ? t("Wants to open a folder") : tasks !== null ? (tasks.channel === null ? t("Wants to add tasks to its channel") : t("Wants to add tasks to #{channel}", { channel: tasks.channel })) : file !== null ? (file.file !== null ? t("Wants to send a new version of a team file") : file.channel === null ? t("Wants to send a file to its channel") : t("Wants to send a file to #{channel}", { channel: file.channel })) : handover !== null ? (handover.to === null ? t("Wants to hand a task to whoever takes it first") : t("Wants to hand a task over to {name}", { name: handover.to })) : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
       </p>
       {approval.askedBy !== null ? <p className="text-2xs text-muted-foreground">{t("{who}'s prompt started this run", { who: approval.askedBy })}</p> : null}
@@ -472,6 +473,8 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
         <AskedFileCard asked={file} onLook={null} />
       ) : files !== null ? (
         <AskedFileList asked={files} />
+      ) : handover !== null ? (
+        <AskedHandoverCard asked={handover} />
       ) : subject ? (
         <pre tabIndex={0} aria-label={t("Full command")} className="max-h-40 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-2xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 outline-none ring-1 ring-foreground/8 focus-visible:ring-2 focus-visible:ring-ring">{subject}</pre>
       ) : null}

@@ -89,12 +89,13 @@ class OpenInPluralTool(TypedTool[OpenArgs]):
         guidelines=(
             "The person may run all of Plural by asking you in their own words, in any language. "
             "Besides the tools you see there are, by `tool_search`: `task_list`, `task_change`, "
-            "`task_attach`, `file_list`, `file_save`, `file_note`, `channel_send`, "
-            "`ask_colleague`, `inbox_list`, `inbox_answer`, `board_draw` and `mcp_add`. Look for "
-            "one before you say that you cannot. What has no tool you open for them with "
-            "`open_in_plural`, and say what is theirs to press. When they say open or show, they mean "
-            "on their screen: a file of the workspace too, and reading it out here is not that. "
-            "A colleague who is not in this session is asked with `ask_colleague`.",
+            "`task_hand_over`, `task_decline`, `task_attach`, `file_list`, `file_save`, "
+            "`file_note`, `channel_send`, `ask_colleague`, `inbox_list`, `inbox_answer`, "
+            "`board_draw` and `mcp_add`. Look for one before you say that you cannot. What has no "
+            "tool you open for them with `open_in_plural`, and say what is theirs to press. When "
+            "they say open or show, they mean on their screen: a file of the workspace too, and "
+            "reading it out here is not that. A colleague who is not in this session is asked "
+            "with `ask_colleague`.",
         ),
     )
 

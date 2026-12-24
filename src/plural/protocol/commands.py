@@ -595,9 +595,10 @@ class TaskStart(Model):
     type: Literal["task.start"] = "task.start"
     task: TaskOrigin
     text: str = Field(default="", max_length=8000)
-    # The task's files that were on screen, sent before with `file.attach`. The agent gets them
-    # marked as untrusted: only the text is the host's own prompt.
-    attachments: tuple[str, ...] = Field(default=(), max_length=TASK_FILES_MAX)
+    # The task's files that were on screen, sent before with `file.attach`, and the note of a
+    # colleague who handed the work over (ADR 0063). The agent gets them marked as untrusted: only
+    # the text is the host's own prompt.
+    attachments: tuple[str, ...] = Field(default=(), max_length=TASK_FILES_MAX + 1)
     mode: Literal[
         PermissionMode.DEFAULT,
         PermissionMode.ACCEPT_EDITS,

@@ -116,6 +116,8 @@ class TakeTask(RelayUse):
     # The version of the task's text they read.
     text_version: int = Field(ge=1)
     agent: Choice | None = None
+    # An admin takes it from who has it.
+    over: bool = False
 
 
 class ReadChange(BaseModel):
@@ -133,6 +135,15 @@ class SendForReview(BaseModel):
     title: str = Field(min_length=1, max_length=200, pattern=r"\S")
     text: str = Field(default="", max_length=20_000)
     # Which list of uncommitted files they saw: those go along, and no others.
+    files: str = Field(max_length=64)
+
+
+class HandOver(BaseModel):
+    # What is done and what is left, as the person saw it.
+    note: str = Field(default="", max_length=8_000)
+    # A colleague's account; null is whoever takes it first.
+    to_account: str | None = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # As for `SendForReview`.
     files: str = Field(max_length=64)
 
 
@@ -369,6 +380,7 @@ class Daemon:
             name=self.person(request),
             choice=body.agent or self._agent.current(),
             relay_on_request=body.relay_on_request,
+            over=body.over,
         )
         return JSONResponse(started, 201)
 
@@ -652,6 +664,18 @@ class Daemon:
         )
         return JSONResponse(sent)
 
+    async def session_task_handover(self, request: Request) -> Response:
+        """Gives the session's task to a colleague with the work so far (ADR 0063). It pushes with
+        the person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        body = await _body(request, HandOver)
+        room = str(request.path_params["room"])
+        return JSONResponse(
+            await self._tasks.hand_over(
+                room, files=body.files, note=body.note, to_account=body.to_account
+            )
+        )
+
     async def session_pull_request(self, request: Request) -> Response:
         """How the pull request of a session's task stands; what others wrote there is private to
         the person: for the apps on this computer only."""
@@ -826,6 +850,11 @@ def create_app(
                 "/v1/sessions/{room}/review",
                 _guarded(daemon.session_review),
                 methods=["GET", "POST"],
+            ),
+            Route(
+                "/v1/sessions/{room}/task-handover",
+                _guarded(daemon.session_task_handover),
+                methods=["POST"],
             ),
             Route(
                 "/v1/sessions/{room}/pull-request",

@@ -72,7 +72,7 @@ class HubActs(HubTasks):
         if act in ("now", "later"):
             fields["shelf"] = TaskShelf(act)
         if person is not None:
-            fields["to_account"] = await self._account_named(found.organization_id, person)
+            fields["to_account"] = (await self._member(found.organization_id, person)).account_id
         body = TeamTaskAction.model_validate(fields)
         done = await self._send("POST", f"/v1/tasks/{found.id}/actions", body, TeamTask)
         return done, await self._channel_name(done)

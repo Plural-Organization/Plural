@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { t } from "~/i18n";
 import { beep } from "~/lib/alert";
+import { waitingHandoff } from "~/lib/tasks";
 import type { Inbox } from "./hub";
 import { arrivals, newOffers, newReviews } from "./inbox";
 import { notify, preferences } from "./preferences";
@@ -37,7 +38,8 @@ export function useInboxAlerts(inbox: Inbox | null, onOpen: () => void, onTask: 
       const about = task ?? review;
       if (about === undefined) return;
       const channel = inbox.channels[about.channel_id];
-      const title = task !== undefined ? t("{name}: a new task for you", { name: nameOf(task.organization_id, task.offered_by ?? task.created_by) }) : t("{name} asks you to look at the work", { name: nameOf(about.organization_id, about.taken_by ?? about.created_by) });
+      const handoff = task === undefined ? null : waitingHandoff(task);
+      const title = handoff !== null ? t("{name} hands a task over to you", { name: nameOf(about.organization_id, handoff.by) }) : task !== undefined ? t("{name}: a new task for you", { name: nameOf(task.organization_id, task.offered_by ?? task.created_by) }) : t("{name} asks you to look at the work", { name: nameOf(about.organization_id, about.taken_by ?? about.created_by) });
       notify(title, channel === undefined ? about.title : `${about.title}\n#${channel}`, () => onTask(about.id), true);
     }
   }, [inbox]);

@@ -351,17 +351,22 @@ export interface NewFileNote {
   point?: { x: number; y: number };
 }
 
-/** What a person does with a task. `take` names the version of the text they read. */
+/** What a person does with a task. `take` and `take_over` name the version of the text they read. */
 export type TaskChoice =
-  | { verb: "take"; textVersion: number }
+  | { verb: "take" | "take_over"; textVersion: number }
+  /** To nobody named, the first who takes it has it (ADR 0063). */
+  | { verb: "hand_over"; toAccount: string | null; note: string }
   | { verb: "offer" | "ask_review"; toAccount: string | null }
   | { verb: "move"; shelf: TaskShelf }
-  | { verb: Exclude<TeamTaskAction["verb"], "take" | "offer" | "ask_review" | "move"> };
+  | { verb: Exclude<TeamTaskAction["verb"], "take" | "take_over" | "hand_over" | "offer" | "ask_review" | "move"> };
 
 function taskAction(choice: TaskChoice): Partial<TeamTaskAction> {
   switch (choice.verb) {
     case "take":
-      return { verb: "take", text_version: choice.textVersion };
+    case "take_over":
+      return { verb: choice.verb, text_version: choice.textVersion };
+    case "hand_over":
+      return { verb: "hand_over", to_account: choice.toAccount, note: choice.note };
     case "offer":
     case "ask_review":
       return { verb: choice.verb, to_account: choice.toAccount };

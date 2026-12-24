@@ -27,6 +27,7 @@ from plural.protocol.hub import (
     OrgRole,
     RoomVisibility,
     TaskEvent,
+    TaskHandoff,
     TaskShelf,
     TaskState,
     TaskStory,
@@ -62,6 +63,7 @@ LISTS = ("now", "later", "done", "archived")
 NEWS = frozenset(
     {
         TaskVerb.TAKE,
+        TaskVerb.TAKE_OVER,
         TaskVerb.DECLINE,
         TaskVerb.GIVE_BACK,
         TaskVerb.REVIEW,
@@ -75,8 +77,12 @@ NEWS = frozenset(
 FROM: dict[TaskVerb, frozenset[TaskState]] = {
     TaskVerb.OPEN: frozenset({TaskState.PROPOSED}),
     TaskVerb.OFFER: frozenset({TaskState.OPEN}),
-    TaskVerb.DECLINE: frozenset({TaskState.OPEN}),
-    TaskVerb.TAKE: frozenset({TaskState.OPEN}),
+    TaskVerb.DECLINE: AT_WORK | {TaskState.OPEN},
+    TaskVerb.TAKE: AT_WORK | {TaskState.OPEN},
+    TaskVerb.HAND_OVER: AT_WORK,
+    TaskVerb.KEEP: AT_WORK,
+    TaskVerb.TAKE_OVER: AT_WORK,
+    TaskVerb.UNTAKE: AT_WORK,
     TaskVerb.GIVE_BACK: AT_WORK,
     TaskVerb.REVIEW: frozenset({TaskState.TAKEN}),
     TaskVerb.ASK_REVIEW: frozenset({TaskState.REVIEW}),
@@ -111,6 +117,30 @@ def _list_of(task: TeamTask) -> str | None:
 def _suggested(task: TeamTask) -> bool:
     """An event suggested it and nobody has answered yet."""
     return task.trigger is not None and task.state == TaskState.PROPOSED
+
+
+def _handed(task: TeamTask, account: str) -> bool:
+    """Whether that person may have the work that is being handed over."""
+    handoff = task.handoff
+    open_to = handoff is not None and handoff.waits and handoff.to in (None, account)
+    return open_to and task.taken_by != account
+
+
+def _asked_of(task: TeamTask) -> str | None:
+    """Whose answer it waits for: it is offered to them, or the work is handed to them."""
+    handoff = task.handoff
+    return handoff.to if handoff is not None and handoff.waits else task.offered_to
+
+
+def _passed(task: TeamTask, account: str) -> dict[str, object]:
+    """At work by somebody else, on the same branch and pull request. A session is not passed on,
+    and nobody looks at their own work."""
+    return {
+        "taken_by": account,
+        "last_from": task.taken_by,
+        "reviewer": None if task.reviewer == account else task.reviewer,
+        "room_id": None,
+    }
 
 
 def _is_of(task: TeamTask, account: str) -> bool:
@@ -224,7 +254,7 @@ class Tasks:
             later=held.count("later"),
             done=held.count("done"),
             archived=held.count("archived"),
-            waiting_for_me=sum(account in (task.offered_to, task.reviewer) for task in tasks),
+            waiting_for_me=sum(account in (_asked_of(task), task.reviewer) for task in tasks),
         )
 
     # -- routes ----------------------------------------------------------------------------------
@@ -255,7 +285,7 @@ class Tasks:
                 return False
             if (
                 params.get("mine") == "1"
-                and account not in (task.offered_to, task.taken_by)
+                and account not in (_asked_of(task), task.taken_by)
                 and not _is_of(task, account)
             ):
                 return False
@@ -294,14 +324,14 @@ class Tasks:
             merged = task.last_verb == TaskVerb.DONE and task.pull_request is not None
             if task.last_by == account:
                 return merged and task.taken_by == account
-            return task.taken_by == account or _is_of(task, account)
+            return account in (task.taken_by, task.last_from) or _is_of(task, account)
 
         def shown(tasks: Iterable[TeamTask], limit: int) -> tuple[TeamTask, ...]:
             return tuple(self._view(task) for task in list(tasks)[:limit])
 
         return self.hub._json(
             TeamTaskInbox(
-                offered=shown((t for t in found if t.offered_to == account), 100),
+                offered=shown((t for t in found if _asked_of(t) == account), 100),
                 reviews=shown((t for t in found if t.reviewer == account), 100),
                 news=shown(filter(is_news, found), TASK_NEWS_MAX),
             )
@@ -549,7 +579,8 @@ class Tasks:
     def _apply(self, task: TeamTask, member: OrgMember, act: TeamTaskAction) -> TeamTask:
         """The task after the action; raises when it does not fit the task or the person."""
         account, verb = member.account_id, act.verb
-        if verb == TaskVerb.TAKE and task.state in AT_WORK:
+        handed = _handed(task, account)
+        if verb == TaskVerb.TAKE and task.state in AT_WORK and not handed:
             raise _error(409, "already_taken", "somebody has taken this task")
         if task.state not in FROM[verb]:
             raise self._bad_state(task)
@@ -567,8 +598,10 @@ class Tasks:
             "taken_by": None,
             "reviewer": None,
             "room_id": None,
+            "handoff": None,
             "shelf": TaskShelf.NOW,
         }
+        now = self.hub.clock()
         update: dict[str, object]
         match verb:
             case TaskVerb.OPEN:
@@ -582,17 +615,58 @@ class Tasks:
                         "offered_by": account,
                         "shelf": TaskShelf.NOW,
                     }
+            case TaskVerb.DECLINE if handed:
+                update = {"handoff": None}
             case TaskVerb.DECLINE:
                 update = {**no_offer, "shelf": TaskShelf.LATER}
             case TaskVerb.TAKE:
                 if act.text_version != task.text_version:
                     raise self._text_changed()
-                if self._unfinished(task.after):
+                if handed and task.handoff is not None:
+                    taken = task.handoff.model_copy(update={"waits": False})
+                    update = {**_passed(task, account), "handoff": taken}
+                elif self._unfinished(task.after):
                     raise _error(409, "waits", "a task before this one is not done yet")
-                update = {**no_offer, "state": TaskState.TAKEN, "taken_by": account}
+                else:
+                    update = {**no_offer, "state": TaskState.TAKEN, "taken_by": account}
+            case TaskVerb.HAND_OVER:
+                if act.to_account == account:
+                    raise _error(422, "own_work", "hand it to a colleague, not to yourself")
+                if act.to_account is not None:
+                    self.hub._member(task.organization_id, act.to_account)
+                handoff = TaskHandoff(
+                    by=account,
+                    to=act.to_account,
+                    note=act.note or "",
+                    files=act.files,
+                    at=now,
+                    waits=True,
+                )
+                update = {"handoff": handoff}
+            case TaskVerb.KEEP:
+                if task.handoff is None or not task.handoff.waits:
+                    raise _error(409, "bad_state", "the task is not being handed over")
+                update = {"handoff": None}
+            case TaskVerb.TAKE_OVER:
+                if act.text_version != task.text_version:
+                    raise self._text_changed()
+                update = {**_passed(task, account), "handoff": None}
+            case TaskVerb.UNTAKE:
+                if (
+                    task.last_verb not in (TaskVerb.TAKE, TaskVerb.TAKE_OVER)
+                    or task.last_by != account
+                ):
+                    raise _error(409, "bad_state", "that is not what was last done with the task")
+                if task.last_from is None:
+                    update = {**free, "state": TaskState.OPEN}
+                else:
+                    update = {"taken_by": task.last_from, "room_id": None}
+                    if task.handoff is not None:
+                        update["handoff"] = task.handoff.model_copy(update={"waits": True})
             case TaskVerb.GIVE_BACK:
                 # The branch stays: whoever takes it next goes on from what was pushed.
-                update = {**free, "state": TaskState.OPEN}
+                whose = None if task.taken_by == account else task.taken_by
+                update = {**free, "state": TaskState.OPEN, "last_from": whose}
             case TaskVerb.REVIEW:
                 if task.repo is not None and task.branch is None and task.pull_request is None:
                     raise _error(409, "nothing_to_review", "link a branch or a pull request first")
@@ -609,9 +683,10 @@ class Tasks:
             case TaskVerb.RESUME:
                 update = {"state": TaskState.TAKEN, "reviewer": None}
             case TaskVerb.DONE:
-                update = {**no_offer, "state": TaskState.DONE, "reviewer": None}
+                update = {**no_offer, "state": TaskState.DONE, "reviewer": None, "handoff": None}
             case TaskVerb.DROP:
                 update = {**no_offer, "state": TaskState.DROPPED, "reviewer": None}
+                update["handoff"] = None
             case TaskVerb.REOPEN:
                 update = {**free, "state": TaskState.OPEN}
             case TaskVerb.MOVE:
@@ -625,22 +700,34 @@ class Tasks:
                 }
             case TaskVerb.RESTORE:
                 update = {"archived_at": None}
-        last = {"last_verb": verb, "last_by": account, "last_at": self.hub.clock()}
-        return self._touched(task, account, **update, **last)
+        last = {"last_verb": verb, "last_by": account, "last_at": now, "last_from": None}
+        return self._touched(task, account, **{**last, **update})
 
     @staticmethod
     def _check_person(task: TeamTask, member: OrgMember, verb: TaskVerb) -> None:
         account = member.account_id
         admin = member.role in (OrgRole.OWNER, OrgRole.ADMIN)
-        if verb == TaskVerb.DECLINE and task.offered_to != account:
+        if verb == TaskVerb.DECLINE and _asked_of(task) != account:
             raise _error(403, "forbidden", "only who a task is offered to declines it")
         if verb == TaskVerb.REVIEWED and task.reviewer != account:
             raise _error(403, "forbidden", "only who was asked to look at a task says they did")
-        own = (TaskVerb.REVIEW, TaskVerb.ASK_REVIEW, TaskVerb.RESUME)
+        own = (
+            TaskVerb.REVIEW,
+            TaskVerb.ASK_REVIEW,
+            TaskVerb.RESUME,
+            TaskVerb.HAND_OVER,
+            TaskVerb.KEEP,
+            TaskVerb.UNTAKE,
+        )
         if verb in own and task.taken_by != account:
             raise _error(403, "forbidden", "only who took a task does that")
         if verb == TaskVerb.GIVE_BACK and task.taken_by != account and not admin:
             raise _error(403, "forbidden", "only who took a task or an admin gives it back")
+        if verb == TaskVerb.TAKE_OVER:
+            if not admin:
+                raise _error(403, "forbidden", "only an admin takes a task from who has it")
+            if task.taken_by == account:
+                raise _error(409, "already_taken", "you have this task")
         may_drop = admin or _suggested(task) or account in (task.created_by, task.taken_by)
         if verb == TaskVerb.DROP and not may_drop:
             raise _error(403, "forbidden", "only its author, who took it or an admin drops a task")
@@ -718,6 +805,8 @@ class Tasks:
                 update |= {"offered_to": None, "offered_by": None}
             if task.reviewer == account:
                 update |= {"reviewer": None}
+            if task.handoff is not None and task.handoff.waits and task.handoff.to == account:
+                update |= {"handoff": None}
             if task.taken_by == account and task.state in AT_WORK:
                 update |= {
                     "state": TaskState.OPEN,
@@ -725,6 +814,7 @@ class Tasks:
                     "taken_by": None,
                     "reviewer": None,
                     "room_id": None,
+                    "handoff": None,
                 }
             if update:
                 self._keep(task.model_copy(update=update))

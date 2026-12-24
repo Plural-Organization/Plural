@@ -19,13 +19,27 @@ export interface TaskSections {
   proposed: TeamTask[];
 }
 
+/** The handover of its work that nobody has answered yet. */
+export const waitingHandoff = (task: TeamTask) => (task.handoff?.waits === true ? task.handoff : null);
+
+/** Whether this person may go on with work that is handed over: to them, or to whoever takes it first. */
+export function handedTo(task: TeamTask, me: string): boolean {
+  const handoff = waitingHandoff(task);
+  return handoff !== null && (handoff.to == null || handoff.to === me) && task.taken_by !== me;
+}
+
+/** Whether it waits for this person's own answer: offered to them, or its work handed to them. */
+export const asksMe = (task: TeamTask, me: string): boolean => (waitingHandoff(task) === null ? task.state === "open" && task.offered_to === me : waitingHandoff(task)?.to === me);
+
 export function sectionsOf(tasks: readonly TeamTask[], me: string): TaskSections {
   const sections: TaskSections = { offered: [], working: [], next: [], asked: [], review: [], proposed: [] };
   for (const task of tasks) {
-    if (task.state === "taken") sections.working.push(task);
+    if (asksMe(task, me)) sections.offered.push(task);
+    else if (handedTo(task, me)) sections.next.push(task);
+    else if (task.state === "taken") sections.working.push(task);
     else if (task.state === "review") (task.reviewer === me ? sections.asked : sections.review).push(task);
     else if (task.state === "proposed") sections.proposed.push(task);
-    else if (task.state === "open") (task.offered_to === me ? sections.offered : sections.next).push(task);
+    else if (task.state === "open") sections.next.push(task);
   }
   // What this person has in hand comes before what others do.
   for (const list of [sections.working, sections.review]) list.sort((a, b) => Number(b.taken_by === me) - Number(a.taken_by === me));
@@ -49,9 +63,17 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
     case "offer":
       return task.state === "open";
     case "decline":
-      return task.state === "open" && task.offered_to === me;
+      return asksMe(task, me);
     case "take":
-      return task.state === "open" && (task.waits_for?.length ?? 0) === 0;
+      return (working && handedTo(task, me)) || (task.state === "open" && (task.waits_for?.length ?? 0) === 0);
+    case "hand_over":
+      return working && own;
+    case "keep":
+      return working && own && waitingHandoff(task) !== null;
+    case "take_over":
+      return working && !own && manages;
+    case "untake":
+      return false;
     case "give_back":
       return working && (own || manages);
     case "review":
@@ -79,7 +101,9 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
 export function newsText(task: TeamTask): string | null {
   switch (task.last_verb) {
     case "take":
-      return "{name} took “{title}”";
+      return task.last_from != null ? "{name} took over “{title}” with your note" : "{name} took “{title}”";
+    case "take_over":
+      return "{name} took over “{title}” as an admin";
     case "decline":
       return "{name} will not take “{title}”";
     case "give_back":

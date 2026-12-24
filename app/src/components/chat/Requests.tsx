@@ -3,11 +3,11 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { answerPages, approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, lastingScope, pagesTogether, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type FeedItem, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, GlobeIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, GlobeIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, ForwardIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile, savedTo } from "~/lib/files";
-import { askedFiles, askedTasks } from "~/lib/taskCalls";
+import { askedFiles, askedHandover, askedTasks } from "~/lib/taskCalls";
 import { askedAct } from "~/lib/teamActs";
 import { cn } from "~/lib/utils";
 import { requestKey, shownKey, useStrayClicks } from "~/session/shownRequest";
@@ -16,7 +16,7 @@ import { actCard } from "./ActCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
 import { AskedFileCard } from "../hub/files/parts";
-import { AskedFileList, AskedTaskList } from "../hub/tasks/AgentTasks";
+import { AskedFileList, AskedHandoverCard, AskedTaskList } from "../hub/tasks/AgentTasks";
 import { OpenFile } from "./FileLink";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
@@ -202,6 +202,36 @@ function Approval({ approval, state, items, now, approver, send }: { approval: A
         }
       >
         <AskedTaskList asked={tasks} />
+      </Card>
+    );
+  }
+  const handover = askedHandover(call);
+  if (handover !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const place = handover.channel === null ? handover.task : `${handover.task ?? ""} #${handover.channel}`.trim();
+    const to = <b>{handover.to}</b>;
+    return (
+      <Card
+        icon={<ForwardIcon />}
+        title={
+          handover.to === null
+            ? place === null ? t("Hand this task to whoever takes it first?") : tx("Hand {task} to whoever takes it first?", { task: <b>{place}</b> })
+            : place === null ? tx("Hand this task over to {name}?", { name: to }) : tx("Hand {task} over to {name}?", { task: <b>{place}</b>, name: to })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The code goes to its branch, and the whole organization can read the note"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {t("Hand over")}
+            </Button>
+          </>
+        }
+      >
+        <AskedHandoverCard asked={handover} />
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
       </Card>
     );
   }

@@ -35,6 +35,7 @@ from plural.protocol.hub import (
     TeamTaskAction,
     TeamTaskLinks,
 )
+from plural.security.secrets import Redactor
 
 GITHUB = "github.com/"
 
@@ -62,23 +63,24 @@ class TaskDesk:
         name: str,
         choice: Choice,
         relay_on_request: bool,
+        over: bool = False,
     ) -> dict[str, object]:
         """`text_version` is the version the person read: the hub gives no other. What can fail
-        without the hub is tried before it, and what fails after it gives the task back."""
+        without the hub is tried before it, and what fails after it gives the task back. `over`: an
+        admin takes it from who has it."""
         task = await self._ask("GET", f"/v1/tasks/{task_id}", TeamTask)
         if task.text_version != text_version:
             raise Problem(409, "text_changed", "somebody changed the task: read it again first")
         begin = await self._operations.start_task(
             folder, task, await self._base(task), name=name, choice=choice
         )
-        taken = await self._act(
-            task_id, TeamTaskAction(verb=TaskVerb.TAKE, text_version=text_version)
-        )
+        verb = TaskVerb.TAKE_OVER if over else TaskVerb.TAKE
+        taken = await self._act(task_id, TeamTaskAction(verb=verb, text_version=text_version))
         try:
             room = await begin(relay_on_request)
         except BaseException as error:
             # Also when whoever asked is gone: nobody would know why the task is taken.
-            given = await asyncio.shield(self._give_back(task_id))
+            given = await asyncio.shield(self._give_back(taken))
             if isinstance(error, Problem) and not given:
                 raise Problem(
                     error.status,
@@ -98,7 +100,7 @@ class TaskDesk:
             raise Problem(409, error.code, str(error)) from error
         return {
             "task": task.model_dump(mode="json"),
-            "branch": worktree.branch,
+            "branch": worktree.remote_branch,
             "base": worktree.base,
             # The base as git names it in the session's folder.
             "upstream": f"{worktree.remote}/{worktree.base}",
@@ -124,13 +126,14 @@ class TaskDesk:
         if repo.startswith(GITHUB):
             opened, page = await self._github.pull_request(
                 repo.removeprefix(GITHUB),
-                branch=worktree.branch,
+                branch=worktree.remote_branch,
                 base=worktree.base,
                 title=title,
                 text=text,
             )
         links = TeamTaskLinks(
-            branch=worktree.branch, **({"pull_request": opened} if opened is not None else {})
+            branch=worktree.remote_branch,
+            **({"pull_request": opened} if opened is not None else {}),
         )
         body = links.model_dump_json(exclude_unset=True).encode()
         task = await self._ask("PATCH", f"/v1/tasks/{task.id}/links", TeamTask, data=body)
@@ -141,6 +144,32 @@ class TaskDesk:
             "pull_request": opened or task.pull_request,
             "page": page,
         }
+
+    async def hand_over(
+        self, room: str, *, files: str, note: str, to_account: str | None
+    ) -> dict[str, object]:
+        """The session's work goes to its branch, and the task waits for a colleague, or for
+        whoever takes it first (ADR 0063). It stays this person's until then."""
+        worktree = await self._operations.task_worktree(room)
+        task, repo = await self._task_of(worktree)
+        try:
+            pushed, changed = await worktrees.hand_over(
+                worktree, repo, message=f"Work in progress: {task.title}", files=files
+            )
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        if pushed and task.branch != worktree.remote_branch:
+            body = TeamTaskLinks(branch=worktree.remote_branch)
+            data = body.model_dump_json(exclude_unset=True).encode()
+            await self._ask("PATCH", f"/v1/tasks/{task.id}/links", TeamTask, data=data)
+        action = TeamTaskAction(
+            verb=TaskVerb.HAND_OVER,
+            to_account=to_account,
+            # What the person missed when they read it, as in anything else sent to colleagues.
+            note=Redactor().redact(note),
+            files=changed,
+        )
+        return {"task": (await self._act(task.id, action)).model_dump(mode="json")}
 
     async def pull_request(self, room: str) -> dict[str, object]:
         """How the pull request of the session's task stands, and whether the session is still at
@@ -276,11 +305,13 @@ class TaskDesk:
         # The answer may be what was lost: with the same key the hub gives it once more.
         return await self._ask("POST", path, TeamTask, data=body, key=key)
 
-    async def _give_back(self, task_id: str) -> bool:
+    async def _give_back(self, taken: TeamTask) -> bool:
+        """One that somebody else had goes back to them, and any other to the channel."""
+        verb = TaskVerb.GIVE_BACK if taken.last_from is None else TaskVerb.UNTAKE
         try:
-            await self._act(task_id, TeamTaskAction(verb=TaskVerb.GIVE_BACK))
+            await self._act(taken.id, TeamTaskAction(verb=verb))
         except Problem as problem:
-            log.warning("daemon.task_not_given_back", task=task_id, code=problem.code)
+            log.warning("daemon.task_not_given_back", task=taken.id, code=problem.code)
             return False
         return True
 

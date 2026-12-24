@@ -120,6 +120,16 @@ A session you took a task in shows "Send for review" on its Changes tab. The win
 
 In the same window you can name a colleague who should look at it. They hear a sound, and the work waits in their inbox with a link to the pull request until they press "I looked at it", which tells you. It does not approve the pull request on GitHub, and GitHub is not told whom you asked. To ask somebody later, or somebody else, open the task's menu in the channel.
 
+### Handing a task to a colleague
+
+Press "Hand over" on the Changes tab of the task's session, or in the task itself, and choose a colleague or "Whoever takes it first". Your agent writes a note on what is done and what is left; change it as you like. Plural commits the files it lists, pushes the branch and tells the colleague. The conversation with your agent does not go with it, and the whole organization can read the note.
+
+Or say it to the agent in that session: "hand this task to Aliya", "give it to anybody". You see the note and the files, and confirm. It asks you when a name fits two people.
+
+The task is yours until they press "Take and start"; "Keep it" ends the handover. Their agent goes on from the same branch and the same pull request, and your copy can no longer push. "I can't" leaves the task with you.
+
+When somebody is away, an owner or admin can choose "Take it over" in the task's menu. Only what was pushed comes with it. The person and the channel see who took it.
+
 ### Tasks from events on GitHub
 
 An owner or admin can let GitHub suggest tasks: in the channel's Tasks tab press "Events" and choose, for each repository, "A check failed on the main branch" and "A new issue" (all, or only those with a label). Plural adds the webhook with your `gh`, which needs admin rights on the repository. Without them the window shows the address and the secret, for an admin to add by hand.

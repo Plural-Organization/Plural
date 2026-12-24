@@ -109,7 +109,8 @@ describe("what a page may ask of the daemon", () => {
 
   test("a long wait is allowed only where a program is waited for", () => {
     const slow = ROUTES.filter((route) => route.timeoutMs > 3 * 60_000).map((route) => `${route.method} ${route.pattern.source}`);
-    expect(slow.length).toBe(6);
+    expect(slow.length).toBe(7);
+    expect(routeOf("POST", "/v1/sessions/r_1/task-handover")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/tasks/tsk_1/change")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/sessions/r_1/review")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/tasks/tsk_1/take")?.timeoutMs).toBeGreaterThan(5 * 60_000);
@@ -163,6 +164,7 @@ describe("the shared client and the list agree", () => {
     () => daemon.pullRequest("r"),
     () => daemon.pullRequestFailures("r"),
     () => daemon.sendTask("r", { title: "T", text: "", files: "f0" }),
+    () => daemon.handOverTask("r", { toAccount: null, note: "", files: "f0" }),
     () => daemon.imports("f_abc"),
     () => daemon.openImport("codex:1"),
     () => daemon.agentCatalog(),

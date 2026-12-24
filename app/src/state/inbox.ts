@@ -36,7 +36,7 @@ export function arrivals(before: ReadonlySet<string> | null, items: readonly Hub
 
 /** The tasks others offered since the last look. `before` null is the first one, which announces nothing. */
 export function newOffers(before: ReadonlySet<string> | null, offers: readonly TeamTask[]): TeamTask[] {
-  return before === null ? [] : offers.filter((task) => !before.has(task.id) && task.offered_by !== task.offered_to);
+  return before === null ? [] : offers.filter((task) => !before.has(task.id) && (task.handoff?.waits === true || task.offered_by !== task.offered_to));
 }
 
 /** The work this person was asked to look at since the last look, told like a new offer. */

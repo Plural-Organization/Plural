@@ -26,6 +26,8 @@ const VERBS: Record<string, [running: string, done: string]> = {
   remember: ["Remembering", "Remembered"],
   task_create: ["Adding a task", "Added a task"],
   task_attach: ["Attaching files to a task", "Attached files to a task"],
+  task_hand_over: ["Handing a task over", "Handed a task over"],
+  task_decline: ["Declining a task", "Declined a task"],
   task_list: ["Looking through the tasks", "Looked through the tasks"],
   file_list: ["Looking through the files", "Looked through the files"],
   file_read: ["Reading a team file", "Read a team file"],

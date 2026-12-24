@@ -76,6 +76,8 @@ It can be taken **when the one before it is done**, that is, in the base. Until 
 
 ### Changing hands
 
+A task can also be handed to a named colleague with the work so far (ADR 0063).
+
 - **Giving a task back** pushes the branch first, when the person agrees, and the task keeps its name. Who takes it next gets a worktree on that branch and a handoff note written by the first one's agent (ADR 0026). The first worktree no longer pushes.
 - **A taker who is away** still has the task. They, or whoever may change the channel, release it. The next one starts from what was pushed; if something was not, the project says how many commits stayed on the other computer, as last reported.
 - **The conversation does not move with the task.** The thread is its owner's; if it was shared, it can be read.

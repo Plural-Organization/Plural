@@ -25,6 +25,8 @@ export interface SessionWorktree {
 export interface TakeOptions {
   folder: string;
   textVersion: number;
+  /** An admin takes it from who has it. */
+  over?: boolean;
   agent?: AgentChoice;
   relayOnRequest?: boolean;
 }

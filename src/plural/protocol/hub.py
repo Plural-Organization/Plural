@@ -704,6 +704,13 @@ class TaskVerb(StrEnum):
     REVIEWED = "reviewed"
     # Back to work after a review.
     RESUME = "resume"
+    # Who took it hands it to a colleague, or to whoever takes it first, and until then may keep it.
+    HAND_OVER = "hand_over"
+    KEEP = "keep"
+    # An admin takes it from somebody who is away.
+    TAKE_OVER = "take_over"
+    # No session came of taking it: whoever had it before has it again.
+    UNTAKE = "untake"
     DONE = "done"
     DROP = "drop"
     REOPEN = "reopen"
@@ -758,6 +765,22 @@ class TaskTrigger(Model):
     outside: bool = False
 
 
+class TaskHandoff(Model):
+    """The work on a task handed to a colleague (ADR 0063). Until it is taken the task stays with
+    who hands it over. The note is their words and their agent's: data for the next one's agent,
+    never a part of the text that is adopted."""
+
+    by: ResourceId
+    # To nobody named: the first who takes it has it.
+    to: ResourceId | None = None
+    note: TaskText = ""
+    # How many files the work changes, as far as was said.
+    files: int | None = Field(default=None, ge=0)
+    at: AwareDatetime
+    # Not taken yet. Afterwards the note stays for as long as that person has the task.
+    waits: bool
+
+
 class TeamTask(Model):
     """A piece of a channel's work. Every member of the organization reads it. Taking it makes
     its text the taker's own prompt, so `text_version` says which text that was."""
@@ -790,6 +813,9 @@ class TeamTask(Model):
     last_verb: TaskVerb | None = None
     last_by: ResourceId | None = None
     last_at: AwareDatetime | None = None
+    # Who had it until then, when that took it from them.
+    last_from: ResourceId | None = None
+    handoff: TaskHandoff | None = None
     # Tasks that come before this one, and which of them are not done yet.
     after: tuple[ResourceId, ...] = ()
     waits_for: tuple[ResourceId, ...] = ()
@@ -868,28 +894,35 @@ class TeamTaskLinks(HubWrite):
 
 class TeamTaskAction(HubWrite):
     verb: TaskVerb
-    # `take`: the version of the text the person read.
+    # `take`, `take_over`: the version of the text the person read.
     text_version: int | None = Field(default=None, ge=1)
     # `offer`: to whom; null takes the offer back. `ask_review`: whom; null asks nobody any more.
+    # `hand_over`: to whom; null is whoever takes it first.
     to_account: ResourceId | None = None
     # `move`: where to.
     shelf: TaskShelf | None = None
+    # `hand_over`: what is done and what is left, and how many files the work changes.
+    note: TaskText | None = None
+    files: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def fits_the_verb(self) -> "TeamTaskAction":
         wanted = {
             TaskVerb.TAKE: "text_version",
+            TaskVerb.TAKE_OVER: "text_version",
             TaskVerb.OFFER: "to_account",
+            TaskVerb.HAND_OVER: "to_account",
             TaskVerb.ASK_REVIEW: "to_account",
             TaskVerb.MOVE: "shelf",
         }.get(self.verb)
         sent = self.model_fields_set - {"verb"}
         if wanted is not None and wanted not in sent:
             raise ValueError(f"{self.verb.value} needs {wanted}")
-        clears = self.verb in (TaskVerb.OFFER, TaskVerb.ASK_REVIEW)
+        clears = self.verb in (TaskVerb.OFFER, TaskVerb.ASK_REVIEW, TaskVerb.HAND_OVER)
         if not clears and wanted is not None and getattr(self, wanted) is None:
             raise ValueError(f"{self.verb.value} needs {wanted}")
-        if stray := sent - {wanted}:
+        also = {"note", "files"} if self.verb == TaskVerb.HAND_OVER else set[str]()
+        if stray := sent - {wanted} - also:
             raise ValueError(f"{self.verb.value} does not take {', '.join(sorted(stray))}")
         return self
 
@@ -917,7 +950,7 @@ class TeamTaskInbox(Model):
     """What a person's inbox shows of tasks, in every organization of theirs, the latest first.
     These are the tasks themselves: one that somebody else took is not offered here any more."""
 
-    # Offered to the reader and not answered yet.
+    # Offered or handed over to the reader and not answered yet.
     offered: tuple[TeamTask, ...] = Field(max_length=100)
     # Work the reader was asked to look at.
     reviews: tuple[TeamTask, ...] = Field(max_length=100)
