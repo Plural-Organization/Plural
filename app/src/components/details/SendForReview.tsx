@@ -15,8 +15,15 @@ import { Textarea } from "../ui/textarea";
 
 const MAX_TEXT = 20_000;
 
+/** What the agent said without what it asks the person at the end, such as whether to commit: reviewers cannot answer that. */
+function withoutQuestions(said: string): string {
+  const parts = said.trim().split(/\n\s*\n/);
+  while (parts.length > 1 && /[?？]\s*$/.test(parts[parts.length - 1]!)) parts.pop();
+  return parts.join("\n\n");
+}
+
 /** The pull request's text to begin with: what each commit says it does, or with none the agent's last answer. */
-export const reviewText = (commits: readonly string[], said: string): string => (commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : said.trim()).slice(0, MAX_TEXT);
+export const reviewText = (commits: readonly string[], said: string): string => (commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : withoutQuestions(said)).slice(0, MAX_TEXT);
 
 /** What the agent is asked after a conflict: the base was fetched already, so this needs no network. */
 export const conflictPrompt = (upstream: string): string => `Merge ${upstream} into this branch and resolve the conflicts, keeping what both sides meant. Run the tests that cover the files involved, commit the merge, and tell me what you chose in each conflict. Do not push.`;

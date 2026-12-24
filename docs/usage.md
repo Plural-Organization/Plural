@@ -279,7 +279,7 @@ What does not move: your model key, plugins and MCP servers (hers apply), your f
 
 ### Approvers
 
-When you step away, a run waits on a card only you can answer. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
 
 ## Permission modes
 

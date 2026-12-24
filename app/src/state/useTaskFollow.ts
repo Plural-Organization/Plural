@@ -14,6 +14,8 @@ import { notify, preferences } from "./preferences";
 import { afterChecks, fixPrompt, fixTitle, mayBeSent, newRemarks, nextStep, NOTHING_YET, type Followed } from "./taskFollow";
 
 const POLL_MS = 60_000;
+/** After a repair was sent: GitHub takes a moment to show it. */
+const SOON_MS = 5_000;
 /** For a task that is no longer this person's: it may be again. */
 const RARELY_MS = 10 * 60_000;
 const KEY = "plural.desktop.tasks.followed";
@@ -124,6 +126,7 @@ export function useTaskFollow(rooms: readonly string[], onRoom: (room: string) =
       if (step === "fix") {
         const says = await repair(room, pull).catch((error: unknown) => t("The failed checks are not repaired: {reason}", { reason: t(reason(error)) }));
         if (says !== null) tell(room, title, says);
+        return SOON_MS;
       }
       return POLL_MS;
     };

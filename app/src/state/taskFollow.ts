@@ -42,7 +42,7 @@ export function fixPrompt(failures: readonly CheckFailure[]): string {
 
 ${checks.join("\n\n")}
 
-Find the cause and repair it in the code. Never skip, delete or weaken a test to make it pass. If this branch did not cause the failure, change nothing and say so. Run what failed here if you can. Do not commit or push: the change is sent for you. End with one or two sentences on what was wrong.`;
+Find the cause and repair it in the code. Never skip, delete or weaken a test to make it pass. If this branch did not cause the failure, change nothing and say so. Run what failed here if you can; when that needs a permission nobody gives, say so and go on, because the checks run again on GitHub. Nobody may be reading, so ask no questions. Do not commit or push: the change is sent for you. End with one or two sentences on what was wrong.`;
 }
 
 export function remarkPrompt(remark: PullRemark): string {
