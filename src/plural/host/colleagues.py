@@ -3,6 +3,7 @@ that takes the item (ADR 0026)."""
 
 import json
 import secrets
+from typing import Final
 from urllib.parse import urlencode
 
 from plural.agent.tools.extra.colleagues import MAX_TEXT, Kind, NotSent
@@ -14,6 +15,8 @@ from plural.protocol.hub import (
     OrgMemberPage,
 )
 
+# How many people a name that fits nobody is answered with.
+NAMED: Final = 40
 HANDOFF_AS_TASK = (
     "Hand over your work on this so I can go on with it: the branch, whether it is pushed, "
     "what is done, what is left and how to check it."
@@ -46,7 +49,7 @@ class HubColleagues:
     async def send(self, person: str, kind: Kind, text: str, room: str | None) -> str:
         wanted = person.strip().lstrip("@").lower()
         try:
-            found: dict[str, tuple[str, str]] = {}
+            people: dict[str, tuple[str, str]] = {}
             me: set[str] = set()
             for page in await self._pages("/v1/orgs"):
                 for view in OrganizationPage.model_validate_json(page).items:
@@ -54,11 +57,27 @@ class HubColleagues:
                     me.add(view.me.account_id)
                     for part in await self._pages(f"/v1/orgs/{organization}/members"):
                         for member in OrgMemberPage.model_validate_json(part).items:
-                            if wanted in (member.name.lower(), member.account_id.lower()):
-                                found[member.account_id] = (organization, member.name)
-            found = {account: item for account, item in found.items() if account not in me}
+                            people[member.account_id] = (organization, member.name)
+            others = {account: item for account, item in people.items() if account not in me}
+            found = {
+                account: item
+                for account, item in others.items()
+                if wanted in (item[1].lower(), account.lower())
+            }
+            # "Aliya" for "Aliya Karimova", as people say it.
+            found = found or {
+                account: item
+                for account, item in others.items()
+                if wanted in item[1].lower().split()
+            }
             if not found:
-                raise NotSent(f"nobody in your organizations is called {person}")
+                # A name may be said in another alphabet than it is written in.
+                names = ", ".join(sorted({name for _, name in others.values()})[:NAMED])
+                there = f"There are: {names}" if names else "There is nobody else there"
+                raise NotSent(
+                    f"nobody in your organizations is called {person}. {there}. If one of them "
+                    "is surely meant, use that name; else ask the person"
+                )
             if len(found) > 1:
                 raise NotSent(f"more than one person is called {person}: use their account id")
             ((account, (organization, name)),) = found.items()
