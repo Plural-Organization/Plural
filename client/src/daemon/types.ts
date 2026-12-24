@@ -45,7 +45,7 @@ export interface OutgoingTask {
   base: string;
   /** The base as git names it in the session's folder, such as `origin/main`. */
   upstream: string;
-  /** The subjects of the commits, oldest first. */
+  /** The subjects of the commits, oldest first; with a pull request, those it does not have yet. */
   commits: string[];
   /** Files that are committed first. */
   uncommitted: string[];
@@ -116,6 +116,8 @@ export interface WorktreeStanding {
   ahead: number;
   /** Set for the work on a team's task: it goes to the others for review and is not merged here (ADR 0058). */
   task?: string;
+  /** All of that is on the task's branch on the remote already; left out for a session with no task. */
+  sent?: boolean;
   /** Changes that are not committed yet. */
   dirty: boolean;
   /** Its folder is no longer there. */

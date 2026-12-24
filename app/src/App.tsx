@@ -487,7 +487,10 @@ export function App() {
   const prepareHost = {
     start: async (folder: string) => {
       if (roomsToEnd(await listHosted(), null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
-      const entry = await withFolder(folder, (at) => startRoom(at, null, true));
+      let chosen = folder;
+      const entry = await withFolder(folder, (at) => startRoom((chosen = at), null, true));
+      rememberFolder(chosen);
+      setFolders(savedFolders());
       return { room: entry.room, link: parseLink(entry.hostLink) };
     },
     end: async (room: string) => {

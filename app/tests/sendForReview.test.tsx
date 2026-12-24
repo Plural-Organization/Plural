@@ -14,13 +14,17 @@ vi.mock("../src/components/ui/dialog", () => {
 const nothing = () => undefined;
 const form = (given: Partial<OutgoingTask> = {}, failure: Failure | null = null) => {
   const outgoing = { task: { title: "Refund button", pull_request: null }, branch: "plural/t1", base: "main", upstream: "origin/main", commits: ["Add refunds"], uncommitted: ["src/refund.ts"], files: "f0", opens: true, ...given } as OutgoingTask;
-  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
+  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} said="I added refunds." busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
 };
 
 test("the files that are not committed are shown before they go", () => {
   expect(form()).toContain("src/refund.ts");
   expect(form()).toContain("Send for review");
-  expect(reviewText(["One", "Two"])).toBe("- One\n- Two");
+  expect(reviewText(["One", "Two"], "Said")).toBe("- One\n- Two");
+});
+
+test("with no commits the words are the agent's last answer", () => {
+  expect(form({ commits: [] })).toContain("I added refunds.");
 });
 
 test("later changes go to the pull request there is, without new words for it", () => {

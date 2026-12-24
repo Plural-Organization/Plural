@@ -2172,6 +2172,7 @@ export const zh: Record<string, string> = {
   "Wait for the agent to finish": "请等待智能体完成",
   "Merge into {base}": "合并到 {base}",
   "Send for review": "发送审查",
+  "All of it is sent for review": "已全部发送审查",
   "Sent for review": "已发送审查",
   "Send the changes": "发送更改",
   "Title": "标题",

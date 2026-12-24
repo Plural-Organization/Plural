@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { Questions, Split } from "../src/components/hub/tasks/PrepareTask";
-import { answersPrompt, preparePrompt, readPrepared } from "../src/lib/prepareTask";
+import { answersPrompt, joined, preparePrompt, readPrepared } from "../src/lib/prepareTask";
 
 vi.mock("~/i18n", () => ({ lang: () => "en", t: (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name])) }));
 vi.mock("~/platform", () => ({ reason: String, folderName: String, clientInfo: () => ({}) }));
@@ -31,6 +31,11 @@ test("a task is read out of the words around it, and a repository the channel la
 test("questions need something to choose from, and there are no more than three", () => {
   const one = { question: "When?", why: "", options: ["Always", "", 3, "If ticked"] };
   expect(read({ questions: [one, { question: "No options", options: [] }, one, one, one] })).toEqual({ questions: Array(3).fill({ question: "When?", why: "", options: ["Always", "If ticked"] }) });
+});
+
+test("parts kept as one task lose none of their words", () => {
+  const whole = joined({ title: "Save the card", text: "Both.", repo: WEB }, [{ title: "Hub", text: "Add a route.", repo: API }, { title: "Form", text: "Add a box.", repo: WEB }]);
+  expect(whole).toEqual({ title: "Save the card", text: `Both.\n\n1. Hub (${API})\nAdd a route.\n\n2. Form\nAdd a box.`, repo: WEB });
 });
 
 test("an answer that is something else is not made into a task", () => {

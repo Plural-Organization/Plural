@@ -90,7 +90,7 @@ class TaskDesk:
         worktree = await self._operations.task_worktree(room)
         task, repo = await self._task_of(worktree)
         try:
-            found = await worktrees.outgoing(worktree)
+            found = await worktrees.outgoing(worktree, again=task.pull_request is not None)
         except WorktreeError as error:
             raise Problem(409, error.code, str(error)) from error
         return {

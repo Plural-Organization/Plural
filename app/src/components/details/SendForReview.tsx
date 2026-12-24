@@ -11,8 +11,10 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 
-/** The pull request's text to begin with: what each commit says it does. */
-export const reviewText = (commits: readonly string[]): string => commits.map((subject) => `- ${subject}`).join("\n");
+const MAX_TEXT = 20_000;
+
+/** The pull request's text to begin with: what each commit says it does, or with none the agent's last answer. */
+export const reviewText = (commits: readonly string[], said: string): string => (commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : said.trim()).slice(0, MAX_TEXT);
 
 /** What the agent is asked after a conflict: the base was fetched already, so this needs no network. */
 export const conflictPrompt = (upstream: string): string => `Merge ${upstream} into this branch and resolve the conflicts, keeping what both sides meant. Run the tests that cover the files involved, commit the merge, and tell me what you chose in each conflict. Do not push.`;
@@ -22,9 +24,9 @@ export interface Failure {
   conflicts: boolean;
 }
 
-export function ReviewForm({ outgoing, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; busy: boolean; failure: Failure | null; onSend: (title: string, text: string) => void; onAsk: () => void; onClose: () => void }) {
+export function ReviewForm({ outgoing, said, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; said: string; busy: boolean; failure: Failure | null; onSend: (title: string, text: string) => void; onAsk: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(outgoing.task.title);
-  const [text, setText] = useState(() => reviewText(outgoing.commits));
+  const [text, setText] = useState(() => reviewText(outgoing.commits, said));
   const field = "flex flex-col gap-1.5 text-xs font-medium";
   const again = outgoing.task.pull_request != null;
   const nothing = outgoing.commits.length === 0 && outgoing.uncommitted.length === 0;
@@ -39,13 +41,13 @@ export function ReviewForm({ outgoing, busy, failure, onSend, onAsk, onClose }: 
             </label>
             <label className={field}>
               {t("What changed")}
-              <Textarea value={text} rows={5} maxLength={20_000} disabled={busy} onChange={(event) => setText(event.target.value)} />
+              <Textarea value={text} rows={5} maxLength={MAX_TEXT} disabled={busy} onChange={(event) => setText(event.target.value)} />
             </label>
           </>
         )}
         {again && outgoing.commits.length > 0 ? <Listed title={t("Commits")} icon={<GitCommitHorizontalIcon />} items={outgoing.commits} /> : null}
         {outgoing.uncommitted.length > 0 ? <Listed title={t("Not committed yet, will be committed and sent")} icon={<FileIcon />} items={outgoing.uncommitted} mono /> : null}
-        {nothing ? <p className="text-sm text-muted-foreground">{t("The session changed nothing yet.")}</p> : null}
+        {nothing ? <p className="text-sm text-muted-foreground">{again ? t("All of it is sent for review") : t("The session changed nothing yet.")}</p> : null}
         {!nothing && !again && !outgoing.opens ? <p className="text-xs text-pretty text-muted-foreground">{t("The branch is pushed, and you open the pull request on its page. Sign in with “gh auth login” to have it opened for you.")}</p> : null}
         {failure !== null ? <p role="alert" className="rounded-lg bg-error-surface px-2.5 py-2 text-xs text-pretty text-destructive-foreground">{failure.text}</p> : null}
       </DialogPanel>
@@ -79,7 +81,7 @@ function Listed({ title, icon, items, mono = false }: { title: string; icon: Rea
   );
 }
 
-export function SendForReview({ room, onAsk, onSent, onClose }: { room: string; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSent: () => void; onClose: () => void }) {
+export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: string; /** The agent's last answer. */ said: string; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSent: () => void; onClose: () => void }) {
   const [outgoing, setOutgoing] = useState<OutgoingTask | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -144,7 +146,7 @@ export function SendForReview({ room, onAsk, onSent, onClose }: { room: string; 
         ) : outgoing === null ? (
           <DialogPanel>{failure === null ? <div className="flex justify-center py-6 text-muted-foreground"><Spinner /></div> : <p role="alert" className="text-sm text-destructive-foreground">{failure.text}</p>}</DialogPanel>
         ) : (
-          <ReviewForm outgoing={outgoing} busy={busy} failure={failure} onSend={(title, text) => void send(title, text)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
+          <ReviewForm outgoing={outgoing} said={said} busy={busy} failure={failure} onSend={(title, text) => void send(title, text)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
         )}
       </DialogPopup>
     </Dialog>

@@ -585,7 +585,7 @@ class Operations:
             "gone": standing.gone,
             # Said only when so: an app from before it reads the rest as it always did.
             **({"unknown": True} if standing.unknown else {}),
-            **({"task": worktree.task} if worktree.task else {}),
+            **({"task": worktree.task, "sent": standing.sent} if worktree.task else {}),
         }
 
     async def merge_worktree(self, room: str) -> dict[str, object]:

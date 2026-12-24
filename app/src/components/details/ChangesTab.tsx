@@ -82,12 +82,12 @@ const drafts = new Map<string, string>();
 /** What the agent is asked when a person presses Review: its review sub-agent reads the change and reports, and nothing is fixed until the person says so. */
 export const REVIEW_PROMPT = "Review the changes in this folder before they are merged: give the task to the review sub-agent, then report its findings as they are. Do not fix anything yet.";
 
-export function ChangesTab({ changes, running, onOpen, onAsk, onSessionEnded }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSessionEnded: () => void }) {
+export function ChangesTab({ changes, running, said, onOpen, onAsk, onSessionEnded }: { changes: Changes; running: boolean; /** The agent's last answer. */ said: string; onOpen: (file: string | null, commit: string | null) => void; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSessionEnded: () => void }) {
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex min-h-full flex-col">
-      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} onAsk={onAsk} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
+      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} said={said} onAsk={onAsk} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
           <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />

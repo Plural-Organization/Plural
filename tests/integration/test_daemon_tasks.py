@@ -329,10 +329,17 @@ async def test_a_task_is_sent_for_review_with_the_newest_base_in_it(tmp_path: Pa
             "--base=main",
         ]
 
+        # All of it is there, so there is nothing to send until something changes.
+        standing = path.replace("/review", "/worktree")
+        assert (await at.daemon.local("GET", standing))[1]["sent"] is True
+        assert (await at.daemon.local("GET", path))[1]["commits"] == []
+
         # What the reviewers asked for goes to the same pull request.
         gh.gh["pr list"] = f'[{{"url": "{PULL}"}}]'
         gh.asked.clear()
         commit(worktree, "refund.py", "better\n")
+        assert (await at.daemon.local("GET", standing))[1]["sent"] is False
+        assert (await at.daemon.local("GET", path))[1]["commits"] == ["refund.py"]
         status, again = await send(at, path)
         assert (status, again["pull_request"], again["task"]["state"]) == (200, PULL, "review")
         assert git(bare, "show", f"{BRANCH}:refund.py") == "better"

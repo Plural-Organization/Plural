@@ -128,6 +128,8 @@ class Standing:
     gone: bool = False
     unknown: bool = False
     """The base is gone, or git could not say: nothing here may be taken for merged."""
+    sent: bool = False
+    """A task's branch is on the remote with all of it, as far as was last seen there."""
 
     @property
     def unmerged(self) -> bool:
@@ -441,7 +443,19 @@ async def standing(worktree: Worktree) -> Standing:
     except WorktreeError:
         # An app that does not know `unknown` is told there is something to lose.
         return Standing(ahead=0, dirty=True, gone=gone, unknown=True)
-    return Standing(ahead=ahead, dirty=dirty, gone=gone, unknown=not based)
+    sent = not dirty and not gone and await _sent(worktree)
+    return Standing(ahead=ahead, dirty=dirty, gone=gone, unknown=not based, sent=sent)
+
+
+def _pushed(worktree: Worktree) -> str:
+    """The task's branch as the remote had it when git last pushed or fetched."""
+    return f"refs/remotes/{worktree.remote}/{worktree.branch}"
+
+
+async def _sent(worktree: Worktree) -> bool:
+    if not worktree.task or not await _resolves(worktree.repo, _pushed(worktree)):
+        return False
+    return await _commits(worktree, _pushed(worktree)) == 0
 
 
 async def merge(worktree: Worktree, message: str) -> int:
@@ -554,10 +568,14 @@ def _checked_task(worktree: Worktree) -> Worktree:
     return worktree
 
 
-async def outgoing(worktree: Worktree) -> Outgoing:
-    """Looks only, and reaches no remote: the base is as it was last fetched."""
+async def outgoing(worktree: Worktree, *, again: bool = False) -> Outgoing:
+    """Looks only, and reaches no remote: the base is as it was last fetched. When it goes `again`
+    to a pull request, the commits that are there already are left out."""
     await asyncio.to_thread(_checked_task, worktree)
-    said = ("log", "--reverse", "--no-merges", "--format=%s", "HEAD", "--not", worktree.base_ref)
+    besides = [worktree.base_ref]
+    if again and await _resolves(worktree.repo, _pushed(worktree)):
+        besides.append(_pushed(worktree))
+    said = ("log", "--reverse", "--no-merges", "--format=%s", "HEAD", "--not", *besides)
     commits = await _must(worktree.path, "git_failed", *said)
     changed = ("diff", "--name-only", "-z", "HEAD")
     new = ("ls-files", "--others", "--exclude-standard", "-z")

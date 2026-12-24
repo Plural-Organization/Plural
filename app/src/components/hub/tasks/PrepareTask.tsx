@@ -3,7 +3,7 @@
 import type { JoinLink } from "@plural/client";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
-import { answersPrompt, preparePrompt, readPrepared, type Asked, type PreparedTask, type PrepareQuestion } from "~/lib/prepareTask";
+import { answersPrompt, joined, preparePrompt, readPrepared, type Asked, type PreparedTask, type PrepareQuestion } from "~/lib/prepareTask";
 import { repoName } from "~/lib/tasks";
 import { cn } from "~/lib/utils";
 import { runIn } from "~/state/inboxRun";
@@ -81,7 +81,7 @@ export function PrepareTask({ asked, folder, host, onWritten, onSplit, onBack }:
         setBusy(false);
       }
     };
-    return <Split tasks={step.split} busy={busy} problem={problem} onOne={() => onWritten(step.task)} onCreate={() => void create()} />;
+    return <Split tasks={step.split} busy={busy} problem={problem} onOne={() => onWritten(joined(step.task, step.split))} onCreate={() => void create()} />;
   }
   return (
     <>

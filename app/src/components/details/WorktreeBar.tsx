@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { Notice } from "./ChangesTab";
+import { usePulls } from "~/state/useTaskFollow";
 import { PullBar } from "./PullBar";
 import { SendForReview } from "./SendForReview";
 
@@ -21,6 +22,7 @@ export function standingText(standing: WorktreeStanding): string {
   const commits = standing.ahead === 1 ? t("1 commit") : t("{count} commits", { count: standing.ahead });
   if (standing.gone) return standing.ahead > 0 ? t("Its folder is gone. {commits} left on its branch", { commits }) : t("Its folder is gone");
   if (standing.unknown) return t("Could not compare it with {base}", { base: standing.base });
+  if (standing.sent === true && standing.ahead > 0) return t("All of it is sent for review");
   if (standing.ahead > 0 && standing.dirty) return t("{commits} and changes not committed yet", { commits });
   if (standing.ahead > 0) return t("{commits} ahead of {base}", { commits, base: standing.base });
   return standing.dirty ? t("Changes not committed yet") : t("From {base}. Nothing to merge yet", { base: standing.base });
@@ -39,7 +41,7 @@ export function discardText(standing: WorktreeStanding): string {
  * has no worktree shows nothing, and is asked about once. Give it `key={room}`: a merge that ends
  * after another session was opened says nothing there.
  */
-export function WorktreeBar({ room, seen, running, onAsk, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; onAsk: (text: string) => void; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
+export function WorktreeBar({ room, seen, running, said, onAsk, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; /** The agent's last answer. */ said: string; onAsk: (text: string) => void; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
   // Undefined until the engine has said; null for a session in a plain folder.
   const [standing, setStanding] = useState<WorktreeStanding | null | undefined>(undefined);
   const [busy, setBusy] = useState<"merge" | "discard" | null>(null);
@@ -69,6 +71,8 @@ export function WorktreeBar({ room, seen, running, onAsk, onRefresh, onDiscarded
     };
   }, [room, seen, plain]);
 
+  // Sending goes on being offered until there is a pull request: a push may have gone through and the rest not.
+  const allSent = usePulls()[room] !== undefined && standing?.sent === true;
   if (standing === undefined || standing === null) return null;
 
   const merge = async () => {
@@ -120,13 +124,17 @@ export function WorktreeBar({ room, seen, running, onAsk, onRefresh, onDiscarded
         {standing.task === undefined ? <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
         </Button> : (
-          <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
+          <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || allSent || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
             <GitPullRequestIcon /> {t("Send for review")}
           </Button>
         )}
       </div>
       {standing.task === undefined ? null : <PullBar room={room} running={running} onAsk={onAsk} />}
-      {sending ? <SendForReview room={room} onAsk={onAsk} onSent={() => void onRefresh()} onClose={() => setSending(false)} /> : null}
+      {sending ? <SendForReview room={room} said={said} onAsk={onAsk} onSent={() => {
+        void onRefresh();
+        // Git shows nothing new after a push of what was committed, so the bar asks for itself.
+        daemon().worktree(room).then(read, () => undefined);
+      }} onClose={() => setSending(false)} /> : null}
       {problem !== null ? (
         <div className="mt-2 -mb-3">
           <Notice text={problem} onDismiss={() => setProblem(null)} />

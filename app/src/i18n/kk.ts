@@ -2161,6 +2161,7 @@ export const kk: Record<string, string> = {
   "Wait for the agent to finish": "Агент аяқтағанша күтіңіз",
   "Merge into {base}": "{base} тармағына біріктіру",
   "Send for review": "Тексеруге жіберу",
+  "All of it is sent for review": "Бәрі тексеруге жіберілді",
   "Sent for review": "Тексеруге жіберілді",
   "Send the changes": "Өзгерістерді жіберу",
   "Title": "Атауы",

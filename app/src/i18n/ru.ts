@@ -2185,6 +2185,7 @@ export const ru: Record<string, string> = {
   "Wait for the agent to finish": "Дождитесь, пока агент закончит",
   "Merge into {base}": "Слить в {base}",
   "Send for review": "Отправить на проверку",
+  "All of it is sent for review": "Всё отправлено на проверку",
   "Sent for review": "Отправлено на проверку",
   "Send the changes": "Отправить изменения",
   "Title": "Название",
