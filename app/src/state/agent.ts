@@ -2,13 +2,14 @@
 // screens ask for a step and get what they showed before: whether it worked, and a sentence to show.
 import { choiceFor, DaemonError, daemonMessage, type AgentCatalog, type AgentProvider } from "@plural/client";
 import { t } from "~/i18n";
-import { daemon, shell, type StepResult } from "~/platform";
+import { heard } from "~/i18n/heard";
+import { daemon, reason, shell, type StepResult } from "~/platform";
 
 async function step(work: () => Promise<string>): Promise<StepResult> {
   try {
     return { ok: true, message: await work() };
   } catch (error) {
-    return { ok: false, message: error instanceof DaemonError ? daemonMessage(error) : error instanceof Error ? error.message : String(error) };
+    return { ok: false, message: reason(error) };
   }
 }
 
@@ -45,7 +46,7 @@ export const agent = {
       return "";
     }),
   /** With `key`, that key is tried without being saved. */
-  test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null, key = "") => step(async () => `${provider.id} ${(await daemon().testAgent(choice(catalog, provider, model), key.trim())).message}`),
+  test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null, key = "") => step(async () => `${provider.id} ${heard((await daemon().testAgent(choice(catalog, provider, model), key.trim())).message)}`),
   /** A command line agent the daemon lists (`claude`, `gemini`). */
   install: (tool: string) =>
     step(async () => {

@@ -36,7 +36,7 @@ import { LessonPlace } from "~/lib/lessons";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
-import { daemon, shell, folderName, type Hosted } from "~/platform";
+import { daemon, reason, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened, withFolder } from "~/state/rooms";
@@ -210,7 +210,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onReach?.(now);
         return now;
       } catch (error) {
-        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : error instanceof Error ? error.message : String(error));
+        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : reason(error));
         return null;
       } finally {
         setReaching(false);
@@ -381,7 +381,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     // The engine named the folder with an id; the path is what is kept and shown, and the id is found by it.
     rememberFolderId(picked.path, picked.folder);
     setLending(room, { folder: picked.path });
-    setFlash(`Lending your ${agentLabel} in ${picked.name}`);
+    setFlash(t("Lending your {agent} in {folder}", { agent: agentLabel, folder: picked.name }));
   };
   const stopLending = () => {
     setLending(room, null);
@@ -418,7 +418,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         if (!wasOpened(local.room)) void stopRoom(local).catch(() => undefined);
       });
       send({ type: "delegation.finish", delegation_id: taskId, report: report.slice(0, 60_000) });
-      notify(title || "Plural", question ? "Your agent answered a question from the room." : "Your agent finished the task and reported back.");
+      notify(title || "Plural", question ? t("Your agent answered a question from the room.") : t("Your agent finished the task and reported back."));
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       setRuns((current) => ({ ...current, [taskId]: { lines: current[taskId]?.lines ?? [], error: text } }));
@@ -499,7 +499,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (edit) putBack(entry.text);
     } catch (error) {
       takenOff.current.delete(promptId);
-      if (!quiet) setFlash(error instanceof Error ? error.message : String(error));
+      if (!quiet) setFlash(reason(error));
     } finally {
       setQueueBusy(null);
     }
@@ -572,14 +572,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const wasRunning = useRef(running);
   const knownApprovals = useRef(new Set(Object.keys(state.approvals)));
   useEffect(() => {
-    if (wasRunning.current && !running) notify(title || "Plural", "The agent finished.", undefined, prefs.sounds);
+    if (wasRunning.current && !running) notify(title || "Plural", t("The agent finished."), undefined, prefs.sounds);
     wasRunning.current = running;
   }, [running, title]);
   useEffect(() => {
     for (const [id, approval] of Object.entries(state.approvals)) {
       if (knownApprovals.current.has(id)) continue;
       knownApprovals.current.add(id);
-      if (isHost) notify(title || "Plural", `Waiting for your approval: ${approval.call.name} ${approval.call.subject}`.trim(), undefined, prefs.sounds);
+      if (isHost) notify(title || "Plural", t("Waiting for your approval: {call}", { call: `${approval.call.name} ${approval.call.subject}`.trim() }), undefined, prefs.sounds);
     }
   }, [state.approvals, isHost, title]);
   // Branching: the host forks the session before a prompt, and the app opens the copy once the room
@@ -710,7 +710,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (state.run !== null) await session.request({ type: "run.abort" });
       await session.request({ type: "session.fork", before_prompt_id: promptId });
     } catch (error) {
-      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: error instanceof Error ? error.message : String(error) }) });
+      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: reason(error) }) });
     }
   };
   useEffect(() => {

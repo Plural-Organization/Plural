@@ -25,6 +25,7 @@ import { useMission, type Card } from "~/state/mission";
 import { useHomes } from "~/state/roomHomes";
 import { firstSight, useVisits } from "~/state/roomVisits";
 import { SidebarRooms, type SidebarRoom } from "./hub/SidebarRooms";
+import { roomActivity } from "./chat/work";
 import { shell } from "~/platform";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
@@ -162,7 +163,7 @@ export function OrgSidebar({
   const stateOf = (room: SharedRoom): RoomState => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id], visits.finished[room.id]);
   const noteOf = (state: RoomState, card: Card | undefined, room: SharedRoom | undefined): string | null => {
     if (state === "waiting" && card) return card.approvals.length > 0 ? t("Needs your approval") : card.questions.length > 0 ? t("Has a question") : t("Someone wants to join");
-    if (state === "running") return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room?.activity ?? null);
+    if (state === "running") return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : roomActivity(room?.activity ?? null);
     if (state === "offline") return t("The host is offline");
     return null;
   };

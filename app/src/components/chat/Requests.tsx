@@ -66,7 +66,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
   const openFile = useContext(OpenFile);
   const folder = approval.folder;
   const guest = approvalAskedBy(state, approval);
-  const warned = (told: (warning: string) => boolean) => warningsOf(approval).filter(told).map((warning) => (
+  const warned = (told: (warning: string) => boolean) => warningsOf(approval, told).map((warning) => (
     <p key={warning} className="text-xs text-destructive-foreground">
       {warning}
     </p>
@@ -232,7 +232,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       tone="warning"
       title={
         <>
-          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" ? t("The agent wants to open a web page") : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
       detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
@@ -320,7 +320,7 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           detail={request.request.note ?? undefined}
           actions={
             <>
-              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Let them write")}</Button>
               <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }

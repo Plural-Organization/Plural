@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { addCommand, CONNECTORS, fromRegistry, serverName, type Connector, type Install, type RegistryServer } from "~/lib/connectors";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { shell } from "~/platform";
+import { reason, shell } from "~/platform";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -157,7 +157,7 @@ function Registry({ installed, add }: { installed: Set<string>; add: (command: C
       });
       setCursor(page.metadata?.nextCursor ?? null);
     } catch (error) {
-      if (asked.current === search) setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
+      if (asked.current === search) setProblem(reason(error));
     } finally {
       if (asked.current === search) setLoading(false);
     }

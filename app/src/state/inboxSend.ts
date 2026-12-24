@@ -1,5 +1,6 @@
 // Sending work to a colleague from the composer (ADR 0026): who is meant, in which organization, and what the hub says.
 import { findColleague, HubError, type HubInboxItem, type HubInboxKind, type OrganizationView, type OrgMember, type ParsedSend } from "@plural/client";
+import { heard } from "~/i18n/heard";
 
 /** The part of the hub this needs, so a test can stand in for it. */
 export interface InboxHub {
@@ -43,6 +44,6 @@ export async function sendToColleague(hub: InboxHub, parsed: ParsedSend, fromRoo
     return { ok: true, to: first.member.name, organization: first.organization };
   } catch (error) {
     // The hub refused, or did not answer at all: the sender is told, never left to think it went.
-    return { ok: false, problem: "refused", detail: error instanceof Error ? error.message : String(error) };
+    return { ok: false, problem: "refused", detail: heard(error instanceof Error ? error.message : String(error)) };
   }
 }

@@ -1,4 +1,5 @@
 // What a run of the agent's tool calls did, said in one line, so a finished run can fold into it.
+import { t } from "~/i18n";
 
 export type ToolKind = "terminal" | "edit" | "read" | "search" | "context" | "web" | "ask" | "other";
 
@@ -19,17 +20,15 @@ export function toolKind(name: string): ToolKind {
   return "other";
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 const PHRASE: Record<ToolKind, (count: number) => string> = {
-  terminal: (count) => `ran ${plural(count, "command", "commands")}`,
-  edit: (count) => `edited ${plural(count, "file", "files")}`,
-  read: (count) => `read ${plural(count, "file", "files")}`,
-  search: (count) => `searched ${count === 1 ? "once" : `${count} times`}`,
-  context: () => "checked the team's pages",
-  web: (count) => `opened ${plural(count, "web page", "web pages")}`,
-  ask: () => "asked you",
-  other: (count) => `used ${plural(count, "tool", "tools")}`,
+  terminal: (count) => t("ran {count} {count:command|commands}", { count }),
+  edit: (count) => t("edited {count} {count:file|files}", { count }),
+  read: (count) => t("read {count} {count:file|files}", { count }),
+  search: (count) => (count === 1 ? t("searched once") : t("searched {count} {count:time|times}", { count })),
+  context: () => t("checked the team's pages"),
+  web: (count) => t("opened {count} {count:web page|web pages}", { count }),
+  ask: () => t("asked you"),
+  other: (count) => t("used {count} {count:tool|tools}", { count }),
 };
 
 /** "Ran 3 commands, read 2 files": the kinds in the order the run first used them. */

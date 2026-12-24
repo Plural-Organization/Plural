@@ -3,6 +3,7 @@
 import { Alert, Chip, Description, Input, Label, ListBox, SearchField, Select, Tabs, TextField, type Key } from "@heroui/react";
 import { ChevronRightIcon, DownloadIcon, LogInIcon, PlayIcon } from "lucide-react";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { useMemo, useState } from "react";
 import { cn } from "~/lib/utils";
 import type { Catalog, Preset } from "~/platform";
@@ -201,7 +202,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
           <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">{t(preset.hint)}</p>
         </div>
       </div>
-      {preset.readiness.detail && state !== "ready" ? <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning-foreground">{preset.readiness.detail}</p> : null}
+      {preset.readiness.detail && state !== "ready" ? <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning-foreground">{heard(preset.readiness.detail)}</p> : null}
 
       {byHand ? <CopyBox text={byHand} label="Copy the command" /> : null}
 

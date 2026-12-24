@@ -47,6 +47,7 @@ import { PromptEditor, type EditDraft } from "./PromptEditor";
 import { Mentioned, type MentionName } from "./Mentioned";
 import { OrgProfiles } from "../hub/people";
 import { lang, t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { asPluralTool, changedFiles, importedFrom, isNoise, summary, verb, type Imported } from "./work";
 
 /** The host's branching of the session from a prompt; null for people who cannot branch it. */
@@ -696,7 +697,7 @@ const TurnFold = memo(function TurnFold({ id, steps, unfolded, onUnfold, rows, r
 const TeammateRow = memo(function TeammateRow({ item }: { item: Item<"tool"> }) {
   // A teammate's lent agent (teammate), or another session of the team (ask_session, owner/repo).
   const session = item.call.name === "ask_session" ? String(item.call.args["session"] ?? "") : null;
-  const person = session ? (session.split("/")[0] ?? "A teammate") : String(item.call.args["person"] ?? "A teammate");
+  const person = session ? (session.split("/")[0] ?? t("A teammate")) : String(item.call.args["person"] ?? t("A teammate"));
   const task = String(item.call.args["task"] ?? item.call.args["request"] ?? "");
   const footer = item.output.match(/\n\n\[(.+?) · (.+?)\]\s*$/);
   const firstLive = item.live.split("\n")[0] ?? "";
@@ -773,8 +774,9 @@ function Diff({ text }: { text: string }) {
 
 const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   const tone = item.tone;
+  const text = heard(item.text);
   const Icon = tone === "danger" ? AlertTriangleIcon : tone === "warn" ? AlertTriangleIcon : tone === "ok" ? CheckIcon : InfoIcon;
-  const long = item.text.includes("\n");
+  const long = text.includes("\n");
   return (
     <div
       className={cn(
@@ -787,7 +789,7 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
       )}
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
-      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.text}</span>
+      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{text}</span>
     </div>
   );
 });

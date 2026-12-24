@@ -7,6 +7,7 @@ import { PersonAvatar } from "./hub/people";
 import { OrgFace } from "./OrgRail";
 import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile } from "~/lib/files";
 import { askedFiles, askedTasks } from "~/lib/taskCalls";
@@ -16,6 +17,7 @@ import { cn } from "~/lib/utils";
 import { useStrayClicks } from "~/session/shownRequest";
 import { useShortcutKeys } from "~/state/shortcuts";
 import { agoPhrase, shell } from "~/platform";
+import { roomActivity } from "./chat/work";
 import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type CardApproval, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
@@ -242,7 +244,7 @@ export function MissionControl({
                       <PersonAvatar profile={undefined} account={room.owner_account_id} name={shared.nameOf(room.owner_account_id)} size={22} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{room.title ?? t("New session")}</span>
-                        <span className="block truncate text-2xs text-muted-foreground">{[shared.nameOf(room.owner_account_id), room.status === "running" || room.status === "waiting" ? room.activity || t("Running") : t(room.status)].filter(Boolean).join(" · ")}</span>
+                        <span className="block truncate text-2xs text-muted-foreground">{[shared.nameOf(room.owner_account_id), room.status === "running" || room.status === "waiting" ? roomActivity(room.activity) || t("Running") : t(room.status)].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className={cn("size-1.5 shrink-0 rounded-full", room.status === "running" || room.status === "waiting" ? "bg-success" : room.status === "offline" ? "bg-muted-foreground/30" : "bg-muted-foreground/60")} />
                     </button>
@@ -434,7 +436,7 @@ function useAnswer() {
     setBusy(true);
     setFailed(null);
     send()
-      .catch((error: unknown) => setFailed(error instanceof Error && error.message.trim() ? t("Could not send: {reason}", { reason: error.message.trim() }) : t("Could not send. Try again.")))
+      .catch((error: unknown) => setFailed(error instanceof Error && error.message.trim() ? t("Could not send: {reason}", { reason: heard(error.message.trim()) }) : t("Could not send. Try again.")))
       .finally(() => setBusy(false));
   };
   return { busy, failed, answer };

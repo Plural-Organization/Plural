@@ -3,6 +3,7 @@
 import { ArrowLeftIcon, RotateCwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { bridgeScript } from "~/lib/bridge";
 import { buildSite, localTarget, siteEntries, type Site } from "~/lib/site";
 import { SITE_SANDBOX } from "~/lib/siteSandbox";
@@ -110,7 +111,7 @@ export function SiteDoc({ entry, site, ...room }: SiteDocProps) {
       {problems.length > 0 ? (
         <div role="status" className="absolute inset-x-2 bottom-2 rounded-lg bg-popover/95 px-3 py-2 text-xs text-destructive-foreground shadow-md ring-1 ring-destructive/30">
           {problems.slice(0, 3).map((problem) => (
-            <div key={problem}>{problem}</div>
+            <div key={problem}>{heard(problem)}</div>
           ))}
         </div>
       ) : null}
