@@ -108,6 +108,7 @@ import { Badge } from "./ui/badge";
 import { EditorRoom, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
+import { NameCardBody } from "./NameTip";
 import { Tip } from "./ui/tip";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "./ui/menu";
@@ -117,6 +118,8 @@ export type SessionSource = { kind: "hosted"; hosted: Hosted } | { kind: "joined
 interface SessionViewProps {
   source: SessionSource;
   title: string;
+  /** The first prompt in one line, told on hover beside the title. */
+  asked?: string | undefined;
   name: string;
   onStop: () => void;
   onRestart: () => Promise<void>;
@@ -192,7 +195,7 @@ function Hosting({ hostLink, ...props }: SessionViewProps & { hostLink: string }
   return <Connected key={link} link={parseLink(link)} {...props} onClosed={closed} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, asked, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -1024,18 +1027,27 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             (container queries on the chat column), and the more menu carries what they said. */}
         <div className="no-drag flex min-w-0 flex-1 items-center gap-2 phone:gap-1.5">
           <BackButton />
-          {/* The whole title on hover, only when the header cut it short. */}
-          <Tip label={title} align="start" disabled={!titleClipped} className="max-w-[min(36rem,80vw)] text-pretty break-words">
-            <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
+          {/* The whole title on hover, when the header cut it short or the first prompt says more. */}
+          <Tip label={<NameCardBody title={title} asked={asked} />} align="start" disabled={!titleClipped && (!asked || asked === title)} className="max-w-[min(26rem,80vw)]">
+            <h1 className="name-fade min-w-12 shrink text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
               {title}
             </h1>
           </Tip>
           {/* By the title: the editor button's chooser arrow, invisible until hovered, would leave a gap before it at the end. */}
-          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} host={isHost} /> : null}
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
-            <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
+            <Tip
+              label={
+                <span className="flex flex-col gap-1 py-1">
+                  <span className="text-sm">{folderName(hosted.folder)}</span>
+                  <span className="text-muted-foreground">{hosted.folder}</span>
+                  <span className="text-muted-foreground">{t("Click to show it in Finder")}</span>
+                </span>
+              }
+              className="max-w-80"
+            >
+              <Badge variant="outline" className="hidden max-w-52 shrink-0 gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>

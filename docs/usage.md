@@ -57,7 +57,7 @@ plural host --room <id>   # continue one from a terminal
 plural rm <id>            # delete one
 ```
 
-A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
+A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The agent names a session in a few words after its first prompt; `--title` names it yourself. Without a name the title is the first prompt.
 
 The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the host is running. After more than 24 hours away you wait at the door first: the host is asked to let you in again, and you come back as the same person.
 

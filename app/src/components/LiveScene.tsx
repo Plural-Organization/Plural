@@ -15,7 +15,6 @@ export function LiveScene({ kind, still = false }: { kind: LiveKind; still?: boo
   if (kind === "aero") {
     return (
       <div className={cn("live-scene live-aero absolute inset-0", still && "live-still")}>
-        <div className="live-flare absolute" />
         <Ribbons still={still} />
       </div>
     );

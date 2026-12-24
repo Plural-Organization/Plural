@@ -342,6 +342,11 @@ class HubPresence:
         """The channel the room is shown in; None once the hub no longer shows it."""
         return None if self._gone else self._channel
 
+    def named(self, name: str) -> None:
+        """The session got a name of its own: the channel lists it so from the next step on."""
+        if not self._settings.title:
+            self._title = name
+
     async def step(self) -> str | None:
         """Brings the hub up to date. Returns what the person should know when it could not."""
         if self.stopped:

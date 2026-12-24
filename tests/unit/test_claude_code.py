@@ -96,6 +96,21 @@ async def test_claude_code_cli_uses_selected_model_and_returns_plural_tool_calls
     assert sent["api_key"] is None
 
 
+async def test_a_question_beside_the_conversation_has_a_process_of_its_own(tmp_path: Path) -> None:
+    cli = fake_cli(tmp_path, {"structured_output": {"text": "ok", "tool_calls": []}})
+    provider = ClaudeCodeProvider(
+        model="claude-sonnet-5-5", workspace=tmp_path, cli=str(cli), effort="high"
+    )
+    aside = provider.aside()
+    assert aside is not provider
+    request = LlmRequest(system="Name it.", messages=(LlmMessage(role="user", content="Hi"),))
+    [event async for event in aside.stream(request, cancel=asyncio.Event())]
+    await aside.close()
+    argv = json.loads((tmp_path / "request.json").read_text())["argv"]
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
+    assert argv[argv.index("--effort") + 1] == "low"
+
+
 async def test_claude_code_cli_names_missing_login(tmp_path: Path) -> None:
     cli = fake_cli(tmp_path, {"is_error": True, "result": "Not logged in"}, exit_code=1)
     provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))

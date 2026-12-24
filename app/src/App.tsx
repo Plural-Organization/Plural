@@ -14,7 +14,7 @@ import { AppSidebar, type Project } from "./components/AppSidebar";
 import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
 import { railTrouble, showsRail } from "./lib/orgRail";
-import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
+import { OrgSidebar, UserPanel, type HereSession } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { BackButton, PhoneBack } from "./components/PhoneBack";
 import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
@@ -395,6 +395,7 @@ export function App() {
         room: session.room,
         ...(session.worktree === undefined ? {} : { worktree: session.worktree }),
         title: !session.title || session.title.startsWith("(no prompt") ? t("New session") : session.title,
+        asked: session.asked,
         updatedAt: session.updated_at,
         running: running.has(session.room),
         external: running.get(session.room)?.external,
@@ -1011,7 +1012,11 @@ export function App() {
   };
   // The sessions this computer keeps, shared ones too, and whether it runs each now and can stop it: a terminal's it cannot.
   const here = useMemo(
-    () => new Map<string, boolean>([...sessions.map((session) => [session.room, session.running === true] as const), ...hosted.map((entry) => [entry.room, !entry.external] as const)]),
+    () => {
+      const found = new Map<string, HereSession>(sessions.map((session) => [session.room, { stoppable: session.running === true, asked: session.asked, folder: session.workspace }]));
+      for (const entry of hosted) found.set(entry.room, { folder: entry.folder, ...found.get(entry.room), stoppable: !entry.external });
+      return found;
+    },
     [sessions, hosted],
   );
   const own = useMemo(() => {
@@ -1576,6 +1581,7 @@ export function App() {
                     inChannel={sessions.find((item) => item.room === room)?.shared === true}
                     onHandedOver={() => handedOver(entry)}
                     title={titleOf(room)}
+                    asked={sessions.find((item) => item.room === room)?.asked}
                     // `||`: a browser page has no OS user name, and a hello needs one.
                     name={me?.name || "host"}
                     onStop={() => void stop(room)}

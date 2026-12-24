@@ -93,6 +93,7 @@ from plural.host.inbox import (
 from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.naming import SessionNamer
 from plural.host.open_work import still_open
 from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
@@ -133,7 +134,13 @@ from plural.security.tokens import TokenSigner
 from plural.storage.checkpoints import checkpoints_dir
 from plural.storage.imports import mask_imported
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY, WATCHING
+from plural.storage.sessions import (
+    HUB_CHANNEL,
+    KEPT_HERE,
+    ORGANIZATION,
+    RELAY,
+    WATCHING,
+)
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -806,6 +813,17 @@ async def _assemble(
         else None
     )
     agent_run = AgentRun(loop, inbox)
+    namer = (
+        SessionNamer(
+            state_dir / "sessions" / f"{room}.db",
+            store,
+            agent_run.title,
+            scrub=redactor.redact,
+            on_named=lambda name: None if shown is None else shown.named(name),
+        )
+        if settings.name_sessions
+        else None
+    )
     ledger = ChangeLedger(workspace.root)
     briefing = BriefingService(
         agent=agent_run,
@@ -864,6 +882,7 @@ async def _assemble(
         on_displaced=displaced.set,
         follower=await Follower.of(store, Path.home(), redactor),
         private=lambda: relay.link is None and (shown is None or shown.channel is None),
+        namer=namer,
     )
     desk.attach(actor.board)
     people.attach(lambda: actor.state)

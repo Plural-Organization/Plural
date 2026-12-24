@@ -8,12 +8,16 @@ import type { ReactNode } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { fitRooms, STATE_DOT, STATE_LABEL, type RoomState } from "~/lib/roomState";
+import { NameTip } from "../NameTip";
 import { Button } from "../ui/button";
 import { PersonAvatar } from "./people";
 
 export interface SidebarRoom {
   id: string;
   title: string;
+  /** The first prompt in one line and the folder, for a session this computer keeps: told on hover. */
+  asked?: string | undefined;
+  folder?: string | null | undefined;
   state: RoomState;
   /** What the agent does now, or what holds it, when there is something to say. */
   note: string | null;
@@ -57,7 +61,7 @@ function Company({ room, hides }: { room: SidebarRoom; hides: boolean }) {
         : { icon: <UserIcon className="size-3" />, text: t("solo"), title: t("Shared, only you are in it now") };
   if (mark === null) return null;
   return (
-    <span title={mark.title} className={cn("flex shrink-0 items-center gap-0.5 self-center text-2xs tabular-nums text-sidebar-muted-foreground", room.people !== undefined && room.people > 1 && "text-sidebar-foreground/80", hides && "group-hover/row:invisible group-focus-within/row:invisible")}>
+    <span title={mark.title} className={cn("flex shrink-0 items-center gap-0.5 self-center text-2xs tabular-nums text-sidebar-muted-foreground", room.people !== undefined && room.people > 1 && "text-sidebar-foreground/80", hides && "group-hover/row:hidden group-focus-within/row:hidden")}>
       {mark.icon}
       {mark.text}
     </span>
@@ -99,13 +103,13 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
           ) : null}
         </MenuPopup>
       </Menu>
+      <NameTip title={room.title} asked={room.asked} channel={room.channel} folder={room.folder} owner={room.owner?.name}>
       <button
         type="button"
         data-nav
         data-unread={room.state === "waiting" || room.state === "done" || undefined}
         data-active={active || undefined}
         onClick={room.open}
-        title={[room.title, room.channel ? `#${room.channel}` : null, room.owner?.name].filter(Boolean).join(" · ")}
         className={cn(
           "flex w-full min-w-0 gap-2.5 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground phone:min-h-11 phone:text-base",
           room.note === null ? "min-h-8 items-center" : "items-start",
@@ -122,11 +126,12 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
           <StateDot state={room.state} className="absolute -end-0.5 -bottom-0.5 ring-2 ring-sidebar" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn("block min-w-0 truncate", (room.state === "done" || room.state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title}</span>
+          <span className={cn("name-fade block min-w-0", (room.state === "done" || room.state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title}</span>
           {room.note !== null ? <span className={cn("block truncate text-2xs", room.state === "running" ? "room-shimmer text-success" : room.state === "waiting" ? "text-attention" : "text-sidebar-muted-foreground")}>{room.note}</span> : null}
         </span>
         <Company room={room} hides={actions} />
       </button>
+      </NameTip>
       {room.close ? (
         <button type="button" onClick={room.close} title={t("Leave and forget")} aria-label={t("Leave and forget")} className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 phone:end-0.5 phone:size-9 items-center justify-center rounded text-sidebar-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
           <XIcon className="size-3.5" />
