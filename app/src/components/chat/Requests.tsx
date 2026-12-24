@@ -2,15 +2,17 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
-import { answerPages, approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, lastingScope, pagesTogether, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
+import { answerPages, approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, lastingScope, pagesTogether, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type FeedItem, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { BrainIcon, DoorOpenIcon, GlobeIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile, savedTo } from "~/lib/files";
 import { askedFiles, askedTasks } from "~/lib/taskCalls";
+import { askedAct } from "~/lib/teamActs";
 import { cn } from "~/lib/utils";
 import { requestKey, shownKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
+import { actCard } from "./ActCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
 import { AskedFileCard } from "../hub/files/parts";
@@ -27,6 +29,8 @@ function timeLeft(timeoutAt: string, now: number): string {
   const seconds = Math.max(0, Math.round((Date.parse(timeoutAt) - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+const NOTHING_SEEN: readonly FeedItem[] = [];
 
 // How many requests wait in all, when only the first one is shown. Each card reads it to say "1 of N".
 const Waiting = createContext(0);
@@ -61,7 +65,7 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
 // What policy_gate.py says of a call that waits in every mode. A card that names who will see the file has said it.
 const ALWAYS_ASKED = "Asked in every mode:";
 
-function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
+function Approval({ approval, state, items, now, approver, send }: { approval: ApprovalView; state: SessionState; items: readonly FeedItem[]; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
   const openFile = useContext(OpenFile);
   const folder = approval.folder;
@@ -225,6 +229,31 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       </Card>
     );
   }
+  const act = askedAct(call);
+  if (act !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const card = actCard(act, items);
+    return (
+      <Card
+        icon={card.icon}
+        title={card.title}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, card.seen, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {card.go}
+            </Button>
+          </>
+        }
+      >
+        {card.body}
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
+      </Card>
+    );
+  }
   const saved = savedTo(call);
   return (
     <Card
@@ -285,10 +314,10 @@ export function waitingRequests(state: SessionState, isHost: boolean, approver: 
   return isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
 }
 
-function Request({ request, state, now, approver, send, onEdit }: { request: InboxRequest; state: SessionState; now: number; approver: boolean; send: (command: Command) => void; onEdit?: (proposal: ProposalView) => void }) {
+function Request({ request, state, items, now, approver, send, onEdit }: { request: InboxRequest; state: SessionState; items: readonly FeedItem[]; now: number; approver: boolean; send: (command: Command) => void; onEdit?: (proposal: ProposalView) => void }) {
   switch (request.kind) {
     case "approval":
-      return <Approval approval={request.approval} state={state} now={now} approver={approver} send={send} />;
+      return <Approval approval={request.approval} state={state} items={items} now={now} approver={approver} send={send} />;
     case "join":
       return (
         <Card
@@ -426,7 +455,7 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
+export function Requests({ state, items = NOTHING_SEEN, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** The session so far, where a card finds what an id stands for. */ items?: readonly FeedItem[]; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
   const pages = pagesTogether(requests);
   const [now, setNow] = useState(Date.now());
@@ -453,7 +482,7 @@ export function Requests({ state, requests, approver = false, meId = null, asks,
             // Another page starts the card over, so a click already on its way does not answer for it.
             <Pages key={shownKey(requests)} pages={pages} state={state} now={now} approver={approver} send={send} />
           ) : (
-            <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+            <Request key={requestKey(requests[0])} request={requests[0]} state={state} items={items} now={now} approver={approver} send={send} onEdit={onEdit} />
           )}
         </Waiting.Provider>
       ) : null}

@@ -23,6 +23,7 @@ import {
 } from "@plural/client";
 import { alertMention, alertNotice, flagTitle, mentionText } from "../lib/alert";
 import { t } from "../i18n";
+import type { Opening } from "~/lib/appPlace";
 import { heard } from "~/i18n/heard";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
@@ -92,6 +93,8 @@ export interface SessionView {
   skillHits: { query: string; hits: SkillHit[] } | null;
   // The last copy of this session the host made, for the host's app to open.
   forked: Forked | null;
+  // What the agent asked to open in this app and has not been opened yet, oldest first.
+  openings: Opening[];
 }
 
 export interface Forked {
@@ -128,6 +131,8 @@ export interface Session extends SessionView {
   // Presence that may fail quietly: a host from an older release does not know it.
   sendPresence: (command: Command) => boolean;
   notify: (tone: Tone, text: string) => void;
+  /** These were opened, or are not to be any more. */
+  opened: (openings: readonly Opening[]) => void;
   clearInvite: () => void;
   openTrace: (tab?: TraceTab) => void;
   closeTrace: () => void;
@@ -142,7 +147,7 @@ const FLUSH_FALLBACK_MS = 100;
 const WORDS_EVERY_MS = 80;
 
 export class SessionStore {
-  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null, openings: [] };
   private readonly asked = new Set<string>();
   /** The invites this app asked the host for and has not been given yet. */
   private readonly invites = new Set<string>();
@@ -261,6 +266,10 @@ export class SessionStore {
           }
           if (event.type === "plugin.asked") {
             this.update({ asks: [...this.view.asks, event] });
+            continue;
+          }
+          if (event.type === "app.asked") {
+            this.update({ openings: [...this.view.openings, { ask: event, at: Date.now() }] });
             continue;
           }
           if (event.type === "trace.found") {
@@ -459,6 +468,8 @@ export class SessionStore {
 
   readonly notify = (tone: Tone, text: string): void => this.update({ feed: withNotice(this.view.feed, tone, text) });
 
+  readonly opened = (openings: readonly Opening[]): void => this.update({ openings: this.view.openings.filter((opening) => !openings.includes(opening)) });
+
   readonly clearInvite = (): void => this.update({ invite: null });
 
   // The panel opens at once and fills in when the host answers.
@@ -569,7 +580,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
       stop();
     };
   }, [store]);
-  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
+  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, opened: store.opened, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.

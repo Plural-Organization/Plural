@@ -80,6 +80,8 @@ import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./sta
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, readTaskIn, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
 import { sendTaskStart } from "./state/taskRun";
 import { OpenTask } from "./components/hub/tasks/AgentTasks";
+import { OpenPlace } from "./components/OpenPlace";
+import type { OutsidePlace } from "./lib/appPlace";
 import { taskProblem } from "./components/hub/tasks/parts";
 import type { TaskMode } from "./lib/tasks";
 import { SetupContext } from "./state/context";
@@ -794,6 +796,23 @@ export function App() {
     () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null, taskOf: (room) => (hosted.find((entry) => entry.room === room) ?? sessions.find((entry) => entry.room === room))?.worktree?.task ?? null }),
     [who, versionsAt, sharedRooms, hosted, sessions],
   );
+  // What a session's agent was asked to open outside the session (ADR 0063).
+  const showOutside = (place: OutsidePlace, target: string | null, organization: string | null) => {
+    if (place === "settings") return setSettings("general");
+    if (place === "inbox") return openWork();
+    if (target === null) return;
+    if (place === "task") return showTask(target);
+    if (place === "team_file") return showFile(target);
+    if (organization !== null && organization !== orgId) chooseOrganization(organization);
+    setProblem(null);
+    if (place === "context") return setContextFor({ channel: target });
+    setSettings(null);
+    setMission(false);
+    setChatAt({ channel: target, topic: null, ...(place === "tasks" ? { tasks: true as const } : place === "team_files" ? { files: true as const } : {}) });
+  };
+  const showOutsideNow = useRef(showOutside);
+  showOutsideNow.current = showOutside;
+  const openPlace = useCallback((place: OutsidePlace, target: string | null, organization: string | null) => showOutsideNow.current(place, target, organization), []);
   const openedOrg = useRef(false);
   useEffect(() => {
     const first = organizations.data?.[0];
@@ -1548,6 +1567,7 @@ export function App() {
               <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
                   <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
+                  <OpenPlace value={openPlace}>
                   <OpenTask value={openTask}>
                   <TeamFilesContext value={teamFiles}>
                   <SessionView
@@ -1580,6 +1600,7 @@ export function App() {
                   />
                   </TeamFilesContext>
                   </OpenTask>
+                  </OpenPlace>
                   </RoomAccounts>
                 </ErrorBoundary>
               </SessionSlot>
