@@ -29,7 +29,9 @@ from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.code_mode import CodeModeToolset
 
-from plural.agent.providers.base import ToolSchema
+from plural.agent.context.trimming import PICTURE_CHARS
+from plural.agent.media import SHOWN
+from plural.agent.providers.base import LlmImage, ToolSchema
 from plural.agent.tools.base import (
     PreparedCall,
     Tool,
@@ -54,6 +56,8 @@ NOT_CALLABLE = frozenset({RUN_CODE, "tool_search"})
 INLINE_BUDGET = 3000
 SEARCH_LIMIT = 8
 SUBJECT_CHARS = 80
+# The most pictures and PDFs one piece of code shows the model: it may read a whole folder.
+MAX_PICTURES = 20
 # How the tool runner begins the result of a call it did not run.
 DID_NOT_RUN = ("Denied:", "Invalid tool call", "Not executed", "Tool timed out")
 GUIDELINE = (
@@ -67,6 +71,8 @@ to read, search and change many files in one call, to run calls side by side wit
 - Functions take keyword arguments only and return text. A failed or denied call raises where \
 it is awaited, except that bash returns a failed command's output ending in `[exit N]`. Each \
 call still needs the usual approval.
+- A picture or PDF the code reads is shown to you beside the result, whatever the code returns; \
+the code itself gets only a line of text about it.
 - The last expression is the result, and print() output is returned with it. Variables persist \
 between calls; `restart: true` resets them.
 - Only standard modules import (asyncio, json, re, math, collections, itertools, functools, \
@@ -178,6 +184,8 @@ class CodeMode:
         self._turn = asyncio.Lock()
         # What the calls of the code being run want the model to see, whatever the code returns.
         self._asides: list[str] = []
+        # The pictures and PDFs those calls read, each call's with the name of its file.
+        self._pictures: list[tuple[str, tuple[LlmImage, ...]]] = []
 
     async def start(self) -> None:
         self._functions.add_function(self._search_tools, name="search_tools")
@@ -265,6 +273,7 @@ class CodeMode:
     async def _run_alone(self, args: RunCodeArgs, ctx: ToolCtx) -> ToolResult:
         self._sync()
         self._asides.clear()
+        self._pictures.clear()
         context = self._context(ctx)
         tools = await self._toolset.get_tools(context)
         try:
@@ -272,15 +281,41 @@ class CodeMode:
                 RUN_CODE, {"code": args.code, "restart": args.restart}, context, tools[RUN_CODE]
             )
         except ModelRetry as retry:
-            return ToolResult(
-                truncate_tail(retry.message, max_bytes=CODE_MAX_BYTES, full=ctx.outputs),
-                is_error=True,
-            )
+            failed = truncate_tail(retry.message, max_bytes=CODE_MAX_BYTES, full=ctx.outputs)
+            if self._pictures:
+                # Anthropic takes only text in a result that is an error.
+                failed += "\n[no picture or PDF is shown, because the code failed]"
+            return ToolResult(failed, is_error=True)
         value = returned.return_value if isinstance(returned, ToolReturn) else returned
         text = value if isinstance(value, str) else _text(value)
         shown = truncate_tail(text, max_bytes=CODE_MAX_BYTES, full=ctx.outputs)
         unseen = "".join(aside for aside in self._asides if aside.strip() not in shown)
-        return ToolResult(shown + unseen)
+        note, images = self._seen()
+        return ToolResult(shown + unseen + note, images=images)
+
+    def _seen(self) -> tuple[str, tuple[LlmImage, ...]]:
+        """The pictures and PDFs the code read, as many as fit, and a note that names them in
+        order: calls made side by side end in any order, and the code may return none of it."""
+        images: list[LlmImage] = []
+        shown: list[str] = []
+        left_out: list[str] = []
+        room = PICTURE_CHARS
+        for name, pictures in self._pictures:
+            size = sum(len(image.data) for image in pictures)
+            if len(images) + len(pictures) > MAX_PICTURES or size > room:
+                left_out.append(name)
+                continue
+            room -= size
+            images.extend(pictures)
+            shown.append(name if len(pictures) == 1 else f"{name} ({len(pictures)} pictures)")
+        note = f"\n[{SHOWN}, in this order: {', '.join(shown)}]" if shown else ""
+        if left_out:
+            names = ", ".join(left_out[:MAX_PICTURES])
+            more = (
+                f" and {len(left_out) - MAX_PICTURES} more" if len(left_out) > MAX_PICTURES else ""
+            )
+            note += f"\n[too much for one result, not shown: {names}{more}. Read fewer at a time]"
+        return note, tuple(images)
 
     def _context(self, ctx: ToolCtx | None) -> RunContext[ToolCtx]:
         return RunContext(
@@ -305,6 +340,8 @@ class CodeMode:
             ran = name == "bash" and not result.content.startswith(DID_NOT_RUN)
             if result.aside:
                 self._asides.append(result.aside)
+            if result.images:
+                self._pictures.append((str(kwargs.get("path", name)), result.images))
             if result.is_error and not ran:
                 raise CallFailed(result.content)
             return result.content
