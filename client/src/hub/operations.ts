@@ -283,6 +283,14 @@ export interface NewTask {
   offerTo?: string | null;
   /** Tasks of the same channel that come before it. */
   after?: string[];
+  files?: NewTaskFile[];
+}
+
+/** An id from `upload` to the task's channel, put nowhere yet. */
+export interface NewTaskFile {
+  id: string;
+  /** Who made the file, also when a person asked for it and sent it. */
+  madeBy?: "person" | "agent";
 }
 
 /** `textVersion` is the version that was edited; the hub refuses when it is no longer the last. */
@@ -1035,6 +1043,7 @@ export function createHub(transport: HubTransport) {
           ...(task.shelf ? { shelf: task.shelf } : {}),
           ...(task.offerTo ? { offer_to: task.offerTo } : {}),
           ...(task.after?.length ? { after: task.after } : {}),
+          ...(task.files?.length ? { files: task.files.map(taskFile) } : {}),
         },
         idempotencyKey,
       });
@@ -1052,6 +1061,16 @@ export function createHub(transport: HubTransport) {
           ...(change.after === undefined ? {} : { after: change.after }),
         },
       });
+    },
+
+    /** Any member adds a file, until the task is closed. The same one twice is there once. */
+    addTaskFile(task: string, file: NewTaskFile): Promise<TeamTask> {
+      return answer(transport, { method: "POST", path: `/v1/tasks/${part(task)}/files`, body: taskFile(file) });
+    },
+
+    /** For good: who added it, who wrote the task and an admin may. */
+    removeTaskFile(task: string, file: string): Promise<TeamTask> {
+      return answer(transport, { method: "DELETE", path: `/v1/tasks/${part(task)}/files/${part(file)}` });
     },
 
     linkTask(task: string, links: TaskLinks): Promise<TeamTask> {
@@ -1076,6 +1095,8 @@ export function createHub(transport: HubTransport) {
     },
   };
 }
+
+const taskFile = (file: NewTaskFile) => ({ id: file.id, ...(file.madeBy ? { made_by: file.madeBy } : {}) });
 
 function wire(message: NewMessage): Record<string, unknown> {
   return {

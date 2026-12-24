@@ -17,6 +17,7 @@ export function AskedTaskList({ asked }: { asked: AskedTasks }) {
           task.now ? t("Up next") : null,
           task.repository,
           task.offerTo !== null ? t("Offered to {name}", { name: task.offerTo }) : null,
+          task.files.length > 0 ? t("With files: {names}", { names: task.files.join(", ") }) : null,
           task.after.length > 0 ? t("After {tasks}", { tasks: task.after.join(", ") }) : null,
         ].filter((fact) => fact !== null);
         return (

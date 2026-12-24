@@ -5,8 +5,9 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import Final
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, ValidationError
 
@@ -15,6 +16,9 @@ from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.org_context import Forward
 from plural.host.repo import repo_id_from_remote
 from plural.protocol.hub import (
+    TASK_FILES_MAX,
+    Attachment,
+    AttachmentUpload,
     Channel,
     ChannelPage,
     OrganizationPage,
@@ -22,6 +26,7 @@ from plural.protocol.hub import (
     TaskShelf,
     TeamTask,
     TeamTaskCreate,
+    TeamTaskFileAdd,
     TeamTaskPage,
 )
 
@@ -41,14 +46,21 @@ def _same(one: str, other: str) -> bool:
     return " ".join(one.split()).casefold() == " ".join(other.split()).casefold()
 
 
+async def _no_task() -> str | None:
+    return None
+
+
 class HubTasks:
     def __init__(
         self,
         client: Forward,
         repo: Callable[[], Awaitable[str | None]],
         channel: Callable[[], str | None] = lambda: None,
+        own: Callable[[], Awaitable[str | None]] = _no_task,
     ) -> None:
         self._client = client
+        # The id of the task this session was started for, if it was.
+        self._own = own
         # The session's repository, by its remote.
         self._repo = repo
         self._channel = channel
@@ -57,20 +69,84 @@ class HubTasks:
         """Where the room is shown, once the host knows; None when it is private."""
         self._channel = channel
 
-    async def create(self, channel: str | None, drafts: Sequence[TaskDraft]) -> Added:
+    async def create(
+        self,
+        channel: str | None,
+        drafts: Sequence[TaskDraft],
+        files: Sequence[Sequence[AttachmentUpload]] = (),
+    ) -> Added:
         place = await self._find(channel)
         here = await self._repo()
         # Everything is looked up before the first is sent, so a wrong name adds nothing.
         bodies = [await self._body(place, draft, here) for draft in drafts]
         added: list[TeamTask] = []
-        for body in bodies:
+        for body, its in zip_longest(bodies, files, fillvalue=()):
+            assert isinstance(body, TeamTaskCreate)
             try:
+                if its:
+                    body = body.model_copy(
+                        update={
+                            "files": tuple([await self._upload(place.channel.id, f) for f in its])
+                        }
+                    )
                 added.append(await self._add(place.channel.id, body))
             except TasksUnavailable as error:
                 if not added:
                     raise
                 return Added(place.channel.name, tuple(added), str(error))
         return Added(place.channel.name, tuple(added))
+
+    async def attach(
+        self, channel: str | None, task: str | None, files: Sequence[AttachmentUpload]
+    ) -> Added:
+        wanted = await self._own() if task is None else task.strip()
+        if wanted is None:
+            raise TasksUnavailable("this session was not started for a task, so say which one")
+        if not wanted.startswith("tsk_"):
+            place = await self._find(channel)
+            wanted = await self._earlier(place.channel.id, wanted)
+        path = f"/v1/tasks/{quote(wanted, safe='')}"
+        try:
+            found = await self._ask("GET", path, TeamTask)
+        except HubUnreachable:
+            raise TasksUnavailable("the hub did not answer, try again later") from None
+        name = await self._channel_name(found)
+        if len(found.files) + len(files) > TASK_FILES_MAX:
+            raise TasksUnavailable(
+                f"a task holds at most {TASK_FILES_MAX} files, and it has {len(found.files)}"
+            )
+        for done, file in enumerate(files):
+            try:
+                put = await self._upload(found.channel_id, file)
+                data = put.model_dump_json().encode()
+                try:
+                    found = await self._ask("POST", f"{path}/files", TeamTask, data=data)
+                except HubUnreachable:
+                    # The answer may be what was lost: the hub takes the same file only once.
+                    found = await self._ask("POST", f"{path}/files", TeamTask, data=data)
+            except (TasksUnavailable, HubUnreachable) as error:
+                problem = str(error) or "the hub did not answer"
+                if done == 0:
+                    raise TasksUnavailable(problem) from None
+                return Added(name, (found,), problem)
+        return Added(name, (found,))
+
+    async def _upload(self, channel: str, file: AttachmentUpload) -> TeamTaskFileAdd:
+        data = file.model_dump_json(exclude_none=True).encode()
+        try:
+            made = await self._ask(
+                "POST", f"/v1/channels/{channel}/attachments", Attachment, data=data
+            )
+        except HubUnreachable:
+            raise TasksUnavailable("the hub did not take the file, try again later") from None
+        return TeamTaskFileAdd(id=made.id, made_by="agent")
+
+    async def _channel_name(self, task: TeamTask) -> str:
+        for page in await self._pages(f"/v1/orgs/{task.organization_id}/channels", ChannelPage):
+            for channel in page.items:
+                if channel.id == task.channel_id:
+                    return channel.name
+        return task.channel_id
 
     async def listed(self, channel: str | None, query: str | None) -> Listed:
         place = await self._find(channel)

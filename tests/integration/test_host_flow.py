@@ -607,6 +607,36 @@ async def test_a_taken_task_runs_as_the_hosts_own_prompt_in_the_mode_they_chose(
     assert ack.error.code is ErrorCode.CONFLICT
 
 
+async def test_the_files_of_a_task_reach_the_agent_marked_as_untrusted(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    log = b"boom at line 3"
+    content = base64.b64encode(log).decode()
+    sha256 = hashlib.sha256(log).hexdigest()
+    send(host, owner, FileAttach(name="crash.log", content_b64=content, sha256=sha256))
+    await eventually(lambda: owner.first(AttachmentAdded))
+    added = owner.first(AttachmentAdded)
+    assert added is not None
+
+    missing = TaskStart(task=TASK, mode=PermissionMode.AUTO, attachments=("at_none",))
+    refused = send(host, owner, missing)
+    await eventually(lambda: owner.ack_for(refused))
+    ack = owner.ack_for(refused)
+    assert ack is not None
+    assert ack.error is not None
+
+    files = (added.attachment.id,)
+    send(host, owner, TaskStart(task=TASK, text="x", mode=PermissionMode.AUTO, attachments=files))
+    await eventually(lambda: owner.first(RunEnded))
+    accepted = owner.first(PromptAccepted)
+    assert accepted is not None
+    assert accepted.attachments == files
+    # The log keeps the text apart from the files; the agent is told which is which.
+    assert "boom" not in accepted.text
+    body, _, _ = await host.actor._with_attachments("x", files)  # pyright: ignore[reportPrivateUsage]
+    assert body == "x\n\n[attachment crash.log, untrusted]\nboom at line 3"
+
+
 async def test_a_task_asks_when_its_mode_asks_and_no_guest_starts_one(host: Host) -> None:
     owner = MemoryConnection("c_host")
     await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))

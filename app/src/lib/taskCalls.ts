@@ -11,6 +11,8 @@ export interface AskedTask {
   offerTo: string | null;
   now: boolean;
   after: string[];
+  /** Paths on this computer: what is in them goes out too. */
+  files: string[];
 }
 
 export interface AskedTasks {
@@ -28,9 +30,9 @@ export function askedTasks(call: Pick<ToolCallView, "name" | "args">): AskedTask
   const tasks: AskedTask[] = [];
   for (const item of list) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
-    const { title, text, repository, offer_to, now, after, ...unknown } = item as Record<string, unknown>;
+    const { title, text, repository, offer_to, now, after, files, ...unknown } = item as Record<string, unknown>;
     if (Object.keys(unknown).length > 0 || typeof title !== "string" || typeof text !== "string") return null;
-    tasks.push({ title, text, repository: words(repository), offerTo: words(offer_to)?.replace(/^@/, "") ?? null, now: now === true, after: Array.isArray(after) ? after.map(String) : [] });
+    tasks.push({ title, text, repository: words(repository), offerTo: words(offer_to)?.replace(/^@/, "") ?? null, now: now === true, after: Array.isArray(after) ? after.map(String) : [], files: Array.isArray(files) ? files.map(String) : [] });
   }
   return { channel: words(call.args["channel"])?.replace(/^#/, "") ?? null, tasks };
 }

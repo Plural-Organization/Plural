@@ -2702,6 +2702,7 @@ class SessionActor:
         else is adopted with it, which a room with a past would do."""
         if self._state.transcript or self._state.run is not None:
             raise Conflict("a task starts in a session of its own")
+        proposals.ensure_attachments(self._state, command.attachments)
         if command.mode is not self._state.permission_mode:
             await self._set_permission_mode(command.mode, actor_id=participant.id)
         task = command.task
@@ -2709,7 +2710,7 @@ class SessionActor:
             participant,
             text=f"Task t{task.number}: {task.title}\n\n{command.text}".rstrip(),
             delivery=Delivery.NOW,
-            attachments=(),
+            attachments=command.attachments,
             provenance=direct(participant.id, participant.role),
             client_request_id=command.client_request_id,
             task=task,

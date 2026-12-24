@@ -1,5 +1,6 @@
 """The tasks of a channel (ADR 0057), on the public fake, by two people of one organization."""
 
+import base64
 from datetime import timedelta
 from typing import Any
 
@@ -9,6 +10,7 @@ from tests.integration.test_fake_hub_orgs import Hub, code
 
 from plural.fake_hub.tasks import PER_DAY
 from plural.host.repo import repo_id_from_remote
+from plural.protocol.hub import TASK_FILES_MAX
 
 WEB = "github.com/acme/shop-web"
 
@@ -495,3 +497,76 @@ def test_deleting_the_organization_takes_its_tasks_along() -> None:
     task = add(hub, "a_own", channel).json()
     assert hub.send("a_own", "DELETE", f"/v1/orgs/{org}").status_code == 204
     assert hub.send("a_own", "GET", f"/v1/tasks/{task['id']}").status_code == 404
+
+
+def upload(hub: Hub, who: str, channel: str, name: str = "shot.png") -> str:
+    data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8).decode()
+    body = {"kind": "image", "name": name, "mime": "image/png", "data": data}
+    return hub.send(who, "POST", f"/v1/channels/{channel}/attachments", body).json()["id"]
+
+
+def put(hub: Hub, who: str, task: Any, file: str, **extra: object) -> Any:
+    return hub.send(who, "POST", f"/v1/tasks/{task['id']}/files", {"id": file, **extra})
+
+
+def names(task: Any) -> list[tuple[str, str]]:
+    return [(held["file"]["id"], held["made_by"]) for held in task["files"]]
+
+
+def test_a_task_carries_files_the_whole_channel_opens() -> None:
+    hub, _, channel = org_with_two()
+    shot = upload(hub, "a_own", channel)
+    assert hub.send("a_bob", "GET", f"/v1/attachments/{shot}").status_code == 404
+    task = add(hub, "a_own", channel, files=[{"id": shot}]).json()
+    assert names(task) == [(shot, "person")]
+    assert hub.send("a_bob", "GET", f"/v1/attachments/{shot}").status_code == 200
+
+    page_file = upload(hub, "a_bob", channel)
+    changed = put(hub, "a_bob", task, page_file, made_by="agent").json()
+    assert names(changed) == [(shot, "person"), (page_file, "agent")]
+    # The text is as it was read, and the same file sent again is there once.
+    assert changed["text_version"] == task["text_version"]
+    assert names(put(hub, "a_bob", task, page_file).json()) == names(changed)
+
+
+def test_only_a_fresh_upload_of_ones_own_goes_on_a_task() -> None:
+    hub, org, channel = org_with_two()
+    shot = upload(hub, "a_own", channel)
+    task = add(hub, "a_own", channel).json()
+    assert code(put(hub, "a_bob", task, shot)) == "bad_attachment"
+    assert code(put(hub, "a_own", task, "att_none")) == "bad_attachment"
+    other = hub.channel("a_own", org, "other").json()["id"]
+    assert code(put(hub, "a_own", task, upload(hub, "a_own", other))) == "bad_attachment"
+    twice = add(hub, "a_own", channel, files=[{"id": shot}, {"id": shot}])
+    assert code(twice) == "attachment_sent"
+    assert put(hub, "a_own", task, shot).status_code == 200
+    assert code(add(hub, "a_own", channel, files=[{"id": shot}])) == "attachment_sent"
+
+
+def test_a_task_holds_ten_files() -> None:
+    hub, _, channel = org_with_two()
+    ids = [upload(hub, "a_own", channel) for _ in range(TASK_FILES_MAX + 1)]
+    too_many = add(hub, "a_own", channel, files=[{"id": i} for i in ids])
+    assert too_many.status_code == 422
+    task = add(hub, "a_own", channel, files=[{"id": i} for i in ids[:-1]]).json()
+    assert code(put(hub, "a_own", task, ids[-1])) == "too_many_files"
+
+
+def test_who_removes_a_file_and_it_is_gone() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel).json()
+    mine, theirs = upload(hub, "a_own", channel), upload(hub, "a_bob", channel)
+    put(hub, "a_own", task, mine)
+    put(hub, "a_bob", task, theirs)
+
+    def remove(who: str, file: str) -> Any:
+        return hub.send(who, "DELETE", f"/v1/tasks/{task['id']}/files/{file}")
+
+    assert code(remove("a_bob", mine)) == "forbidden"
+    assert names(remove("a_bob", theirs).json()) == [(mine, "person")]
+    assert hub.send("a_bob", "GET", f"/v1/attachments/{theirs}").status_code == 404
+    assert remove("a_own", theirs).status_code == 404
+    act(hub, "a_own", task, "done")
+    assert code(remove("a_own", mine)) == "bad_state"
+    assert code(put(hub, "a_own", task, upload(hub, "a_own", channel))) == "bad_state"
+    assert hub.send("a_bob", "GET", f"/v1/attachments/{mine}").status_code == 200

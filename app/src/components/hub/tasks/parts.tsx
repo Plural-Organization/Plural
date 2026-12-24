@@ -66,6 +66,8 @@ const SAID: Record<string, string> = {
   no_base: "The repository does not say which branch is its main one. An admin can name it in the project's settings.",
   runs_programs: "This clone's git settings run programs of their own, so Plural does not fetch in it. Choose another clone.",
   daily_limit: "That is a lot of new tasks for one day. Go on tomorrow.",
+  too_many_files: "This task has as many files as it can hold.",
+  attachments_unavailable: "This Plural server does not keep files.",
   channel_archived: "This channel is archived",
 };
 

@@ -116,6 +116,8 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/tasks/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}/links"),
   route("POST", "/v1/hub/tasks/{id}/actions"),
+  route("POST", "/v1/hub/tasks/{id}/files"),
+  route("DELETE", "/v1/hub/tasks/{id}/files/{id2}"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),

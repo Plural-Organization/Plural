@@ -716,11 +716,31 @@ TaskTitle = Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
 TaskText = Annotated[str, Field(max_length=8_000)]
 PullRequestUrl = Annotated[str, Field(max_length=500, pattern=r"^https://[^\s]+$")]
 TASK_AFTER_MAX = 8
+# How many files a task holds.
+TASK_FILES_MAX = 10
 # A task nobody took and nobody touched for this long leaves the list for the archive.
 TASK_ARCHIVE_DAYS = 30
 # How long, and how many, tasks something happened to are news.
 TASK_NEWS_DAYS = 7
 TASK_NEWS_MAX = 20
+
+
+class TeamTaskFile(Model):
+    """A file on a task: a picture, a log, or something an agent made. It is data for whoever takes
+    the task and for their agent, never a part of the text they adopt."""
+
+    file: "Attachment"
+    added_by: ResourceId
+    # "agent" when an agent made it, also when a person asked for it and sent it.
+    made_by: Literal["person", "agent"] = "person"
+    added_at: AwareDatetime
+
+
+class TeamTaskFileAdd(HubWrite):
+    """A file the sender uploaded to the task's channel and put nowhere yet."""
+
+    id: ResourceId
+    made_by: Literal["person", "agent"] = "person"
 
 
 class TeamTask(Model):
@@ -758,6 +778,8 @@ class TeamTask(Model):
     # Tasks that come before this one, and which of them are not done yet.
     after: tuple[ResourceId, ...] = ()
     waits_for: tuple[ResourceId, ...] = ()
+    # In the order they were added. They change without a new `text_version`.
+    files: tuple[TeamTaskFile, ...] = Field(default=(), max_length=TASK_FILES_MAX)
     # The taker's session, only while colleagues may see it.
     room_id: ResourceId | None = None
     branch: BranchName | None = None
@@ -780,6 +802,7 @@ class TeamTaskCreate(HubWrite):
     shelf: TaskShelf | None = None
     offer_to: ResourceId | None = None
     after: tuple[ResourceId, ...] = Field(default=(), max_length=TASK_AFTER_MAX)
+    files: tuple[TeamTaskFileAdd, ...] = Field(default=(), max_length=TASK_FILES_MAX)
 
     @model_validator(mode="after")
     def offers_only_what_is_open(self) -> "TeamTaskCreate":
@@ -1871,6 +1894,7 @@ class HubContract(BaseModel):
     room_skills: RoomSkills
     team_task: TeamTask
     team_task_create: TeamTaskCreate
+    team_task_file_add: TeamTaskFileAdd
     team_task_update: TeamTaskUpdate
     team_task_links: TeamTaskLinks
     team_task_action: TeamTaskAction

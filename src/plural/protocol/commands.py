@@ -3,7 +3,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from plural.protocol.hub import InboxAttachment, InboxKind
+from plural.protocol.hub import TASK_FILES_MAX, InboxAttachment, InboxKind
 from plural.protocol.models import (
     BOARD_POINTS_LIMIT,
     BOARD_TEXT_CHARS,
@@ -584,6 +584,9 @@ class TaskStart(Model):
     type: Literal["task.start"] = "task.start"
     task: TaskOrigin
     text: str = Field(default="", max_length=8000)
+    # The task's files that were on screen, sent before with `file.attach`. The agent gets them
+    # marked as untrusted: only the text is the host's own prompt.
+    attachments: tuple[str, ...] = Field(default=(), max_length=TASK_FILES_MAX)
     mode: Literal[
         PermissionMode.DEFAULT,
         PermissionMode.ACCEPT_EDITS,

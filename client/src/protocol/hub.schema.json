@@ -5594,6 +5594,14 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TeamTaskFile"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "id": {
           "maxLength": 64,
           "minLength": 3,
@@ -5835,6 +5843,7 @@
         "last_at",
         "after",
         "waits_for",
+        "files",
         "room_id",
         "branch",
         "pull_request",
@@ -5942,6 +5951,14 @@
           "maxItems": 8,
           "type": "array"
         },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TeamTaskFileAdd"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "offer_to": {
           "anyOf": [
             {
@@ -6006,6 +6023,63 @@
       },
       "required": [
         "title"
+      ],
+      "type": "object"
+    },
+    "TeamTaskFile": {
+      "description": "A file on a task: a picture, a log, or something an agent made. It is data for whoever takes\nthe task and for their agent, never a part of the text they adopt.",
+      "properties": {
+        "added_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "added_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "added_by",
+        "made_by",
+        "added_at"
+      ],
+      "type": "object"
+    },
+    "TeamTaskFileAdd": {
+      "additionalProperties": false,
+      "description": "A file the sender uploaded to the task's channel and put nowhere yet.",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -6729,6 +6803,9 @@
     "team_task_create": {
       "$ref": "#/$defs/TeamTaskCreate"
     },
+    "team_task_file_add": {
+      "$ref": "#/$defs/TeamTaskFileAdd"
+    },
     "team_task_inbox": {
       "$ref": "#/$defs/TeamTaskInbox"
     },
@@ -6849,6 +6926,7 @@
     "room_skills",
     "team_task",
     "team_task_create",
+    "team_task_file_add",
     "team_task_update",
     "team_task_links",
     "team_task_action",

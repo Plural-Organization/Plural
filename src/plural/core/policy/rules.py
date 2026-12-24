@@ -78,6 +78,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "ask_colleague": {"*": "ask"},
         # A task goes to a whole channel in the host's name: they read it first (ADR 0057).
         "task_create": {"*": "ask"},
+        "task_attach": {"*": "ask"},
         "task_list": {"*": "allow"},
         "skill_install": {"*": "ask"},
         "steps": {"*": "allow"},

@@ -83,6 +83,14 @@ Its Changes tab shows the branch and how far it is from yours. Merge commits wha
 
 Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
 
+### Files on a task
+
+A task holds up to 10 files of 5 MB each: a screenshot, a log, a mockup, a report. Add them in "New task" or in the task itself, by button, by drop or by paste, until the task is closed. Everybody in the organization can open them. Pictures, text, Markdown and HTML pages open inside Plural; the rest is downloaded. A page runs apart from Plural and cannot reach your data.
+
+Your agent can add files too: "attach the report to the task". You see their names and confirm, in every permission mode. They are marked as made by an agent. It does not send a file the session's rules keep from it, nor a text with a password or a key in it.
+
+When you take a task, its files go to your agent with it. They are marked as data from somebody else: only the task's text, which you read, counts as your request.
+
 ### Preparing a task with your agent
 
 In "New task", write one line, choose the repository and press "Prepare with your agent". Your agent reads your clone of it in a session that can change nothing and stays on your computer. It asks up to three questions that only a person can answer, then writes what to do, when it is done and where to look. If the work is more than one pull request, it offers to split it into tasks that follow each other. You read the text and create the task; until then the team sees nothing. The session is deleted afterwards. This needs the desktop app.

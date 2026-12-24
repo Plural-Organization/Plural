@@ -512,8 +512,9 @@ export function App() {
       if (made === null) return false;
       let said: string | null = null;
       try {
-        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()));
-        if (ran !== mode) said = t("This computer cannot keep commands in a sandbox, so the agent asks before each one.");
+        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()), task.files);
+        if (ran.mode !== mode) said = t("This computer cannot keep commands in a sandbox, so the agent asks before each one.");
+        else if (ran.left.length > 0) said = t("The agent did not get these files of the task: {names}.", { names: ran.left.join(", ") });
       } catch (error) {
         // The task is this person's and its session is there: only the first words are missing.
         said = t("The session is ready, but the task's text did not reach it: {reason}. Copy it from the task and send it.", { reason: reason(error) });

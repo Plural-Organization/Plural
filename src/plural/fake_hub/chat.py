@@ -449,11 +449,16 @@ class Chat:
         return self.hub._json(attachment, 201)
 
     def opened(self, attachment_id: str) -> bool:
-        """Whether a message sent the file or a page shows it; until then it is its uploader's."""
-        return attachment_id in self.sent_files or self.hub.context.shows(attachment_id)
+        """Whether a message sent the file, a page shows it or a task has it; until then it is its
+        uploader's."""
+        return (
+            attachment_id in self.sent_files
+            or self.hub.context.shows(attachment_id)
+            or self.hub.tasks.holds(attachment_id)
+        )
 
     def release(self, files: Iterable[str]) -> None:
-        """Forget what a deleted message or page had, except what another page or message has."""
+        """Forget what a deleted message, page or task had, except what another of them has."""
         for name in files:
             if not self.opened(name):
                 self.files.pop(name, None)

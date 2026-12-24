@@ -1,7 +1,7 @@
 // The tasks of a channel (ADR 0057). It opens on what is to do now: offered to this person, at work, next, and in
 // review. What was put by, what is done and the archive are a line each below, and open as lists of their own.
 import type { HubChannel, ProjectRepo, TeamTask } from "@plural/client";
-import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, ListTodoIcon, PlusIcon, SearchIcon, Settings2Icon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, ListTodoIcon, PaperclipIcon, PlusIcon, SearchIcon, Settings2Icon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { RoomState } from "~/lib/roomState";
@@ -89,6 +89,11 @@ export function TaskRow(props: RowProps) {
         </button>
         <p className="truncate text-xs text-muted-foreground">{noteOf(props)}</p>
       </div>
+      {(task.files?.length ?? 0) > 0 ? (
+        <span title={t("Files")} aria-label={t("Files: {count}", { count: task.files!.length })} className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground tabular-nums">
+          <PaperclipIcon className="size-3.5" /> {task.files!.length}
+        </span>
+      ) : null}
       {task.pull_request ? (
         <a href={task.pull_request} target="_blank" rel="noopener noreferrer" className="relative z-1 flex shrink-0 items-center gap-1 text-xs text-primary hover:underline">
           <GitPullRequestIcon className="size-3.5" /> {t("Pull request")}
