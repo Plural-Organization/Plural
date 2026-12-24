@@ -1645,7 +1645,6 @@ body {
   height: 46rem;
   border-radius: 50%;
   background: radial-gradient(circle, rgb(255 255 255 / 85%) 0%, rgb(255 255 255 / 30%) 28%, transparent 62%);
-  animation: live-breathe 14s ease-in-out infinite alternate;
 }
 .dark .live-flare {
   background: radial-gradient(circle, rgb(140 220 255 / 45%) 0%, rgb(60 140 255 / 18%) 30%, transparent 62%);
@@ -1742,16 +1741,6 @@ body {
   animation: live-wander-a 38s ease-in-out infinite alternate-reverse;
 }
 
-@keyframes live-breathe {
-  from {
-    transform: scale(0.94);
-    opacity: 0.8;
-  }
-  to {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
 @keyframes live-turn {
   to {
     transform: rotate(360deg);
