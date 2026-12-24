@@ -5,6 +5,7 @@ import { CircleCheckIcon, CircleDotIcon, CircleXIcon, ExternalLinkIcon } from "l
 import { useState } from "react";
 import { t } from "~/i18n";
 import { setPreferences, usePreferences } from "~/state/preferences";
+import { givenRemarks, giveRemark } from "~/state/givenRemarks";
 import { remarkPrompt } from "~/state/taskFollow";
 import { usePulls } from "~/state/useTaskFollow";
 import { Button } from "../ui/button";
@@ -24,9 +25,9 @@ export function checksText({ state, checks, failed }: Pick<PullStanding, "state"
 }
 
 export function PullView({ pull, running, fixes, onFixes, onAsk }: { pull: PullStanding; running: boolean; fixes: boolean; onFixes: (on: boolean) => void; onAsk: (text: string) => void }) {
-  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const [asked, setAsked] = useState<ReadonlySet<string>>(givenRemarks);
   const ask = (remark: PullRemark) => {
-    setAsked((before) => new Set(before).add(remark.url));
+    setAsked(giveRemark(remark.url));
     onAsk(remarkPrompt(remark));
   };
   const Mark = pull.checks === "failed" ? CircleXIcon : pull.checks === "passed" ? CircleCheckIcon : CircleDotIcon;

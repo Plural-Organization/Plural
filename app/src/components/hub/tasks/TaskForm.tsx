@@ -167,7 +167,7 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
               <Room id="task-text-room" text={text} limit={MAX_TEXT} />
               {hasWords(title) && !hasWords(text) ? <span className="font-normal text-muted-foreground">{t("With no text the agent has only the title to go by.")}</span> : null}
             </label>
-            {task === null ? <PendingFiles items={files} busy={busy || readying} onFiles={(picked) => void addFiles(picked)} onRemove={(gone) => setFiles((now) => now.filter((item) => item.key !== gone))} /> : null}
+            {task === null ? <PendingFiles items={files} busy={busy || readying} onFiles={(picked) => void addFiles(picked)} onRemove={(gone) => { setFiles((now) => now.filter((item) => item.key !== gone)); setProblem(null); }} /> : null}
             <div className="grid grid-cols-3 gap-3 phone:grid-cols-1">
               <div className={field}>
                 {t("Repository")}

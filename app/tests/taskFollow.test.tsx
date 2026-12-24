@@ -3,6 +3,7 @@ import type { CheckFailure, OutgoingTask, PullStanding } from "@plural/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PullView } from "../src/components/details/PullBar";
+import { giveRemark } from "../src/state/givenRemarks";
 import { afterChecks, fixPrompt, MAX_TRIES, mayBeSent, newRemarks, nextStep, NOTHING_YET, remarkPrompt } from "../src/state/taskFollow";
 import { repair } from "../src/state/useTaskFollow";
 
@@ -110,4 +111,17 @@ test("the changes tab names what failed and offers each remark to the agent", ()
   expect(html).toContain("Failed: tests");
   expect(html).toContain("Handle errors");
   expect(html).toContain("Let the agent do it");
+});
+
+test("a remark given to the agent stays given after a restart of the app", () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) });
+  const show = () => renderToStaticMarkup(<PullView pull={pull({ remarks: [remark] })} running={false} fixes onFixes={() => undefined} onAsk={() => undefined} />);
+  expect(giveRemark("another")).toEqual(new Set(["another"]));
+  expect(show()).not.toContain("Given to the agent");
+  giveRemark(remark.url);
+  expect(show()).toContain("Given to the agent");
+  data.set("plural.desktop.tasks.remarks", "{not json");
+  expect(show()).toContain("Let the agent do it");
+  vi.unstubAllGlobals();
 });

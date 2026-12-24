@@ -41,6 +41,9 @@ export interface TaskHost {
   onOpened?: () => void;
 }
 
+/** How long the tab says that a task was added. */
+const ADDED_MS = 15_000;
+
 type Shelf = "later" | "done" | "archived";
 
 export interface RowProps {
@@ -261,6 +264,11 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
   const [problem, setProblem] = useState<string | null>(null);
   // What was just added goes to a list that may be shut: it is said where.
   const [added, setAdded] = useState<TeamTask | null>(null);
+  useEffect(() => {
+    if (added === null) return;
+    const timer = setTimeout(() => setAdded(null), ADDED_MS);
+    return () => clearTimeout(timer);
+  }, [added]);
   useEffect(() => {
     if (host.open === undefined) return;
     let current = true;
