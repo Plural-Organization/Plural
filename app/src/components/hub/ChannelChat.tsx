@@ -32,8 +32,11 @@ import { nameOf, PersonAvatar, PersonPopover } from "./people";
 import { roomState } from "~/lib/roomState";
 import { useMission } from "~/state/mission";
 import { useVisits } from "~/state/roomVisits";
+import { useFileList } from "~/state/files";
 import { useTaskList } from "~/state/tasks";
 import { TaskReading } from "./tasks/TaskReading";
+import { FilesTab, type FilesHost } from "./files/FilesTab";
+import { FileLinkButton } from "./files/parts";
 import { TasksTab, type TaskHost } from "./tasks/TasksTab";
 import { Segmented } from "../ui/segmented";
 
@@ -71,6 +74,7 @@ const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", 
 /** Who a message can mention: the people here, and Plural (ADR 0033). */
 type Mentionable = Pick<OrgMember, "account_id" | "name">;
 const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
+const NO_QUERY = {};
 // A channel this quiet still offers its first moves at its start.
 const QUIET = 10;
 
@@ -118,6 +122,8 @@ function Body({ text, people, mentions }: { text: string; people: ChatPeople; me
             return <em key={key}>{plain(part.text, 0)}</em>;
           case "strike":
             return <s key={key} className="text-muted-foreground">{plain(part.text, 0)}</s>;
+          case "file":
+            return <FileLinkButton key={key} id={part.id} name={part.text} />;
           case "link":
             // Only http and https reach here; it opens in the browser, never inside the app.
             return <a key={key} href={part.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 hover:no-underline">{part.text}</a>;
@@ -583,7 +589,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
           />
         ) : (
         <div className="flex items-end gap-2 px-3 py-2">
-          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
+          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files to the message")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
             <PaperclipIcon />
           </Button>
           <input
@@ -956,7 +962,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms, tasks }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms, tasks, files }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -973,6 +979,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   rooms?: ChannelSessions;
   /** The channel's tasks, beside its chat (ADR 0057); not for direct messages. */
   tasks?: TaskHost & { shown: boolean; onShow: (shown: boolean) => void };
+  /** The channel's files (ADR 0062), under the same rule. */
+  files?: FilesHost & { shown: boolean; onShow: (shown: boolean) => void };
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
@@ -990,9 +998,13 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   // A hub without tasks shows no tab for them.
   const tabs = tasks !== undefined && !list.missing && (list.counts !== null || tasks.shown);
   const tasksShown = tabs && tasks.shown && topic === null;
+  // Asked for one file only: whether this hub has files at all.
+  const probe = useFileList(files === undefined ? null : channel.id, NO_QUERY, 0, 1);
+  const hasFiles = files !== undefined && !probe.missing && (probe.items !== null || files.shown);
+  const filesShown = hasFiles && files.shown && topic === null;
   const [creatingTask, setCreatingTask] = useState(false);
   const [reading, setReading] = useState<TeamTask | null>(null);
-  const membersShown = members && topic === null && !tasksShown;
+  const membersShown = members && topic === null && !tasksShown && !filesShown;
   const toggleMembers = () => {
     if (topic !== null) {
       onTopic(null);
@@ -1031,22 +1043,19 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
             <p className="min-w-0 truncate text-xs text-muted-foreground phone:hidden">{channel.description}</p>
           </>
         ) : null}
-        {tabs ? (
-          <div className="no-drag relative shrink-0 [&_button]:flex-none [&_button]:px-3">
+        {tabs || hasFiles ? (
+          <div className="no-drag shrink-0 [&_button]:flex-none [&_button]:px-3">
             <Segmented
               label={t("What of the channel is shown")}
-              value={tasksShown ? "tasks" : "chat"}
-              options={[{ id: "chat", label: t("Chat") }, { id: "tasks", label: t("Tasks") }]}
+              value={tasksShown ? "tasks" : filesShown ? "files" : "chat"}
+              options={[{ id: "chat", label: t("Chat") }, ...(tabs ? [{ id: "tasks", label: t("Tasks"), count: { value: list.counts?.waiting_for_me ?? 0, title: t("Tasks offered to you") } }] : []), ...(hasFiles ? [{ id: "files", label: t("Files") }] : [])]}
               onChange={(id) => {
                 if (topic !== null) onTopic(null);
-                tasks.onShow(id === "tasks");
+                if (id === "files") files?.onShow(true);
+                else if (id === "tasks") tasks?.onShow(true);
+                else (files ?? tasks)?.onShow(false);
               }}
             />
-            {(list.counts?.waiting_for_me ?? 0) > 0 ? (
-              <span className="pointer-events-none absolute -end-1.5 -top-1.5 rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast tabular-nums" title={t("Tasks offered to you")}>
-                {list.counts!.waiting_for_me}
-              </span>
-            ) : null}
           </div>
         ) : null}
         <span className="flex-1" />
@@ -1085,7 +1094,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
-          {tasksShown ? null : (
+          {tasksShown || filesShown ? null : (
             <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
               <UsersIcon />
             </Button>
@@ -1094,6 +1103,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
       </header>
       {tasksShown ? (
         <TasksTab key={channel.id} channel={channel} people={people} host={tasks} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} onRead={setReading} />
+      ) : filesShown ? (
+        <FilesTab key={channel.id} channel={channel} people={people} host={files} at={state.filesAt} contextAt={state.contextAt} writable={archived === null} />
       ) : (
       <div className="relative flex min-h-0 flex-1">
         <ChatPane

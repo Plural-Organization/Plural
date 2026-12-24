@@ -137,6 +137,11 @@ def test_a_session_says_whether_others_could_reach_it(data: Path) -> None:
     assert {info.room: info.open for info in list_sessions(data)}["r_DDDD4"] is False
 
 
+def test_a_link_to_a_file_is_named_in_a_title_by_the_file(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("Fix [plan.md](plural-attachment:att_1) now",))
+    assert list_sessions(data)[0].title == "Fix plan.md now"
+
+
 def test_a_chosen_title_wins_and_a_long_prompt_is_cut(data: Path, tmp_path: Path) -> None:
     build(data, "r_AAAA1", when=START, prompts=("x" * 200,))
     assert list_sessions(data)[0].title == "x" * 79 + "…"

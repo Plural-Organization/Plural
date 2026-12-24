@@ -97,7 +97,16 @@ def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
 # host. A guest may not be in the organization at all (a room link reaches anyone), so a run a
 # guest started asks the host before it reads or adds to them, as for a change.
 TEAM_CONTENT: frozenset[str] = frozenset(
-    {"context_search", "context_read", "context_propose", "channel_read", "task_list"}
+    {
+        "context_search",
+        "context_read",
+        "context_propose",
+        "channel_read",
+        "task_list",
+        "file_list",
+        "file_read",
+        "file_save",
+    }
 )
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
@@ -109,6 +118,7 @@ STANDING: Final[Mapping[str, str]] = {
     "skill_install": "later sessions will follow it",
     "task_create": "the whole channel will read it as the host's own",
     "task_attach": "the whole channel will open it as the host's own",
+    "file_send": "the whole channel will open it as the host's own",
 }
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.

@@ -132,6 +132,24 @@ the public fake only so far:
   for the apps on this computer only. `409 no_pull_request`, `409 not_yours`, `503 github_unread`. The app
   asks once a minute while it is open; it gives a failure to the agent as a prompt, sends the repair
   through `review`, and closes the task (`done`) once its pull request is merged.
+- A channel's files (ADR 0062) are its attachments that a message, a page or a task has, and those added at
+  `POST /v1/channels/{channel}/files` (`attachment`, `made_by`, `room_id`): an upload of the sender's to that
+  channel, used nowhere yet (`422 bad_attachment`, `409 attachment_sent`). Voice messages and direct messages
+  have none. `GET …/files` lists them, the latest changed first, with `q=`, `made_by=person|agent`, `limit`
+  and `cursor`. A hub without the route (404 or 405) has no files.
+- A file's `id` is the id of its first attachment and stays; `GET /v1/files/{file}` takes the id of any
+  version and answers with all versions and notes. `GET /v1/attachments/{attachment}?latest=1` gives the
+  bytes of the last version, which is what a link to a file means.
+- `POST /v1/files/{file}/versions` adds a version made from `base_version`. If that is not the last one the
+  answer is `409 file_changed`. `resolves` names the notes it answers. The same attachment sent again gets the
+  same answer. A file with a second version stays when the message, page or task it came with goes.
+- `POST /v1/files/{file}/notes` (`version`, `body`, and `quote` or `point`, a place in a picture as parts of
+  its width and height) writes a note; `PATCH …/notes/{note}` (`resolved`) is for any member, `DELETE` for its
+  author, an owner or an admin.
+- `DELETE /v1/files/{file}` is for who added it, an owner or an admin; `409 file_in_use` while a message, a
+  page or a task has any version of it.
+- The stream tells of a file added, a version and a note as `file`, and of a deleted one as `removed` with
+  `what: "file"`. A file that came with a message, a page or a task is told of by their own events.
 - An owner or admin may have events on GitHub suggest tasks (ADR 0061). `PUT /v1/channels/{channel}/watches`
   (`repo`, one of the channel's on GitHub; `checks`, `issues`, `label`, `language`) sets what one repository
   suggests, and replaces what was asked before. Its answer has the `watch` and the `hook`: the `url`, `secret`

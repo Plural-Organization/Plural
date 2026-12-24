@@ -69,13 +69,15 @@ def session_path(data_dir: Path, room: str) -> Path:
 
 # The note an imported session's first prompt starts with (storage.imports): not what was asked.
 _CONTINUED: Final = re.compile(r"^\[Continued from [^\]\n]*\]\s*")
+# A prompt links to a file of a channel (ADR 0062); a title has only its name.
+_FILE_LINK: Final = re.compile(r"\[([^\]\n]+)\]\(plural-attachment:[\w-]+\)")
 
 
 def _one_line(text: str) -> str:
     # A prompt that opens with a quote is named by its own first line.
     lines = [entry.strip() for entry in text.splitlines() if entry.strip()]
     line = next((entry for entry in lines if not entry.startswith(">")), lines[0] if lines else "")
-    line = line.lstrip("> ").strip()
+    line = _FILE_LINK.sub(r"\1", line.lstrip("> ").strip())
     return line if len(line) <= TITLE_CHARS else f"{line[: TITLE_CHARS - 1]}…"
 
 

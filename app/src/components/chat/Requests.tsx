@@ -3,16 +3,19 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
+import { askedFile, savedTo } from "~/lib/files";
 import { askedFiles, askedTasks } from "~/lib/taskCalls";
 import { cn } from "~/lib/utils";
 import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
+import { AskedFileCard } from "../hub/files/parts";
 import { AskedFileList, AskedTaskList } from "../hub/tasks/AgentTasks";
+import { OpenFile } from "./FileLink";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
 // Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
@@ -54,15 +57,20 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
   );
 }
 
+// What policy_gate.py says of a call that waits in every mode. A card that names who will see the file has said it.
+const ALWAYS_ASKED = "Asked in every mode:";
+
 function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
+  const openFile = useContext(OpenFile);
   const folder = approval.folder;
   const guest = approvalAskedBy(state, approval);
-  const warnings = warningsOf(approval).map((warning) => (
+  const warned = (told: (warning: string) => boolean) => warningsOf(approval).filter(told).map((warning) => (
     <p key={warning} className="text-xs text-destructive-foreground">
       {warning}
     </p>
   ));
+  const warnings = warned(() => true);
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
@@ -134,6 +142,34 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       </Card>
     );
   }
+  const file = askedFile(call);
+  if (file !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    return (
+      <Card
+        icon={<SendIcon />}
+        title={
+          file.file !== null ? t("Send this as a new version of the team's file?")
+          : file.channel === null ? t("Send this file to this session's channel?")
+          : tx("Send this file to {channel}?", { channel: <b>#{file.channel}</b> })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization will see it as yours"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {file.file !== null ? t("Send the version") : t("Send the file")}
+            </Button>
+          </>
+        }
+      >
+        <AskedFileCard asked={file} onLook={openFile === null || file.edits !== null ? null : () => openFile(file.path, null)} />
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
+      </Card>
+    );
+  }
   const tasks = askedTasks(call);
   if (tasks !== null) {
     const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
@@ -187,19 +223,20 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       </Card>
     );
   }
+  const saved = savedTo(call);
   return (
     <Card
       icon={<ShieldAlertIcon />}
       tone="warning"
       title={
         <>
-          {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
       detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
+      {saved !== null ? null : <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>}
       {warnings}
     </Card>
   );

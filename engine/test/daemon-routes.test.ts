@@ -280,6 +280,14 @@ describe("the shared client and the list agree", () => {
     () => hub.actOnTask("tsk_1", { verb: "take", textVersion: 1 }, "idempotency-13"),
     () => hub.taskStory("tsk_1"),
     () => hub.tellTask("tsk_1", { title: "T", chapters: [{ title: "C", pieces: ["p"] }] }),
+    () => hub.files("ch_1", { query: "план 1", madeBy: "agent", cursor: "50", limit: 20 }),
+    () => hub.file("att_1"),
+    () => hub.addFile("ch_1", "att_1"),
+    () => hub.addFileVersion("att_1", { attachment: "att_2", baseVersion: 1, resolves: ["fnt_1"] }),
+    () => hub.deleteFile("att_1"),
+    () => hub.addFileNote("att_1", { version: 1, body: "Why?", quote: "one" }, "idempotency-14"),
+    () => hub.resolveFileNote("att_1", "fnt_1", true),
+    () => hub.deleteFileNote("att_1", "fnt_1"),
     () => hub.inbox(),
     () => hub.sentInbox(),
     () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
@@ -289,6 +297,7 @@ describe("the shared client and the list agree", () => {
   const otherRoutes: (() => Promise<unknown>)[] = [
     () => daemon.setRoomRelay("r", false),
     () => hub.context({ channel: "ch_1" }, "proposed"),
+    () => hub.attachment("att_1", true),
     () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders");

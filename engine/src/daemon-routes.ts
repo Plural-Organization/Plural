@@ -37,6 +37,9 @@ const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
 // One list of a channel's tasks or a search through all of them, then who, which repository and which page.
 const TASKS = /^\?(q=[A-Za-z0-9_.~%!*'()+-]{1,1200}|list=(now|later|done|archived))(&mine=1)?(&repo=[A-Za-z0-9_.~%-]{1,900})?(&cursor=[0-9]{1,12})?(&limit=[0-9]{1,3})?$/;
 
+// Words of the name, then who made it and which page.
+const FILES = /^\?(q=[A-Za-z0-9_.~%!*'()+-]{1,1200}&)?(made_by=(person|agent)&)?(cursor=[A-Za-z0-9_.%:-]{1,512}&)?limit=[0-9]{1,3}$/;
+
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
@@ -92,7 +95,7 @@ export const ROUTES: readonly Route[] = [
   { ...route("PATCH", "/v1/hub/orgs/{id}/me/profile"), maxBytes: 512 * 1024 },
   // A picture, a voice message or a file: at most 5 MB, sent as base64.
   { ...route("POST", "/v1/hub/channels/{id}/attachments", 2 * MINUTES), maxBytes: 7 * 1024 * 1024 + 64 * 1024 },
-  route("GET", "/v1/hub/attachments/{id}", 2 * MINUTES),
+  { ...route("GET", "/v1/hub/attachments/{id}", 2 * MINUTES), query: /^\?latest=1$/ },
   // The hub holds this open for up to 30 seconds while nothing happens.
   { ...route("GET", "/v1/hub/orgs/{id}/events", 45 * SECONDS), query: /^\?after=[0-9]{1,12}(&wait=[0-9]{1,2})?$/ },
   history("/v1/hub/channels/{id}/messages"),
@@ -124,6 +127,15 @@ export const ROUTES: readonly Route[] = [
   { ...route("PUT", "/v1/hub/tasks/{id}/story"), maxBytes: 256 * 1024 },
   route("POST", "/v1/hub/tasks/{id}/files"),
   route("DELETE", "/v1/hub/tasks/{id}/files/{id2}"),
+  // The files of a channel (ADR 0062).
+  { ...route("GET", "/v1/hub/channels/{id}/files"), query: FILES },
+  route("POST", "/v1/hub/channels/{id}/files"),
+  route("GET", "/v1/hub/files/{id}"),
+  route("DELETE", "/v1/hub/files/{id}"),
+  route("POST", "/v1/hub/files/{id}/versions"),
+  route("POST", "/v1/hub/files/{id}/notes"),
+  route("PATCH", "/v1/hub/files/{id}/notes/{id2}"),
+  route("DELETE", "/v1/hub/files/{id}/notes/{id2}"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),

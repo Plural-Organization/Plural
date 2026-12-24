@@ -9,9 +9,10 @@ import { Markdown } from "@tiptap/markdown";
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor, type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { CheckSquareIcon, CodeIcon, FileIcon, GripVerticalIcon, Heading1Icon, Heading2Icon, Heading3Icon, ImageIcon, ListIcon, ListOrderedIcon, MinusIcon, QuoteIcon, TextIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { use, useEffect, useRef, useState, type ComponentType } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { TeamFilesContext } from "../files/parts";
 import { prepare, useAttachment } from "~/state/attachments";
 import { hub } from "~/state/hub";
 import { Spinner } from "../../ui/spinner";
@@ -28,7 +29,8 @@ function Shown({ url, alt, error }: { url: string | null; alt: string; error: bo
 }
 
 function Attached({ id, alt }: { id: string; alt: string }) {
-  const { url, error } = useAttachment(id);
+  // A page shows the last version of a file.
+  const { url, error } = useAttachment(id, use(TeamFilesContext)?.at ?? 0);
   return <Shown url={url} alt={alt} error={error} />;
 }
 
@@ -117,6 +119,9 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
   const menu = useRef<HTMLDivElement>(null);
   const pending = useRef<{ kind: "image" | "file"; from: number; to: number } | null>(null);
   // Read by the key handler, which the editor keeps from its first render.
+  const teamFiles = use(TeamFilesContext);
+  const files = useRef(teamFiles);
+  files.current = teamFiles;
   const live = useRef({ slash, chosen, blocks: [] as Block[], onLeaveTop, onChange, choose: (_block: Block) => {} });
 
   const blocks = BLOCKS.filter((block) => (block.upload ? channel !== null : true)).filter((block) => {
@@ -172,7 +177,9 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
         const href = link?.getAttribute("href") ?? "";
         if (href.startsWith(ATTACHMENT)) {
           event.preventDefault();
-          void save(href.slice(ATTACHMENT.length), link?.textContent ?? "file");
+          const id = href.slice(ATTACHMENT.length);
+          if (files.current !== null) files.current.open(id);
+          else void save(id, link?.textContent ?? "file");
           return true;
         }
         if (link && href && (event.metaKey || event.ctrlKey || !editable)) {
@@ -312,7 +319,7 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
 
 /** Saves an attachment of a page to the computer. */
 async function save(id: string, name: string) {
-  const { mime, data } = await hub().attachment(id);
+  const { mime, data } = await hub().attachment(id, true);
   const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
   const link = document.createElement("a");

@@ -80,6 +80,11 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "task_create": {"*": "ask"},
         "task_attach": {"*": "ask"},
         "task_list": {"*": "allow"},
+        # A channel's files, read as its pages are; one goes out in the host's name (ADR 0062).
+        "file_list": {"*": "allow"},
+        "file_read": {"*": "allow"},
+        "file_save": {"*": "ask"},
+        "file_send": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "steps": {"*": "allow"},
         "remember": {"*": "ask"},

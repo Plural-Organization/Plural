@@ -95,6 +95,17 @@ Your agent can add files too: "attach the report to the task". You see their nam
 
 When you take a task, its files go to your agent with it. They are marked as data from somebody else: only the task's text, which you read, counts as your request.
 
+### Files of a channel
+
+The **Files** tab of a channel holds what was sent in its chat, put on its tasks and pages, and added there by button or drop. Each file says who it is from and whether an agent made it. A file opens inside Plural with its versions and notes.
+
+- **A new version** goes under the same link. Links on pages and in the chat open the latest; older ones stay in the list of versions. If somebody added a version while you worked on yours, you are told to look at theirs first.
+- **A note** is about the whole file, about words you select, or about a place you click in a picture. Any colleague can mark it as done.
+- **Fix with an agent** (desktop app) starts a private session: your agent reads the file and its open notes, changes it in the folder you choose, and asks you before it sends the new version. The notes it answered close with that version.
+- **Add to the channel's context** puts a link to the file on a page. Agents read pages by themselves; they open other files only when asked.
+
+In a session, ask your agent for a file by name, or type `@` and pick one of the channel's files. "Send the report to #checkout" gives your result to the team; you confirm it, in every permission mode. If a colleague adds a version after your agent read the file, the session says so. This needs a Plural server that has files (ADR 0062). Direct messages have no Files tab.
+
 ### Preparing a task with your agent
 
 In "New task", write one line, choose the repository and press "Prepare with your agent". Your agent reads your clone of it in a session that can change nothing and stays on your computer. It asks up to three questions that only a person can answer, then writes what to do, when it is done and where to look. If the work is more than one pull request, it offers to split it into tasks that follow each other. You read the text and create the task; until then the team sees nothing. The session is deleted afterwards. This needs the desktop app.

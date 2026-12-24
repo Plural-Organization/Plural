@@ -31,6 +31,8 @@ import { Markdown } from "./Markdown";
 import { useSmoothText } from "./smoothText";
 import { DocCard, OpenDoc } from "./DocCard";
 import { AddedTaskList } from "../hub/tasks/AgentTasks";
+import { FileLinkButton, SentFile } from "../hub/files/parts";
+import { linkedParts, namedFiles, SEND_FILE } from "~/lib/files";
 import { addedTasks, ATTACH_FILES, CREATE_TASKS } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
@@ -293,17 +295,22 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
 
 // A message's own text, with the parts it quotes set apart. `anchor` names it for the selections people share: the
 // same words, in the same order, as on every other screen of the room.
+/** Links to the team's files open them, and names stand out. */
+function LinkedText({ text, names }: { text: string; names: readonly MentionName[] }) {
+  return linkedParts(text).map((part, index) => (typeof part === "string" ? <Mentioned key={index} text={part} names={names} /> : <FileLinkButton key={index} id={part.id} name={part.name} />));
+}
+
 function MessageText({ text, anchor, names = [] }: { text: string; anchor: string; names?: readonly MentionName[] }) {
   return (
     <span className="block" data-anchor={anchor}>
       {segments(text).map((segment, index) =>
         segment.quote ? (
           <blockquote key={index} className="my-1 border-s-2 border-foreground/25 ps-2.5 text-muted-foreground">
-            <Mentioned text={segment.text} names={names} />
+            <LinkedText text={segment.text} names={names} />
           </blockquote>
         ) : (
           <span key={index} className="block">
-            <Mentioned text={segment.text} names={names} />
+            <LinkedText text={segment.text} names={names} />
           </span>
         ),
       )}
@@ -439,6 +446,8 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
   const stats = useMemo(() => (diffText ? parseDiff(diffText) : null), [diffText]);
   // The agent's few words on a command stand in for it; the command itself opens with the output.
   const said = typeof item.call.args.description === "string" ? item.call.args.description.trim() : "";
+  // The call names the file by its id; its name is in what came back.
+  const subject = item.call.name === "file_read" || item.call.name === SEND_FILE ? (namedFiles(item.output)[0]?.name ?? item.call.subject) : item.call.subject;
   const shown = said !== "" ? `$ ${item.call.subject}${body.trim() !== "" ? `\n\n${body}` : ""}` : body;
   const canOpen = shown.trim() !== "";
   const failed = item.status === "failed";
@@ -473,7 +482,7 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
         <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "text-foreground", failed && "text-destructive-foreground")}>
           {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : failed && item.call.name === CREATE_TASKS ? (addedTasks(item.output).length > 0 ? t("Added only some of the tasks") : t("No task was added")) : verb(item.call.name, running)}
         </span>
-        {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
+        {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={subject}>{subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
         {canOpen ? (
           <ChevronRightIcon
@@ -840,7 +849,7 @@ function isTeammate(item: FeedItem): boolean {
 /** Calls that stand on their own line instead of folding into a block of work: someone else's
  * agent, a sub-agent, the agent's question to a person, or tasks it added for the team. */
 function breaksWork(item: FeedItem): boolean {
-  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES));
+  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES || item.call.name === SEND_FILE));
 }
 
 /** A sub-agent on this computer: its critter, what it was asked, its steps while it works, and
@@ -942,6 +951,15 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
           <div key={item.id} className="flex flex-col gap-1.5">
             <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
             {added.length > 0 ? <AddedTaskList tasks={added} /> : null}
+          </div>
+        );
+      }
+      if (item.call.name === SEND_FILE) {
+        const [sent] = item.status === "ok" ? namedFiles(item.output) : [];
+        return (
+          <div key={item.id} className="flex flex-col gap-1.5">
+            <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
+            {sent !== undefined ? <SentFile file={sent} /> : null}
           </div>
         );
       }

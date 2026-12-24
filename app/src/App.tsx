@@ -53,7 +53,7 @@ import { pendingPairing } from "./shell/computers";
 import { openReport } from "./state/bugReport";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import { DaemonError, parseLink, taskStart, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
+import { DaemonError, parseLink, taskStart, type ChannelFile, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
@@ -71,7 +71,10 @@ import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
+import { fileLink, fixPrompt } from "./lib/files";
 import { wordsOf } from "./lib/stickers";
+import { fileProblem, TeamFilesContext, type TeamFiles } from "./components/hub/files/parts";
+import { sendOnce } from "./state/inboxRun";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, readTaskIn, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
@@ -536,6 +539,38 @@ export function App() {
     }
   };
 
+  // A private session in which this person's agent changes a team's file by the notes on it (ADR 0062). The new version
+  // goes out only on their click there. False when the person kept what runs.
+  const fixFile = async (file: ChannelFile, channel: string, folder: string, words: string): Promise<boolean> => {
+    if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
+    startingNow.current = { folder, room: null };
+    try {
+      let chosen = folder;
+      const entry = await startMakingRoom(listed ? hosted : await listHosted(), null, askToEnd, () => withFolder(folder, (at) => startRoom((chosen = at), null)));
+      if (entry === null) return false;
+      let said: string | null = null;
+      const text = fixPrompt(file, channel, words);
+      try {
+        await sendOnce(parseLink(entry.hostLink), me?.name || "host", { type: "prompt.submit", text, client_request_id: crypto.randomUUID() });
+      } catch (error) {
+        said = t("The session is ready, but the agent did not get the file: {reason}. Ask it to read {file}.", { reason: reason(error), file: file.id });
+      }
+      rememberFolder(chosen);
+      setFolders(savedFolders());
+      setHosted(await listHosted());
+      setChatAt(null);
+      setActive(entry.room);
+      setProblem(said);
+      void refresh();
+      return true;
+    } catch (error) {
+      setHosted(await listHosted().catch(() => hosted));
+      throw error;
+    } finally {
+      startingNow.current = null;
+    }
+  };
+
   // A folder the engine named with an id, picked or cloned; the path is for showing and remembering.
   const takePicked = (picked: { folder: string; path: string }): string => {
     rememberFolderId(picked.path, picked.folder);
@@ -613,7 +648,7 @@ export function App() {
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
-  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true; task?: string } | null>(null);
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true; task?: string; files?: true; file?: string } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
@@ -737,6 +772,28 @@ export function App() {
   const showTaskNow = useRef(showTask);
   showTaskNow.current = showTask;
   const openTask = useCallback((id: string) => showTaskNow.current(id), []);
+  // A file named in a chat, on a page or by an agent: any of its versions leads to it (ADR 0062).
+  const showFile = (id: string) => {
+    void hub().file(id).then(
+      ({ file }) => {
+        if (file.organization_id !== orgId) chooseOrganization(file.organization_id);
+        setSettings(null);
+        setMission(false);
+        setProblem(null);
+        setContextFor(null);
+        setChatAt({ channel: file.channel_id, topic: null, files: true, file: file.id });
+      },
+      (error: unknown) => setProblem(fileProblem(error)),
+    );
+  };
+  const showFileNow = useRef(showFile);
+  showFileNow.current = showFile;
+  const versionsAt = useChat(chat, (state) => state.versionsAt);
+  const sharedRooms = organization.data?.rooms;
+  const teamFiles = useMemo<TeamFiles | null>(
+    () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null, taskOf: (room) => (hosted.find((entry) => entry.room === room) ?? sessions.find((entry) => entry.room === room))?.worktree?.task ?? null }),
+    [who, versionsAt, sharedRooms, hosted, sessions],
+  );
   const openedOrg = useRef(false);
   useEffect(() => {
     const first = organizations.data?.[0];
@@ -1492,6 +1549,7 @@ export function App() {
                 <ErrorBoundary>
                   <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
                   <OpenTask value={openTask}>
+                  <TeamFilesContext value={teamFiles}>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
                     onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
@@ -1520,6 +1578,7 @@ export function App() {
                     versions={versions}
                     active={shown}
                   />
+                  </TeamFilesContext>
                   </OpenTask>
                   </RoomAccounts>
                 </ErrorBoundary>
@@ -1565,6 +1624,7 @@ export function App() {
           {channelOpen && chat !== null && view !== null && chatAt !== null && chatChannel !== undefined ? (
             <div className="absolute inset-0 z-20 flex flex-col bg-background">
               <ErrorBoundary>
+                <TeamFilesContext value={chatDirect === undefined ? teamFiles : null}>
                 <ChannelChat
                   chat={chat}
                   channel={chatChannel}
@@ -1614,7 +1674,20 @@ export function App() {
                         }
                       : undefined
                   }
+                  files={
+                    chatDirect === undefined
+                      ? {
+                          shown: chatAt.files === true,
+                          onShow: (shown) => setChatAt({ channel: chatAt.channel, topic: null, ...(shown ? { files: true as const } : {}) }),
+                          open: chatAt.file ?? null,
+                          onOpen: (file) => setChatAt({ channel: chatAt.channel, topic: null, files: true, ...(file === null ? {} : { file }) }),
+                          onTell: (file) => chat.send(chatAt.channel, null, { body: fileLink(file.id, file.file.name) }),
+                          fix: shell().kind === "desktop" && !engineMissing ? { folders: folders.slice(0, 12), pickFolder, start: fixFile } : null,
+                        }
+                      : undefined
+                  }
                 />
+                </TeamFilesContext>
               </ErrorBoundary>
             </div>
           ) : null}
@@ -1653,6 +1726,7 @@ export function App() {
       ) : null}
       {contextFor !== null && view !== null ? (
         <Suspense fallback={null}>
+        <TeamFilesContext value={teamFiles}>
         <ContextPanel
           organization={{ id: view.organization.id, name: view.organization.name }}
           channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
@@ -1663,6 +1737,7 @@ export function App() {
           nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
           onClose={() => setContextFor(null)}
         />
+        </TeamFilesContext>
         </Suspense>
       ) : null}
       {editingProfile && chat !== null && chatMe !== null ? (

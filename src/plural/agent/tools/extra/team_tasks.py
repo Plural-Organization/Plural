@@ -160,7 +160,7 @@ def state_line(task: TeamTask) -> str:
 Redact = Callable[[str], str]
 
 
-def _kept(text: str) -> str:
+def kept(text: str) -> str:
     return text
 
 
@@ -175,7 +175,7 @@ async def read_file(raw: str, ctx: ToolCtx, redact: Redact) -> AttachmentUpload:
     if not path.is_file():
         raise ToolError(f"{name} is not a file")
     if path.stat().st_size > ATTACHMENT_MAX_BYTES:
-        raise ToolError(f"{name} is larger than 5 MB, the most a file on a task may be")
+        raise ToolError(f"{name} is larger than 5 MB, the most a shared file may be")
     data = await ctx.backend.read_file(path)
     if not 0 < len(data) <= ATTACHMENT_MAX_BYTES:
         raise ToolError(f"{name} is empty or larger than 5 MB")
@@ -224,7 +224,7 @@ class TaskCreateTool(TypedTool[CreateArgs]):
         ),
     )
 
-    def __init__(self, desk: TasksDesk, redact: Redact = _kept) -> None:
+    def __init__(self, desk: TasksDesk, redact: Redact = kept) -> None:
         self._desk = desk
         self._redact = redact
 
@@ -291,7 +291,7 @@ class TaskAttachTool(TypedTool[AttachArgs]):
         args_model=AttachArgs,
     )
 
-    def __init__(self, desk: TasksDesk, redact: Redact = _kept) -> None:
+    def __init__(self, desk: TasksDesk, redact: Redact = kept) -> None:
         self._desk = desk
         self._redact = redact
 

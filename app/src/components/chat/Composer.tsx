@@ -1,10 +1,11 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { sendsOnEnter, usePreferences } from "~/state/preferences";
-import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
+import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type ChannelFile, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { lang, t } from "~/i18n";
+import { fileCompletions } from "~/lib/files";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
 import { suggestions, type CommandHint } from "~/lib/commands";
@@ -50,6 +51,8 @@ interface ComposerProps {
   /** Shown attached above the box, like T3 Code's approval and status banners. */
   banner?: ReactNode;
   footer?: ReactNode;
+  /** Files of the channel this is shown in: "@" offers them after the people. */
+  files?: readonly ChannelFile[] | undefined;
   /** Files riding with the next prompt; without it the box takes text only. */
   attachments?: Attachments;
   onOpenSettings?: () => void;
@@ -70,7 +73,10 @@ interface ComposerProps {
   restore?: { text: string; key: number } | null;
 }
 
-export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null, restore = null }: ComposerProps) {
+/** Whether Enter takes the marked suggestion instead of sending. A command that has its words already is sent as it stands. */
+export const enterPicks = (value: string, command: boolean): boolean => !command || !value.includes(" ");
+
+export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, files, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null, restore = null }: ComposerProps) {
   // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
   const { value, setValue, quotes, setQuotes, pastes, setPastes } = useDraft(draftKey, editing !== null);
   const picker = useRef<HTMLInputElement>(null);
@@ -94,9 +100,11 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   const menuId = useId();
   const commandHints = suggestions(value, role, commands);
   const mentions = commandHints.length === 0 ? mentionCompletions(value, people) : [];
+  const named = commandHints.length === 0 && files !== undefined ? fileCompletions(value, files.map((item) => ({ id: item.id, name: item.file.name }))) : [];
   const hints: Hint[] = [
     ...commandHints.map((hint) => ({ key: hint.name, usage: hint.usage, description: hint.description, insert: hint.insert ?? `/${hint.name}${hint.usage.includes(" ") ? " " : ""}` })),
     ...mentions.map(({ person, insert }) => ({ key: person.id, usage: `@${person.label}`, description: mentionNote(person), insert })),
+    ...named.map(({ id, name, insert }) => ({ key: id, usage: name, description: t("A file of the channel"), insert })),
   ].slice(0, MAX_HINTS);
   const menuOpen = hints.length > 0 && value !== hints[pick]?.insert && dismissed !== value;
   const optionId = (index: number) => `${menuId}-option-${index}`;
@@ -256,7 +264,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         setPick((current) => (current + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length);
         return;
       }
-      if (!event.nativeEvent.isComposing && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && hints[pick] && !value.includes(" ")))) {
+      if (!event.nativeEvent.isComposing && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && hints[pick] && enterPicks(value, commandHints.length > 0)))) {
         event.preventDefault();
         choose(hints[pick]!);
         return;
@@ -384,7 +392,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
         {banner}
         {past ? <HistoryList view={past} sendKeys={sendsOnEnter() ? "↵" : keysText("Mod+↵", isMacPlatform())} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
         {menuOpen ? (
-          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? t("Commands") : t("People")} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
+          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? t("Commands") : named.length > 0 ? t("People and files") : t("People")} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
             {hints.map((hint, index) => (
               <button
                 key={hint.key}
@@ -403,8 +411,8 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
               >
                 {/* The command and its arguments in a column of their own, so the descriptions line up. */}
                 <span className="w-2/5 max-w-72 min-w-28 shrink-0 truncate font-mono">
-                  <span className="font-medium text-foreground">{hint.usage.split(" ")[0]}</span>
-                  {hint.usage.includes(" ") ? <span className="text-muted-foreground"> {hint.usage.slice(hint.usage.indexOf(" ") + 1)}</span> : null}
+                  <span className="font-medium text-foreground">{hint.key.startsWith("att_") ? hint.usage : hint.usage.split(" ")[0]}</span>
+                  {hint.usage.includes(" ") && !hint.key.startsWith("att_") ? <span className="text-muted-foreground"> {hint.usage.slice(hint.usage.indexOf(" ") + 1)}</span> : null}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{hint.description}</span>
               </button>
@@ -498,7 +506,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                       }}
                     />
                     <Tip label={t("Attach files or images (or drop them here)")} side="top">
-                      <Button size="icon-xs" variant="ghost-muted" className="shrink-0 rounded-full before:rounded-full" disabled={disabled !== null} onClick={() => picker.current?.click()} aria-label={t("Attach files")}>
+                      <Button size="icon-xs" variant="ghost-muted" className="shrink-0 rounded-full before:rounded-full" disabled={disabled !== null} onClick={() => picker.current?.click()} aria-label={t("Attach files to the message")}>
                         <PaperclipIcon />
                       </Button>
                     </Tip>

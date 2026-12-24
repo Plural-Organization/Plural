@@ -18,7 +18,7 @@ export function pickWithArrows(event: KeyboardEvent<HTMLElement>): void {
   choices[next]!.click();
 }
 
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; title?: string }[]; onChange: (id: T) => void }) {
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; title?: string; count?: { value: number; title: string } }[]; onChange: (id: T) => void }) {
   return (
     <div role="radiogroup" aria-label={label} onKeyDown={pickWithArrows} className="flex gap-0.5 rounded-lg bg-muted/60 p-0.5 ring-1 ring-foreground/6">
       {options.map((option) => (
@@ -35,6 +35,11 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           )}
         >
           {option.label}
+          {option.count !== undefined && option.count.value > 0 ? (
+            <span className="ms-1.5 rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast tabular-nums" title={option.count.title}>
+              {option.count.value}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

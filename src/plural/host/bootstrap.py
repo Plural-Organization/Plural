@@ -45,6 +45,12 @@ from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.extra.steps import StepsTool
+from plural.agent.tools.extra.team_files import (
+    FileListTool,
+    FileReadTool,
+    FileSaveTool,
+    FileSendTool,
+)
 from plural.agent.tools.extra.team_tasks import TaskAttachTool, TaskCreateTool, TaskListTool
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
@@ -101,6 +107,7 @@ from plural.host.repo import git_branch, repo_facts
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator, wait_until
+from plural.host.team_files import HubFiles
 from plural.host.team_tasks import HubTasks
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
@@ -586,6 +593,13 @@ async def _assemble(
     )
     tools.register(TaskAttachTool(team_tasks, redactor.redact), exposure=Exposure.DEFERRED)
     tools.register(TaskListTool(team_tasks), exposure=Exposure.DEFERRED)
+    # ...and their files (ADR 0062): a person points at one as they do at a task.
+    team_files = HubFiles(hub_client, room=room)
+    near = Exposure.CORE if signed_in else Exposure.DEFERRED
+    tools.register(FileReadTool(team_files), exposure=near)
+    tools.register(FileSendTool(team_files, redactor.redact), exposure=near)
+    tools.register(FileListTool(team_files), exposure=Exposure.DEFERRED)
+    tools.register(FileSaveTool(team_files), exposure=Exposure.DEFERRED)
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
     # ...and the team chat of that channel, so a short request can be read in its light.
@@ -759,6 +773,7 @@ async def _assemble(
         presence = shown
         org_context.follow(lambda: presence.channel)
         team_tasks.follow(lambda: presence.channel)
+        team_files.follow(lambda: presence.channel)
         if channel_chat is not None:
             channel_chat.follow(lambda: presence.channel)
         if connectors is not None:

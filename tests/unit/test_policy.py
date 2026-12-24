@@ -201,6 +201,8 @@ def test_a_guests_run_asks_before_it_reads_the_team() -> None:
         "context_propose",
         "channel_read",
         "task_list",
+        "file_list",
+        "file_read",
     ):
         risk = ToolRisk.WRITE if name == "context_propose" else ToolRisk.READ
         call = ToolInvocation(name=name, risk=risk, subject="deploy freeze")
