@@ -913,6 +913,11 @@ function ReplyText({ id, text, streaming }: { id: string; text: string; streamin
   return <Markdown text={shown} streaming={streaming || revealing} className="px-1" docId={id} />;
 }
 
+function DocReply({ text, streaming, onOpen }: { text: string; streaming: boolean; onOpen: () => void }) {
+  const { shown, revealing } = useSmoothText(text, streaming);
+  return <DocCard title={docTitle(text)} meta={streaming ? t("writing…") : t("{count} lines", { count: String(lineCount(text)) })} preview={shown} writing={streaming || revealing} onOpen={onOpen} />;
+}
+
 function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: Branching | null, extras: MessageExtras | null): ReactNode {
   switch (item.kind) {
     case "banner":
@@ -923,7 +928,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       if (item.text.trim() === "") return null;
       // A reply that reads as a document lives in the canvas; the chat keeps a card of it.
       if (extras && isDocument(item.text)) {
-        return <DocCard key={item.id} title={docTitle(item.text)} meta={item.streaming ? t("writing…") : t("{count} lines", { count: String(lineCount(item.text)) })} preview={item.text} onOpen={() => extras.openDoc(item.id)} />;
+        return <DocReply key={item.id} text={item.text} streaming={item.streaming} onOpen={() => extras.openDoc(item.id)} />;
       }
       return (
         <div key={item.id} data-anchor={item.id}>

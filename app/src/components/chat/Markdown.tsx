@@ -101,7 +101,7 @@ const BlockView = memo(function BlockView({ block, code, docId, writing }: Block
       const lines = lineCount(block.text);
       if (docId !== undefined && openDoc !== null && lines >= CODE_LINES) {
         const id = `${docId}:${code}`;
-        return <DocCard title={block.file ?? (block.lang || "code")} meta={t("{count} lines", { count: String(lines) })} preview={block.text} onOpen={() => openDoc(id)} />;
+        return <DocCard title={block.file ?? (block.lang || "code")} meta={t("{count} lines", { count: String(lines) })} preview={block.text} writing={writing} onOpen={() => openDoc(id)} />;
       }
       return <CodeBlock code={block.text} lang={block.lang} {...(block.file ? { file: block.file } : {})} streaming={writing} />;
     }
