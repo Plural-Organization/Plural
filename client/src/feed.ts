@@ -531,6 +531,12 @@ function loadHistory(
   for (const [messageId, text] of Object.entries(streaming)) {
     items.push({ kind: "assistant", id: messageId, text, streaming: true });
   }
+  // The host closed or failed while the agent was answering: the half that was shown is in no log, so say it was cut.
+  const last = state.transcript.at(-1);
+  if (state.run === null && Object.keys(streaming).length === 0 && last !== undefined && (last.kind === "prompt" || last.kind === "tool") && !queued.has(last.id)) {
+    counter += 1;
+    items.push({ kind: "notice", id: `h${counter}`, tone: "warn", text: "the agent stopped before it finished this answer", code: "cut" });
+  }
   for (const entry of state.chat) {
     items.push(chatItem(entry, state, meId));
   }

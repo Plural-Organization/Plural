@@ -8,8 +8,9 @@ import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type Or
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
+import { roomActivity } from "../chat/work";
 import { MAX_VOICE_MS, prepare, record, type Pending, type Recording } from "~/state/attachments";
-import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
+import { changeDraft, forgetProblems, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
 import { Attachments, PendingTray, RecordingBar } from "./Attachments";
@@ -686,6 +687,15 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
     };
   }, [chat, thread]);
 
+  const wasLive = useRef(state.live);
+  useEffect(() => {
+    if (state.live && !wasLive.current) {
+      setProblem(null);
+      forgetProblems();
+    }
+    wasLive.current = state.live;
+  }, [state.live]);
+
   const typing = typers(state, thread, now);
   useEffect(() => {
     if (Object.keys(state.typing[thread] ?? {}).length === 0) return;
@@ -885,7 +895,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
     });
   const doing = (room: SharedRoom) => {
     const card = cardOf.get(room.id);
-    return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room.activity ?? room.title ?? t("New session"));
+    return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (roomActivity(room.activity) ?? room.title ?? t("New session"));
   };
   const atWork = sorted.filter((member) => working(member.account_id) !== undefined);
   const rest = sorted.filter((member) => !atWork.includes(member));
@@ -1023,7 +1033,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const archived = channel.archived_at !== null ? t("This channel is archived") : null;
 
   if (tasksShown && reading !== null && reading.channel_id === channel.id && tasks.read !== null) {
-    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} onClose={() => setReading(null)} />;
+    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} tasksAt={state.tasksAt} onClose={() => setReading(null)} />;
   }
 
   return (

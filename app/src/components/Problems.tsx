@@ -3,6 +3,7 @@
 import { AlertTriangleIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { openReport } from "~/state/bugReport";
 import { dismiss, useProblems, type Problem } from "~/state/problems";
 
@@ -26,7 +27,7 @@ function Item({ problem }: { problem: Problem }) {
     >
       <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
-        <p className="break-words whitespace-pre-wrap">{t(problem.text)}</p>
+        <p className="break-words whitespace-pre-wrap">{heard(problem.text)}</p>
         <button
           type="button"
           className="mt-1 text-xs font-medium underline decoration-current/40 underline-offset-2 opacity-80 hover:opacity-100 phone:py-1.5"

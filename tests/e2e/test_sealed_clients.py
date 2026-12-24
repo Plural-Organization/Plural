@@ -20,6 +20,10 @@ from tests.e2e.test_handover import room as room
 from tests.e2e.test_sealed_host import open_for_guests, plain_link
 from tests.e2e.test_sealed_host import written as written
 
+# Looked for in what the relay carries. The space is in no base64: "Alia" alone turns up in sealed
+# text by chance, about once in five hundred runs.
+ALIA = "Alia Nur"
+
 
 def stranger() -> str:
     return TokenSigner(Ed25519PrivateKey.generate()).verifier.public_b64()
@@ -30,14 +34,14 @@ async def test_the_relay_reads_nothing_of_a_room_whose_people_are_all_on_the_cha
 ) -> None:
     provider = FakeProvider([reply("the cellar is under the stairs")])
     async with running_session(tmp_path, relayed=True, provider=provider) as session:
-        owner, alia = await session.owner(), await session.guest("Alia")
+        owner, alia = await session.owner(), await session.guest(ALIA)
         await owner.client.send(PromptSubmit(text="where is the cellar"))
         await alia.next(RunEnded)
         await alia.client.send(ChatSend(text="thanks a lot"))
         assert (await owner.next(ChatPosted)).text == "thanks a lot"
 
         everything = "\n".join(written)
-        private = ("cellar", "thanks a lot", "Alia", "session.", token_of(owner), token_of(alia))
+        private = ("cellar", "thanks a lot", ALIA, "session.", token_of(owner), token_of(alia))
         assert [words for words in private if words in everything] == []
         assert everything.count("seal.data") > 10
 
@@ -105,13 +109,13 @@ async def test_a_host_with_another_key_is_told_nothing(tmp_path: Path, written: 
     async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
         await open_for_guests(session.host)
         link = JoinLink.parse(session.host.invites.create(Role.PARTICIPANT, 600).link)
-        client = SessionClient(replace(link, key=stranger()), name="Alia", client=CLIENT)
+        client = SessionClient(replace(link, key=stranger()), name=ALIA, client=CLIENT)
         with pytest.raises(UnexpectedHost) as caught:
             await anext(client.events())
         assert caught.value.key == link.key
         assert link.invite is not None
         assert "seal.hello" in "\n".join(written)
-        assert [word for word in (link.invite, "Alia", "seal.data") if word in str(written)] == []
+        assert [word for word in (link.invite, ALIA, "seal.data") if word in str(written)] == []
 
 
 async def test_a_client_goes_along_with_a_handover_and_leaves_the_old_key_behind(

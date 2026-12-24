@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { STATE_ORDER, type RoomState } from "~/lib/roomState";
 import type { WayIn } from "~/state/hub";
 import { shell } from "~/platform";
+import { roomActivity } from "../chat/work";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, useMenuAt } from "../ui/menu";
@@ -114,7 +115,7 @@ export function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, child
                 {t(room.status)}
                 <span className="font-normal text-muted-foreground">· {ago(room.updated_at)}</span>
               </p>
-              {room.activity && !away ? <p className="mt-1 line-clamp-3 text-muted-foreground">{room.activity}</p> : null}
+              {room.activity && !away ? <p className="mt-1 line-clamp-3 text-muted-foreground">{roomActivity(room.activity)}</p> : null}
             </div>
             <div className="mt-2.5 flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-xs text-muted-foreground">

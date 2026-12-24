@@ -5,6 +5,7 @@ import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, N
 import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { lang, t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { fileCompletions } from "~/lib/files";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
@@ -102,7 +103,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   const mentions = commandHints.length === 0 ? mentionCompletions(value, people) : [];
   const named = commandHints.length === 0 && files !== undefined ? fileCompletions(value, files.map((item) => ({ id: item.id, name: item.file.name }))) : [];
   const hints: Hint[] = [
-    ...commandHints.map((hint) => ({ key: hint.name, usage: hint.usage, description: hint.description, insert: hint.insert ?? `/${hint.name}${hint.usage.includes(" ") ? " " : ""}` })),
+    ...commandHints.map((hint) => ({ key: hint.name, usage: hint.usage, description: heard(hint.description), insert: hint.insert ?? `/${hint.name}${hint.usage.includes(" ") ? " " : ""}` })),
     ...mentions.map(({ person, insert }) => ({ key: person.id, usage: `@${person.label}`, description: mentionNote(person), insert })),
     ...named.map(({ id, name, insert }) => ({ key: id, usage: name, description: t("A file of the channel"), insert })),
   ].slice(0, MAX_HINTS);

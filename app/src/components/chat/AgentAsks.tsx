@@ -1,6 +1,7 @@
 // The agent and the people in the room, above the composer: a question the agent stopped to ask,
 // and a task the room's agent handed to the agent this person lends.
 import { t, tx } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { answerQuestion, participantName, questionAnswer, type Command, type DelegationView, type QuestionView, type SessionState } from "@plural/client";
 import { CheckIcon, CircleHelpIcon, FolderIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -224,7 +225,7 @@ export function TaskBanner({
               <ol className="flex min-w-0 flex-1 flex-col gap-0.5 font-mono text-2xs">
                 {(run.lines.length > 0 ? run.lines.slice(-3) : [t("starting its session")]).map((line, index, list) => (
                   <li key={`${run.lines.length}-${index}`} className={cn("truncate", index === list.length - 1 ? "activity-dots text-foreground/80" : "text-muted-foreground")}>
-                    {line}
+                    {heard(line)}
                   </li>
                 ))}
               </ol>
@@ -243,7 +244,7 @@ export function TaskBanner({
               </Button>
             </div>
           )}
-          {run?.error ? <p className="text-xs text-destructive-foreground">{run.error}</p> : null}
+          {run?.error ? <p className="text-xs text-destructive-foreground">{heard(run.error)}</p> : null}
         </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>

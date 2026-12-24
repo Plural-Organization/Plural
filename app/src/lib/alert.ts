@@ -1,3 +1,5 @@
+import { t } from "~/i18n";
+
 let context: AudioContext | null = null;
 let restoreTitle: (() => void) | null = null;
 
@@ -124,6 +126,8 @@ export function alertNotice(text: string): void {
   flagTitle(text);
 }
 
+export const mentionText = (name: string, direct: boolean): string => (direct ? t("{name} wrote to you", { name }) : t("{name} mentioned you", { name }));
+
 export function alertMention(who: string, direct: boolean): void {
-  alertNotice(direct ? `${who} wrote to you` : `${who} mentioned you`);
+  alertNotice(mentionText(who, direct));
 }

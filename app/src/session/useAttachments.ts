@@ -5,6 +5,7 @@
 import { ATTACH_LIMITS, attachCommands, attachmentId, attachKind, attachProblem, fileSize, imageType, isSecretName, sha256, shrinkImage, waitForAttachment, type Command, type Projection } from "@plural/client";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
+import { reason } from "~/platform";
 
 export const IMAGE_LIMIT = ATTACH_LIMITS.image;
 export const FILE_LIMIT = ATTACH_LIMITS.text;
@@ -70,7 +71,7 @@ export function useAttachments(projection: Projection, request: (command: Comman
       // In order, one at a time: the host puts a big file together from its parts.
       for (const command of attachCommands(name, data, hash)) await request(command);
     } catch (error) {
-      patch(key, { status: "error", error: error instanceof Error ? error.message : String(error) });
+      patch(key, { status: "error", error: reason(error) });
       return;
     }
     const id = await waitForAttachment(projection, hash, WAIT_MS);

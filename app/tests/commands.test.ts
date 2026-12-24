@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { helpText, isHostOnly, pluginHints, suggestions } from "../src/lib/commands.ts";
+
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t, lang: () => "en" }));
 
 test("suggestions match the typed prefix and hide host commands from guests", () => {
   expect(suggestions("/in", "host").map((hint) => hint.name)).toEqual(["invite"]);

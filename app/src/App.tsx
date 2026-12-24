@@ -392,7 +392,7 @@ export function App() {
       project(listedUnder(session, session.workspace)).threads.push({
         room: session.room,
         ...(session.worktree === undefined ? {} : { worktree: session.worktree }),
-        title: !session.title || session.title.startsWith("(no prompt") ? "New session" : session.title,
+        title: !session.title || session.title.startsWith("(no prompt") ? t("New session") : session.title,
         updatedAt: session.updated_at,
         running: running.has(session.room),
         external: running.get(session.room)?.external,
@@ -404,7 +404,7 @@ export function App() {
     for (const entry of hosted) {
       const list = project(listedUnder(entry, entry.folder)).threads;
       if (!list.some((thread) => thread.room === entry.room)) {
-        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, external: entry.external, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
+        list.unshift({ room: entry.room, title: t("New session"), updatedAt: new Date().toISOString(), running: true, external: entry.external, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
       }
     }
     // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
@@ -964,7 +964,7 @@ export function App() {
   }, [active, hosted, joinedList]);
   const titleOf = (room: string) => {
     const raw = sessions.find((entry) => entry.room === room)?.title ?? "";
-    return !raw || raw.startsWith("(no prompt") ? "New session" : raw;
+    return !raw || raw.startsWith("(no prompt") ? t("New session") : raw;
   };
 
   // In an organization a new session asks who sees it and where; the channel on screen is offered.

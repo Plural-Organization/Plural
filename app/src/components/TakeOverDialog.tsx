@@ -6,7 +6,8 @@ import { ArrowLeftRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DaemonError, daemonMessage, label, takeoverCommand, type Command, type HandoverView, type SessionState, type StartedRoom } from "@plural/client";
 import { t } from "~/i18n";
-import { daemon, shell } from "~/platform";
+import { heard } from "~/i18n/heard";
+import { daemon, reason, shell } from "~/platform";
 import { useSetupContext } from "~/state/context";
 import { notReady } from "~/state/setup";
 import { Button } from "./ui/button";
@@ -50,7 +51,7 @@ export function TakeOverDialog({
   }, [state.handover, step]);
 
   const fail = (error: unknown) => {
-    setProblem(error instanceof DaemonError ? daemonMessage(error, setup?.account?.email ?? null) : error instanceof Error ? error.message : t("Something went wrong. Try again."));
+    setProblem(error instanceof DaemonError ? heard(daemonMessage(error, setup?.account?.email ?? null)) : error instanceof Error ? reason(error) : t("Something went wrong. Try again."));
     if (error instanceof DaemonError && (error.code === "unreachable" || error.code === "not_linked")) void setup?.refresh();
   };
 

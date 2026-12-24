@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
+
 const started: number[] = [];
 
 class FakeAudio {

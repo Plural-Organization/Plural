@@ -2,6 +2,7 @@
 // what it works on in a small mono chip.
 import type { Activity as Current } from "@plural/client";
 import { useEffect, useState } from "react";
+import { heard } from "~/i18n/heard";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 
@@ -37,7 +38,7 @@ export function Activity({ activity }: { activity: Current | null }) {
     <div role="status" aria-live="polite" className={cn("flex h-7 min-w-0 items-center gap-2 px-1 text-[13px]", TONE[activity.kind])}>
       <Spinner size="sm" />
       <span className="min-w-0 truncate text-muted-foreground">
-        {activity.text}
+        {heard(activity.text)}
         <span className="activity-dots" aria-hidden="true" />
       </span>
       {activity.detail ? <span className="min-w-0 truncate rounded-md bg-foreground/[0.06] px-1.5 py-px font-mono text-xs text-muted-foreground">{activity.detail}</span> : null}

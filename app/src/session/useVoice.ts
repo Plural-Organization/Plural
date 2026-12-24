@@ -2,7 +2,7 @@
 // recording to the main process, which turns it into text (electron/voice.ts).
 import { useEffect, useRef, useState } from "react";
 import { lang, t } from "~/i18n";
-import { shell } from "~/platform";
+import { reason, shell } from "~/platform";
 
 export type VoicePhase = "idle" | "starting" | "recording" | "transcribing" | "setup" | "error";
 
@@ -108,7 +108,7 @@ export function useVoice(onText: (text: string) => void): Voice {
         setPhase("error");
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(reason(error));
       setPhase("error");
     }
   };

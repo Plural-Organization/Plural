@@ -42,8 +42,8 @@ export function approvalAskedBy(state: SessionState, approval: ApprovalView): st
   return approval.provenance.initiator_role === "host" ? null : participantName(state, approval.provenance.initiator_id);
 }
 
-// These act on what their subject names: the command, the file or the folder.
-const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep"]);
+// These act on what their subject names: the command, the file, the folder or the web page.
+const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep", "web_fetch"]);
 
 /** Each line under its own sign, so what the text holds cannot pass for a line of the other side. */
 const signed = (sign: string, text: string): string[] => (text !== "" ? text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `${sign} ${line}`) : []);

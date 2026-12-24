@@ -24,6 +24,11 @@ export function changeDraft(thread: string, change: (draft: ChatDraft) => ChatDr
   listeners.forEach((listener) => listener());
 }
 
+/** The hub is back: what failed without it may be tried again, so no chat goes on saying that it failed. */
+export function forgetProblems(): void {
+  for (const [thread, draft] of [...drafts]) if (draft.problem !== null) changeDraft(thread, (now) => ({ ...now, problem: null }));
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);

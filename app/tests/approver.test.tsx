@@ -8,6 +8,7 @@ import { HandoverBanner } from "../src/components/chat/HandoverBanner.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 vi.mock("~/i18n", () => ({
+  lang: () => "en",
   t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? ""),
   // English with its marked-up parts in place, as the real one gives for a sentence with a bold name.
   tx: (text: string, values: Record<string, unknown>) => text.split(/(\{\w+\})/g).map((part) => (/^\{\w+\}$/.test(part) ? values[part.slice(1, -1)] : part)),
@@ -99,7 +100,11 @@ test("one key answers every page on the card, and a site is remembered once", ()
 });
 
 test("one page, and a page a plugin warns about, are asked by themselves", () => {
-  expect(show(reading(page("w1", "https://a.dev/1")), false)).toContain("This site for the session");
+  const one = show(reading(page("w1", "https://a.dev/1")), false);
+  expect(one).toContain("This site for the session");
+  expect(one).toContain("The agent wants to open a web page");
+  expect(one).not.toContain("web_fetch");
+  expect(one).not.toContain("&quot;url&quot;");
   const warned = show(reading(page("w1", "https://a.dev/1", { warnings: ["guard plugin: careful"] }), page("w2", "https://a.dev/2")), false);
   expect(warned).toContain("guard plugin: careful");
   expect(warned).not.toContain("Allow all");

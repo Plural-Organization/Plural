@@ -114,14 +114,14 @@ async def test_the_relay_reads_nothing_of_a_sealed_connection(
         await open_for_guests(session.host)
         link = session.host.invites.create(Role.PARTICIPANT, 600).link
         async with sealed(link) as alia:
-            token = await joined(alia, link, "Alia")
+            token = await joined(alia, link, "Alia Nur")
             await alia.send(ChatSend(text=SECRET), token)
             assert (await alia.until("chat.posted")).payload["text"] == SECRET
             invite = JoinLink.parse(link).invite
             assert invite is not None
             everything = "\n".join(written)
             assert "seal.data" in everything
-            for private in (SECRET, token, invite, "Alia", "session.hello", "notes"):
+            for private in (SECRET, token, invite, "Alia Nur", "session.hello", "notes"):
                 assert private not in everything, private
 
         # The same words of a client without the channel are there, so the relay does write.
