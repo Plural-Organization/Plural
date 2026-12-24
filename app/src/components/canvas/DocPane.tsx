@@ -1,7 +1,7 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
 import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "lucide-react";
-import { memo, use, useEffect, useRef, useState } from "react";
+import { memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
 import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
@@ -11,6 +11,7 @@ import { CodeLine, useHighlight } from "../chat/CodeBlock";
 import { DiffView } from "../chat/DiffView";
 import { OpenFile } from "../chat/FileLink";
 import { Markdown } from "../chat/Markdown";
+import { useSmoothText } from "../chat/smoothText";
 import { SelectionLayer, type Selector } from "../chat/SelectionLayer";
 import { Button } from "../ui/button";
 import { EditorRoom, OpenInEditor } from "../OpenInEditor";
@@ -46,11 +47,14 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
     setCopied(false);
   }, [doc.id, doc.line]);
 
-  // Follow the end while the agent is still writing.
-  useEffect(() => {
+  // Follow the end while the agent is still writing. A document's text grows between its pieces too (see `LiveText`).
+  const follow = useCallback(() => {
     const element = body.current;
-    if (element && doc.live) element.scrollTop = element.scrollHeight;
-  }, [doc.text, doc.live]);
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+  useEffect(() => {
+    if (doc.live) follow();
+  }, [doc.text, doc.live, follow]);
 
   const copy = () => {
     void shell().copy(doc.text);
@@ -155,7 +159,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
             {doc.kind === "diff" ? (
               <DiffView text={doc.text} fallbackPath={doc.path} className="m-3" bodyClassName="" />
             ) : doc.kind === "text" ? (
-              <Markdown text={doc.text} streaming={doc.live} className="mx-auto max-w-3xl px-5 py-4" />
+              <LiveText key={doc.id} text={doc.text} live={doc.live} onGrow={follow} />
             ) : (
               <CodeLines text={doc.text} name={doc.live ? null : (doc.path ?? (doc.lang || null))} line={doc.line} />
             )}
@@ -164,6 +168,15 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
       )}
     </>
   );
+}
+
+/** A document, written at an even pace while the agent writes it. */
+function LiveText({ text, live, onGrow }: { text: string; live: boolean; onGrow: () => void }) {
+  const { shown, revealing } = useSmoothText(text, live);
+  useLayoutEffect(() => {
+    if (revealing) onGrow();
+  }, [shown, revealing, onGrow]);
+  return <Markdown text={shown} streaming={live || revealing} className="mx-auto max-w-3xl px-5 py-4" />;
 }
 
 /** Code in its colours with its line numbers, the line a reply named marked. */

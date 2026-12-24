@@ -1,4 +1,5 @@
 import asyncio
+import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
@@ -77,6 +78,36 @@ def test_a_computer_with_little_memory_keeps_no_idle_host(
     # A caller's choice still wins.
     assert Rooms(warm=True)._warm is True  # pyright: ignore[reportPrivateUsage]
     assert Rooms(warm=False)._warm is False  # pyright: ignore[reportPrivateUsage]
+
+
+# Loads what a warm host does, then builds a real one and says which packages came only then.
+BUILD = """
+import asyncio, importlib, sys
+from pathlib import Path
+from plural.agent.providers.demo import DemoProvider
+from plural.cli.main import WARMED
+from plural.host.bootstrap import build_host
+from plural.host.config import HostSettings
+for module in WARMED:
+    importlib.import_module(module)
+before = set(sys.modules)
+async def build():
+    here = Path(sys.argv[1])
+    settings = HostSettings(workspace=here, data_dir=here / "state", relay_url=None)
+    host = await build_host(settings, provider=DemoProvider())
+    print(len([name for name in sys.modules if name not in before]))
+    await host.close()
+asyncio.run(build())
+"""
+
+
+def test_a_warm_host_has_loaded_what_a_room_needs(tmp_path: Path) -> None:
+    # Hundreds of modules loaded once a room is asked for are most of a second of waiting for it.
+    built = subprocess.run(
+        [sys.executable, "-c", BUILD, str(tmp_path)], capture_output=True, text=True, check=False
+    )
+    assert built.returncode == 0, built.stderr
+    assert int(built.stdout.splitlines()[-1]) < 80
 
 
 def test_the_memory_reading_is_the_real_one() -> None:

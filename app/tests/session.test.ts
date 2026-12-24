@@ -278,3 +278,41 @@ test("a renewed pass in the host's link leaves the open session alone, and opens
   expect(openedBy(link("old"), link("new", 2), false)).toBe(link("new", 2));
   expect(openedBy(link("old"), link("new", 1, "B".repeat(43)), false)).toBe(link("new", 1, "B".repeat(43)));
 });
+
+test("words of a reply are told a few times a second, anything else at once", async () => {
+  vi.useFakeTimers();
+  try {
+    let push: (event: Event) => void = () => undefined;
+    vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* () {
+      for (;;) yield await new Promise<Event>((resolve) => (push = resolve));
+    });
+    const store = new SessionStore(parseLink("ws://localhost/r_words?token=test"), "Me", vi.fn());
+    const heard = vi.fn();
+    store.subscribe(heard);
+    const close = store.start();
+    const word = async () => {
+      push({ type: "message.delta", message_id: "m_1", text: "word ", thinking: false });
+      await vi.advanceTimersByTimeAsync(10);
+    };
+    await vi.advanceTimersByTimeAsync(1000);
+    heard.mockClear();
+    for (let index = 0; index < 100; index += 1) await word();
+    expect(heard.mock.calls.length).toBeLessThan(14);
+    expect(heard.mock.calls.length).toBeGreaterThan(4);
+    const reply = store.snapshot().feed.items.at(-1);
+    expect(reply?.kind === "assistant" && reply.text).toBe("word ".repeat(100));
+    vi.stubGlobal("requestAnimationFrame", (draw: () => void) => setTimeout(draw, 16));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+    await vi.advanceTimersByTimeAsync(200);
+    await word();
+    await vi.advanceTimersByTimeAsync(20);
+    await word();
+    heard.mockClear();
+    store.notify("dim", "a note");
+    await vi.advanceTimersByTimeAsync(17);
+    expect(heard).toHaveBeenCalledOnce();
+    close();
+  } finally {
+    vi.useRealTimers();
+  }
+});

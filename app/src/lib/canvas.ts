@@ -100,6 +100,43 @@ export function fileName(doc: CanvasDoc): string {
   return `snippet.${EXTENSIONS[doc.lang.toLowerCase()] ?? "txt"}`;
 }
 
+// What a reply puts in the canvas, kept with it: a feed is read again at each piece of the reply being
+// written, and all the replies before it are the same objects as last time.
+const readReplies = new WeakMap<FeedItem, CanvasDoc[]>();
+
+function replyDocs(item: Extract<FeedItem, { kind: "assistant" }>): CanvasDoc[] {
+  const read = readReplies.get(item);
+  if (read !== undefined) {
+    return read;
+  }
+  const docs: CanvasDoc[] = [];
+  const parsed = blocks(item.text);
+  if (isDocument(item.text)) {
+    docs.push({ id: item.id, title: docTitle(item.text), kind: "text", lang: "md", text: item.text, live: item.streaming, auto: true });
+  } else {
+    let index = 0;
+    parsed.forEach((block, position) => {
+      if (block.kind !== "code") {
+        return;
+      }
+      if (lineCount(block.text) >= CODE_LINES) {
+        docs.push({
+          id: `${item.id}:${index}`,
+          title: block.lang || "code",
+          kind: "code",
+          lang: block.lang,
+          text: block.text,
+          live: item.streaming && position === parsed.length - 1,
+          auto: true,
+        });
+      }
+      index += 1;
+    });
+  }
+  readReplies.set(item, docs);
+  return docs;
+}
+
 // Every client reads the same feed, so every participant gets the same documents in the same order.
 export function canvasDocs(items: FeedItem[], site: Site = siteFiles(items)): CanvasDoc[] {
   const docs: CanvasDoc[] = [];
@@ -108,29 +145,7 @@ export function canvasDocs(items: FeedItem[], site: Site = siteFiles(items)): Ca
   const sites = new Set<string>();
   for (const item of items) {
     if (item.kind === "assistant" && item.text !== "") {
-      const parsed = blocks(item.text);
-      if (isDocument(item.text)) {
-        docs.push({ id: item.id, title: docTitle(item.text), kind: "text", lang: "md", text: item.text, live: item.streaming, auto: true });
-        continue;
-      }
-      let index = 0;
-      parsed.forEach((block, position) => {
-        if (block.kind !== "code") {
-          return;
-        }
-        if (lineCount(block.text) >= CODE_LINES) {
-          docs.push({
-            id: `${item.id}:${index}`,
-            title: block.lang || "code",
-            kind: "code",
-            lang: block.lang,
-            text: block.text,
-            live: item.streaming && position === parsed.length - 1,
-            auto: true,
-          });
-        }
-        index += 1;
-      });
+      docs.push(...replyDocs(item));
     } else if (item.kind === "tool") {
       const doc = toolDoc(item);
       if (doc !== null) {

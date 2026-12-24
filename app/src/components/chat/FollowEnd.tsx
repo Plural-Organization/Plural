@@ -5,10 +5,11 @@ import { cn } from "~/lib/utils";
 
 // How close to the end still counts as being at it.
 const NEAR_PX = 80;
-// Growth up to this glides instead of jumping; well inside NEAR_PX, so the glide never reads as the reader leaving the end.
-const GLIDE_PX = 40;
-// The share of the way left that each frame of a glide covers.
-const GLIDE_SHARE = 0.35;
+// Growth up to this glides instead of jumping: a few lines, a code block's frame, a tool row. While the end only
+// moves away, `onScroll` does not read it as the reader leaving.
+const GLIDE_PX = 240;
+// How fast a glide closes the way left, in seconds. By the clock, so a 120 Hz screen glides as a 60 Hz one does.
+const GLIDE_S = 0.07;
 
 export interface FollowEnd {
   /** Whether the reader is at the end; the feed follows it only then. */
@@ -81,7 +82,9 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
     if (last === null || last.id === lastId.current) return;
     const first = lastId.current === null;
     lastId.current = last.id;
-    if (first || pinned.current) toEnd();
+    if (first) toEnd();
+    // At the end already: the observer below glides down to what came, and jumps when it is long.
+    else if (pinned.current) setUnseen(0);
     else if (last.mine) toEnd(true);
     else setUnseen((count) => count + 1);
   }, [last?.id]);
@@ -91,15 +94,19 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
   useEffect(() => {
     const element = box.current;
     if (element === null) return;
-    // A line or two more (a reply being written) glides down over a few frames; more than that (a
-    // picture, a tool row) jumps, so the end never drifts out of reach.
+    // A few lines more (a reply being written) glide down over a few frames; more than that (a picture,
+    // a long message) jumps, so the end never drifts out of reach.
     let glide: number | null = null;
+    let before = 0;
     const step = () => {
+      const now = performance.now();
+      const passed = glide === null ? 1 / 60 : (now - before) / 1000;
+      before = now;
       glide = null;
       if (!pinned.current) return;
       const gap = element.scrollHeight - element.clientHeight - element.scrollTop;
       if (gap <= 1) return;
-      element.scrollTop += gap > GLIDE_PX ? gap : Math.max(1, Math.ceil(gap * GLIDE_SHARE));
+      element.scrollTop += gap > GLIDE_PX ? gap : Math.max(1, Math.ceil(gap * (1 - Math.exp(-passed / GLIDE_S))));
       glide = requestAnimationFrame(step);
     };
     const follow = new ResizeObserver(() => {

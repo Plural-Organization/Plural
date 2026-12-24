@@ -79,3 +79,40 @@ test("a code block shows its file or language, a copy button, and keeps every li
   expect(html.match(/class="block min-h-\[1lh\]"/g)).toHaveLength(3);
   expect(render("```\nplain\n```")).toContain(">code<");
 });
+
+test("a reply being written shows no mark before it is finished", async () => {
+  const { whileWriting } = await import("../src/lib/markdown");
+  const cases: [string, string][] = [
+    ["It is **ver", "It is **ver**"],
+    ["It is **", "It is "],
+    ["It is **very *", "It is **very **"],
+    ["It is **very ", "It is **very**"],
+    ["It is **very** good", "It is **very** good"],
+    ["Run `npm te", "Run `npm te`"],
+    ["Run `", "Run "],
+    ["Run `a * b` and `**` too", "Run `a * b` and `**` too"],
+    ["An *old", "An *old*"],
+    ["2 * 3 * 4", "2 * 3 * 4"],
+    ["See [the do", "See the do"],
+    ["See [the docs](https://exa", "See the docs"],
+    ["See [the docs](https://example.com)", "See [the docs](https://example.com)"],
+    ["Text\n\n##", "Text\n"],
+    ["Text\n- ", "Text"],
+    ["Text\n- [x", "Text"],
+    ["- [x] do", "- [x] do"],
+    ["Text\n```py", "Text"],
+    ["```py\na = `b\n``", "```py\na = `b"],
+    ["```py\na = **b", "```py\na = **b"],
+    ["Text\n| a | b |", "Text"],
+    ["Text\n| a | b |\n", "Text"],
+    ["Text\n| a | b |\n|--", "Text"],
+    ["| a | b |\n|---|---|\n| **c", "| a | b |\n|---|---|\n| **c**"],
+  ];
+  for (const [typed, shown] of cases) expect(whileWriting(typed)).toBe(shown);
+});
+
+test("a reply reads the same at its end, written out or read from history", () => {
+  const text = "# Title\n\nSome **bold** and `code`.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- *two*\n\n```ts\nconst a = 1;\n```\n\nThe end.";
+  const live = renderToStaticMarkup(<Markdown text={text} streaming />);
+  expect(live.replace(' data-streaming=""', "")).toBe(render(text));
+});
