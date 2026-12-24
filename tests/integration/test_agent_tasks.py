@@ -1,6 +1,7 @@
 """`task_create` and `task_list` against the public fake hub (ADR 0057)."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,10 +10,13 @@ from tests.integration.test_fake_hub_chat import org_with_two
 from tests.integration.test_fake_hub_orgs import Hub
 from tests.integration.test_fake_hub_tasks import WEB, page, with_repo
 
-from plural.agent.tools.base import ToolError, ToolResult
-from plural.agent.tools.extra.team_tasks import TaskCreateTool, TaskListTool
+from plural.agent.sandbox.base import SandboxError, Workspace
+from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.base import ToolCtx, ToolError, ToolResult
+from plural.agent.tools.extra.team_tasks import TaskAttachTool, TaskCreateTool, TaskListTool
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.team_tasks import HubTasks
+from plural.security.secrets import Redactor
 
 
 class Client:
@@ -201,3 +205,67 @@ def test_the_card_names_the_channel_and_every_title() -> None:
     for bad in wrong:
         with pytest.raises(ValidationError):
             tool.prepare({"tasks": bad})
+
+
+def on(root: Path) -> ToolCtx:
+    return ToolCtx(workspace=Workspace.at(root), backend=LocalBackend())
+
+
+async def test_files_of_the_workspace_go_with_a_task(tmp_path: Path) -> None:
+    session = Session()
+    (tmp_path / "report.html").write_text("<h1>Refunds</h1>")
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    asked: dict[str, Any] = {"title": "Refunds", "text": "x", "files": ["report.html", "shot.png"]}
+    call = TaskCreateTool(session.desk).prepare({"tasks": [asked]})
+    result = await call.execute(on(tmp_path))
+    assert "files: report.html, shot.png" in result.content
+    (task,) = session.later()
+    kinds = [(f["file"]["kind"], f["file"]["mime"], f["made_by"]) for f in task["files"]]
+    assert kinds == [("file", "text/html", "agent"), ("image", "image/png", "agent")]
+
+
+async def test_a_result_goes_on_the_sessions_own_task_or_a_named_one(tmp_path: Path) -> None:
+    session = Session()
+    await session.create()
+    (task,) = session.later()
+    (tmp_path / "report.md").write_text("# Done")
+
+    async def attach(desk: HubTasks, **args: Any) -> ToolResult:
+        call = TaskAttachTool(desk).prepare({"files": ["report.md"], **args})
+        return await call.execute(on(tmp_path))
+
+    with pytest.raises(ToolError, match="not started for a task"):
+        await attach(session.desk)
+    assert "files: report.md" in (await attach(session.desk, task="t1")).content
+
+    async def own() -> str:
+        return task["id"]
+
+    session.client.lose = 1  # The answer to the upload is lost: nothing is on the task.
+    mine = HubTasks(session.client, own, own=own)
+    with pytest.raises(ToolError, match="did not take the file"):
+        await attach(mine)
+    assert "files: report.md, report.md" in (await attach(mine)).content
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "said"),
+    [
+        (".env", b"A=1", "protected"),
+        ("key.txt", b"token swordfish-1234", "password or a key"),
+        ("big.log", b"x" * (5 * 1024 * 1024 + 1), "larger than 5 MB"),
+        ("empty.txt", b"", "empty"),
+        ("../out.txt", b"x", "outside the workspace"),
+    ],
+)
+async def test_what_is_not_sent(tmp_path: Path, name: str, data: bytes, said: str) -> None:
+    session = Session()
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / name).write_bytes(data)
+    redact = Redactor(["swordfish-1234"]).redact
+    asked: dict[str, Any] = {"title": "Refunds", "text": "x", "files": [name]}
+    call = TaskCreateTool(session.desk, redact).prepare({"tasks": [asked]})
+    with pytest.raises((ToolError, SandboxError), match=said):
+        await call.execute(on(root))
+    assert session.later() == []

@@ -25,6 +25,7 @@ const VERBS: Record<string, [running: string, done: string]> = {
   ls: ["Listing", "Listed"],
   remember: ["Remembering", "Remembered"],
   task_create: ["Adding a task", "Added a task"],
+  task_attach: ["Attaching files to a task", "Attached files to a task"],
   task_list: ["Looking through the tasks", "Looked through the tasks"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],

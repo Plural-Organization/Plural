@@ -1,27 +1,40 @@
-"""`task_create` and `task_list`: the tasks of a channel, from the session a person works in
-(ADR 0057).
+"""`task_create`, `task_attach` and `task_list`: the tasks of a channel, from the session a person
+works in (ADR 0057).
 
 `task_create` only adds. The person sees the whole text and the channel before anything leaves this
 computer, in every mode, so a task is their own act; nothing here takes, opens or closes one.
+`task_attach` puts a file on a task under the same rule: something the agent made, such as a page or
+a report, or a file its work needs.
 """
 
-from collections.abc import Sequence
+import base64
+import mimetypes
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Final, Protocol
 
 from pydantic import Field
 
+from plural.agent.media import image_type, text_encoding
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
-from plural.protocol.hub import TASK_AFTER_MAX, TeamTask
+from plural.protocol.hub import (
+    ATTACHMENT_MAX_BYTES,
+    TASK_AFTER_MAX,
+    TASK_FILES_MAX,
+    AttachmentUpload,
+    TeamTask,
+)
 from plural.protocol.models import ToolRisk
 
 CREATE_TOOL: Final = "task_create"
+ATTACH_TOOL: Final = "task_attach"
 LIST_TOOL: Final = "task_list"
 MAX_AT_ONCE: Final = 10
 # How much of each task's text a list shows, and the answer to a search, which is read to compare.
 LISTED_CHARS: Final = 200
 SEARCHED_CHARS: Final = 1_500
 
+FilePath = Annotated[str, Field(min_length=1, max_length=1_000)]
 ChannelName = Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -63,6 +76,14 @@ class TaskDraft(ToolArgs):
         max_length=TASK_AFTER_MAX,
         description="Tasks of the channel that have to be done before it: 't12'",
     )
+    files: tuple[FilePath, ...] = Field(
+        default=(),
+        max_length=TASK_FILES_MAX,
+        description=(
+            "Paths of files in this workspace to put on the task, at most 5 MB each: a screenshot, "
+            "a log, a page or a report you wrote. Only what the person asked for or the task needs"
+        ),
+    )
 
 
 class CreateArgs(ToolArgs):
@@ -94,8 +115,19 @@ class Listed:
 
 
 class TasksDesk(Protocol):
-    async def create(self, channel: str | None, drafts: Sequence[TaskDraft]) -> Added:
-        """Raises `TasksUnavailable` when none was added."""
+    async def create(
+        self,
+        channel: str | None,
+        drafts: Sequence[TaskDraft],
+        files: Sequence[Sequence[AttachmentUpload]] = (),
+    ) -> Added:
+        """`files` are those of each draft. Raises `TasksUnavailable` when none was added."""
+        ...
+
+    async def attach(
+        self, channel: str | None, task: str | None, files: Sequence[AttachmentUpload]
+    ) -> Added:
+        """Puts the files on a task that is there, or on the session's own with `task` None."""
         ...
 
     async def listed(self, channel: str | None, query: str | None) -> Listed: ...
@@ -119,7 +151,45 @@ def state_line(task: TeamTask) -> str:
     if task.waits_for:
         parts.append(f"waits for {len(task.waits_for)} other task(s)")
     parts.append(task.repo or "no repository")
+    if task.files:
+        parts.append(f"files: {', '.join(' '.join(held.file.name.split()) for held in task.files)}")
     return ", ".join(parts)
+
+
+Redact = Callable[[str], str]
+
+
+def _kept(text: str) -> str:
+    return text
+
+
+async def read_file(raw: str, ctx: ToolCtx, redact: Redact) -> AttachmentUpload:
+    """A file of the workspace, ready to be sent. What the file tools would not open is not sent
+    either, nor a text with a secret in it: the person sees the names of the files, not the text."""
+    path = ctx.workspace.resolve(raw)
+    name = ctx.workspace.relative(path)
+    if not path.is_file():
+        raise ToolError(f"{name} is not a file")
+    if path.stat().st_size > ATTACHMENT_MAX_BYTES:
+        raise ToolError(f"{name} is larger than 5 MB, the most a file on a task may be")
+    data = await ctx.backend.read_file(path)
+    if not 0 < len(data) <= ATTACHMENT_MAX_BYTES:
+        raise ToolError(f"{name} is empty or larger than 5 MB")
+    encoding = text_encoding(data)
+    if encoding is not None:
+        text = data.decode(encoding, errors="replace")
+        if redact(text) != text:
+            raise ToolError(f"{name} holds what looks like a password or a key: take it out first")
+    kind = image_type(data)
+    mime = kind or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if kind is None and mime.startswith("image/") and encoding is None:
+        mime = "application/octet-stream"
+    return AttachmentUpload(
+        kind="image" if kind else "file",
+        name=path.name[-200:],
+        mime=mime,
+        data=base64.b64encode(data).decode(),
+    )
 
 
 def _excerpt(text: str, size: int) -> str:
@@ -150,16 +220,19 @@ class TaskCreateTool(TypedTool[CreateArgs]):
         ),
     )
 
-    def __init__(self, desk: TasksDesk) -> None:
+    def __init__(self, desk: TasksDesk, redact: Redact = _kept) -> None:
         self._desk = desk
+        self._redact = redact
 
     def subject(self, args: CreateArgs) -> str:
         where = f"#{args.channel.lstrip('#')}" if args.channel else "this session's channel"
         return f"{where}: {'; '.join(' '.join(task.title.split()) for task in args.tasks)}"
 
     async def run(self, args: CreateArgs, ctx: ToolCtx) -> ToolResult:
+        # All of them are read before the first task is made, so a wrong path adds nothing.
+        files = [[await read_file(p, ctx, self._redact) for p in t.files] for t in args.tasks]
         try:
-            added = await self._desk.create(args.channel, args.tasks)
+            added = await self._desk.create(args.channel, args.tasks, files)
         except TasksUnavailable as error:
             raise ToolError(str(error)) from None
         parts = [f"{heading(task, added.channel)}\n{state_line(task)}" for task in added.tasks]
@@ -173,6 +246,59 @@ class TaskCreateTool(TypedTool[CreateArgs]):
             parts.append(
                 f"The last {left} of {len(args.tasks)} were not added: {added.problem}. Those "
                 "above are in the channel: do not add them again."
+            )
+        return ToolResult("\n\n".join(parts), is_error=added.problem is not None)
+
+
+class AttachArgs(ToolArgs):
+    files: tuple[FilePath, ...] = Field(
+        min_length=1,
+        max_length=TASK_FILES_MAX,
+        description="Paths of files in this workspace, at most 5 MB each",
+    )
+    task: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Which task: 't12'. By default the one this session was started for",
+    )
+    channel: ChannelName | None = Field(
+        default=None,
+        description="The channel `task` is in, by its name; this session's own channel by default",
+    )
+
+
+class TaskAttachTool(TypedTool[AttachArgs]):
+    spec = ToolSpec(
+        name=ATTACH_TOOL,
+        description=(
+            "Put files of this workspace on a task in Plural, where the whole team opens them: a "
+            "page (one HTML file with its styles and scripts in it), a report in Markdown, a "
+            "screenshot, a log. The person confirms it before anything is sent. Use it when they "
+            "ask for it, or when the task asks for such a result; code goes by git, never here."
+        ),
+        # The files leave this computer for the hub and everybody in the organization.
+        risk=ToolRisk.EXEC,
+        args_model=AttachArgs,
+    )
+
+    def __init__(self, desk: TasksDesk, redact: Redact = _kept) -> None:
+        self._desk = desk
+        self._redact = redact
+
+    def subject(self, args: AttachArgs) -> str:
+        return f"{args.task or 'the task of this session'}: {', '.join(args.files)}"
+
+    async def run(self, args: AttachArgs, ctx: ToolCtx) -> ToolResult:
+        files = [await read_file(path, ctx, self._redact) for path in args.files]
+        try:
+            added = await self._desk.attach(args.channel, args.task, files)
+        except TasksUnavailable as error:
+            raise ToolError(str(error)) from None
+        parts = [f"{heading(task, added.channel)}\n{state_line(task)}" for task in added.tasks]
+        if added.problem is not None:
+            parts.append(
+                f"Not all of the files were added: {added.problem}. Look before you retry."
             )
         return ToolResult("\n\n".join(parts), is_error=added.problem is not None)
 

@@ -104,6 +104,13 @@ the public fake only so far:
   pull request as one review that only comments. Both are for the desktop app alone.
 - `via` names the assistant outside Plural a task was added from, as that app calls itself. The hub sets
   it; a task made through these routes has none.
+- `files` are attachments of the task's channel (ADR 0026: at most 5 MB each), at most 10 a task, each with
+  who added it, when, and `made_by` `person` or `agent`. They are uploaded to the channel first and named in
+  `POST …/tasks` or `POST /v1/tasks/{task}/files` (`id`, `made_by`) by who uploaded them. Any member adds
+  one to a task that is not closed; `DELETE /v1/tasks/{task}/files/{attachment}` is for who added it, the
+  task's author, an owner or an admin. Neither changes `text_version`. `422 bad_attachment` (not in this
+  channel, or somebody else's), `409 attachment_sent` (already in a message, a page or a task),
+  `409 too_many_files`.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
   optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and
@@ -296,7 +303,7 @@ Sessions asking sessions: in a room shown in a channel, the agent's `ask_session
 
 A question aside: `agent.ask` (host only: `request_id`, `question` up to 200,000 characters) is answered by the session's own model from what the conversation holds, with no tools. Only the connection that asked gets the transient `agent.answered` (`request_id`, `text`, and `problem` when there is no answer). Neither goes into the transcript or the agent's conversation, and it may be asked while a run is going; a second question before the first is answered gets `conflict`. The app uses it to have a change told in chapters (ADR 0060).
 
-A team's task (ADR 0057, proposed): `task.start` (host only: `task` with `id`, `number`, `title`, `text_version`, `author_name`, `written_by`; `text` up to 8,000 characters; `mode` `default`, `accept_edits`, `sandbox` or `auto`, never `danger`; an optional `client_request_id`) is the first prompt of a room made for a task its host read and took. It is the host's own prompt (`Provenance.origin` `direct`), so the mode and the rules hold as for anything they type; `prompt.accepted.task` keeps whose words they were. A room where something was asked already answers `conflict`.
+A team's task (ADR 0057, proposed): `task.start` (host only: `task` with `id`, `number`, `title`, `text_version`, `author_name`, `written_by`; `text` up to 8,000 characters; `mode` `default`, `accept_edits`, `sandbox` or `auto`, never `danger`; optional `attachments`, up to 10 ids of files sent with `file.attach`; an optional `client_request_id`) is the first prompt of a room made for a task its host read and took. It is the host's own prompt (`Provenance.origin` `direct`), so the mode and the rules hold as for anything they type; `prompt.accepted.task` keeps whose words they were. A room where something was asked already answers `conflict`.
 
 Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, the item's `kind` (optional), an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. A `draft` of a `handoff` sets `Provenance.handoff`, and the agent is told to write a handoff note (the branch and whether it is pushed, what is done and left, how to check it) instead of a reply; it stays read-only. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
 

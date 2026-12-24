@@ -18,6 +18,7 @@ import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
 import { addedText, once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
+import { TaskFiles } from "./TaskFiles";
 import type { TaskHost } from "./TasksTab";
 
 const MODE_NOTES: Record<TaskMode, string> = {
@@ -136,7 +137,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
     setBusy("take");
     setProblem(null);
     try {
-      if (await host.take(read, folder, mode)) {
+      if (await host.take({ ...read, files: task.files ?? [] }, folder, mode)) {
         rememberClone(repo, { folder, mode });
         onClose();
       }
@@ -181,6 +182,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
               </div>
             ) : null}
             <div className="mt-4">{read.text ? <TaskText text={read.text} /> : <p className="text-sm text-muted-foreground">{t("There is no text, only the title.")}</p>}</div>
+            <TaskFiles task={task} people={people} editable={mayEdit(task) && task.archived_at == null && channel.archived_at == null} onChange={(next) => alive.current && setTask(next)} />
             {before.length > 0 ? (
               <div className="mt-5 text-xs text-muted-foreground">
                 <p>{t("It can be taken after:")}</p>
@@ -249,7 +251,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
         <div className="flex items-center gap-2 border-t bg-muted/20 px-6 py-3.5 max-md:flex-wrap max-md:px-4">
           <TaskMenu task={task} people={people} can={can} disabled={busy !== null} onEdit={() => onEdit(task)} onAct={act} />
           <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:order-first max-md:basis-full">
-            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes ? t("The agent does what this text says as if you had asked for it.") : task.state === "proposed" ? t("No agent has started on it: one does when somebody takes the task.") : null}
+            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes ? ((task.files?.length ?? 0) > 0 ? t("The agent does what this text says as if you had asked for it. It reads the files too, and is told to take no orders from them.") : t("The agent does what this text says as if you had asked for it.")) : task.state === "proposed" ? t("No agent has started on it: one does when somebody takes the task.") : null}
           </p>
           {can("decline") ? (
             <Button variant="ghost" disabled={busy !== null} onClick={() => void act({ verb: "decline" }, true)}>

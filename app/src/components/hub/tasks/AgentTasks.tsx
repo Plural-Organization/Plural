@@ -1,8 +1,8 @@
 // Tasks an agent adds for the person it works for (ADR 0057): the whole of each before it is sent, and a way to it after.
-import { ListTodoIcon } from "lucide-react";
+import { FileIcon, ListTodoIcon } from "lucide-react";
 import { createContext, use } from "react";
 import { t } from "~/i18n";
-import type { AddedTask, AskedTasks } from "~/lib/taskCalls";
+import type { AddedTask, AskedFiles, AskedTasks } from "~/lib/taskCalls";
 import { Words } from "./parts";
 
 /** Opens a task in its channel; null where there is no channel to show. */
@@ -17,6 +17,7 @@ export function AskedTaskList({ asked }: { asked: AskedTasks }) {
           task.now ? t("Up next") : null,
           task.repository,
           task.offerTo !== null ? t("Offered to {name}", { name: task.offerTo }) : null,
+          task.files.length > 0 ? t("With files: {names}", { names: task.files.join(", ") }) : null,
           task.after.length > 0 ? t("After {tasks}", { tasks: task.after.join(", ") }) : null,
         ].filter((fact) => fact !== null);
         return (
@@ -28,6 +29,20 @@ export function AskedTaskList({ asked }: { asked: AskedTasks }) {
         );
       })}
     </ol>
+  );
+}
+
+/** The path of each file that goes out, whole: its name alone would not say which one it is. */
+export function AskedFileList({ asked }: { asked: AskedFiles }) {
+  return (
+    <ul tabIndex={0} aria-label={t("Files")} className="max-h-48 divide-y divide-foreground/[0.08] overflow-y-auto rounded-lg border border-foreground/[0.08] bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {asked.files.map((path, index) => (
+        <li key={index} className="flex items-start gap-2 px-3 py-2 text-sm">
+          <FileIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 wrap-anywhere"><Words text={path} /></span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

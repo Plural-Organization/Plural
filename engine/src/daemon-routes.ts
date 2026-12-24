@@ -122,6 +122,8 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/tasks/{id}/story"),
   // Eight chapters of words, which JSON may escape.
   { ...route("PUT", "/v1/hub/tasks/{id}/story"), maxBytes: 256 * 1024 },
+  route("POST", "/v1/hub/tasks/{id}/files"),
+  route("DELETE", "/v1/hub/tasks/{id}/files/{id2}"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),

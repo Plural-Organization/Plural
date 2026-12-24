@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from plural.protocol.hub import (
     TASK_ARCHIVE_DAYS,
+    TASK_FILES_MAX,
     TASK_NEWS_DAYS,
     TASK_NEWS_MAX,
     Channel,
@@ -40,6 +41,8 @@ from plural.protocol.hub import (
     TeamTaskAction,
     TeamTaskCounts,
     TeamTaskCreate,
+    TeamTaskFile,
+    TeamTaskFileAdd,
     TeamTaskInbox,
     TeamTaskLinks,
     TeamTaskPage,
@@ -326,6 +329,7 @@ class Tasks:
         )
         if today >= PER_DAY:
             raise _error(429, "daily_limit", "too many new tasks today")
+        files = self._files(channel, account, asked.files)
         number = self.numbers.get(channel.organization_id, 0) + 1
         self.numbers[channel.organization_id] = number
         offered = asked.offer_to is not None
@@ -346,6 +350,7 @@ class Tasks:
             offered_to=asked.offer_to,
             offered_by=account if offered else None,
             after=asked.after,
+            files=files,
             created_at=now,
             updated_by=account,
             updated_at=now,
@@ -640,6 +645,67 @@ class Tasks:
         if verb == TaskVerb.DROP and not may_drop:
             raise _error(403, "forbidden", "only its author, who took it or an admin drops a task")
 
+    # -- files -----------------------------------------------------------------------------------
+
+    def holds(self, attachment_id: str) -> bool:
+        """Whether a task has the file: then every member of the organization opens it."""
+        return any(held.file.id == attachment_id for t in self.tasks.values() for held in t.files)
+
+    def _files(
+        self, channel: Channel, account: str, asked: Iterable[TeamTaskFileAdd]
+    ) -> tuple[TeamTaskFile, ...]:
+        """The uploads somebody puts on a task: their own, in its channel, and nowhere else yet."""
+        chat = self.hub.chat
+        files: list[TeamTaskFile] = []
+        for one in asked:
+            found = chat.files.get(one.id)
+            if found is None or found[0].channel_id != channel.id or found[2] != account:
+                raise _error(422, "bad_attachment", "attach what you uploaded to this channel")
+            if chat.opened(one.id) or any(one.id == held.file.id for held in files):
+                raise _error(409, "attachment_sent", "that attachment is used already")
+            files.append(
+                TeamTaskFile(
+                    file=found[0], added_by=account, made_by=one.made_by, added_at=self.hub.clock()
+                )
+            )
+        return tuple(files)
+
+    async def add_file(self, request: Request) -> Response:
+        """Any member adds one, as they edit the text, until the task is closed."""
+        account, _, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, TeamTaskFileAdd)
+        task, channel, _ = self._task(str(request.path_params["task"]), account)
+        if any(held.file.id == asked.id and held.added_by == account for held in task.files):
+            return self.hub._json(self._view(task))  # Sent again: the first answer was lost.
+        self._writable(channel)
+        if task.state in CLOSED:
+            raise self._bad_state(task)
+        files = (*task.files, *self._files(channel, account, (asked,)))
+        if len(files) > TASK_FILES_MAX:
+            raise _error(409, "too_many_files", f"a task holds at most {TASK_FILES_MAX} files")
+        return self.hub._json(self._keep(self._touched(task, account, files=files)))
+
+    async def remove_file(self, request: Request) -> Response:
+        """It is gone for good, so not everybody may: who added it, who wrote the task, an admin."""
+        account, _, _ = await self.hub._identity(request)
+        task, channel, member = self._task(str(request.path_params["task"]), account)
+        file_id = str(request.path_params["file"])
+        held = next((held for held in task.files if held.file.id == file_id), None)
+        if held is None:
+            raise _error(404, "not_found", "the task has no such file")
+        self._writable(channel)
+        admin = member.role in (OrgRole.OWNER, OrgRole.ADMIN)
+        if account not in (held.added_by, task.created_by) and not admin:
+            raise _error(
+                403, "forbidden", "only who added a file, the author or an admin does that"
+            )
+        if task.state in CLOSED:
+            raise self._bad_state(task)
+        files = tuple(other for other in task.files if other is not held)
+        changed = self._keep(self._touched(task, account, files=files))
+        self.hub.chat.release([file_id])
+        return self.hub._json(changed)
+
     # -- the end of things -----------------------------------------------------------------------
 
     def forget_member(self, organization_id: str, account: str) -> None:
@@ -682,6 +748,8 @@ class Tasks:
             Route("/v1/tasks/{task}/links", self.link, methods=["PATCH"]),
             Route("/v1/tasks/{task}/actions", self.act, methods=["POST"]),
             Route("/v1/tasks/{task}/story", self.story, methods=["GET", "PUT"]),
+            Route("/v1/tasks/{task}/files", self.add_file, methods=["POST"]),
+            Route("/v1/tasks/{task}/files/{file}", self.remove_file, methods=["DELETE"]),
             Route("/v1/channels/{channel}/watches", self.watched, methods=["GET"]),
             Route("/v1/channels/{channel}/watches", self.watch, methods=["PUT"]),
             Route("/v1/watches/{watch}", self.unwatch, methods=["DELETE"]),

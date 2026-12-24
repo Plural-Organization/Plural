@@ -1,10 +1,12 @@
 // A new task, or a change to one: what to do and when it is done, where its code is, and to whom it is offered.
-import type { HubChannel, TeamTask } from "@plural/client";
+import type { HubChannel, NewTaskFile, TeamTask } from "@plural/client";
 import { SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import type { PreparedTask } from "~/lib/prepareTask";
 import { cloneChoice, hasWords, lengthOf, likelyFolder, MAX_TEXT, MAX_TITLE, repoName } from "~/lib/tasks";
+import { MAX_TASK_FILES } from "~/lib/taskFiles";
+import type { Pending } from "~/state/attachments";
 import { hub } from "~/state/hub";
 import { Button } from "../../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../../ui/dialog";
@@ -15,6 +17,7 @@ import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
 import { once, personName, Pick, Room, taskProblem } from "./parts";
 import { PrepareTask } from "./PrepareTask";
+import { PendingFiles, readyFiles, takesFiles } from "./TaskFiles";
 import type { TaskHost } from "./TasksTab";
 
 const NONE = "";
@@ -41,6 +44,27 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
   const [preparing, setPreparing] = useState<string | null>(null);
   const [written, setWritten] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Files wait here until the task is made; one that is on the hub already is not sent again.
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [readying, setReadying] = useState(false);
+  const stored = useRef(new Map<string, string>());
+  const addFiles = async (picked: File[]) => {
+    if (busy || readying || picked.length === 0) return;
+    setReadying(true);
+    const { ready, problem: refused } = await readyFiles(picked, MAX_TASK_FILES - files.length);
+    setFiles((now) => [...now, ...ready]);
+    setProblem(refused);
+    setReadying(false);
+  };
+  const upload = async (): Promise<NewTaskFile[]> => {
+    const ids: NewTaskFile[] = [];
+    for (const item of files) {
+      const id = stored.current.get(item.key) ?? (await hub().upload(channel.id, item.file)).id;
+      stored.current.set(item.key, id);
+      ids.push({ id });
+    }
+    return ids;
+  };
   // One new task however often the button is pressed: the hub answers the same key with the same task.
   const key = useRef(once());
 
@@ -65,7 +89,7 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
     setProblem(null);
     try {
       if (task === null) {
-        onSaved(await hub().addTask(channel.id, { title: title.trim(), text: text.trim(), repo: repo || null, offerTo: offer || null, after, ...(written ? { writtenBy: "agent" as const } : {}), ...(now ? { shelf: "now" as const } : {}) }, key.current));
+        onSaved(await hub().addTask(channel.id, { title: title.trim(), text: text.trim(), repo: repo || null, offerTo: offer || null, after, files: await upload(), ...(written ? { writtenBy: "agent" as const } : {}), ...(now ? { shelf: "now" as const } : {}) }, key.current));
       } else {
         const same = after.length === (task.after ?? []).length && after.every((id) => task.after?.includes(id));
         onSaved(await hub().changeTask(task.id, { textVersion: task.text_version, title: title.trim(), text: text.trim(), repo: repo || null, ...(same ? {} : { after }) }));
@@ -88,11 +112,12 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
   // One key for each part, so a second try after a failure adds only what is missing.
   const partKeys = useRef<string[]>([]);
   const createParts = async (parts: PreparedTask[]) => {
+    const its = await upload();
     let first: TeamTask | null = null;
     let last: TeamTask | null = null;
     for (const [at, part] of parts.entries()) {
       partKeys.current[at] ??= once();
-      last = await hub().addTask(channel.id, { ...part, writtenBy: "agent", offerTo: at === 0 ? offer || null : null, after: last === null ? after : [last.id], ...(now ? { shelf: "now" as const } : {}) }, partKeys.current[at]!);
+      last = await hub().addTask(channel.id, { ...part, ...(at === 0 ? { files: its } : {}), writtenBy: "agent", offerTo: at === 0 ? offer || null : null, after: last === null ? after : [last.id], ...(now ? { shelf: "now" as const } : {}) }, partKeys.current[at]!);
       first ??= last;
     }
     if (first !== null) onSaved(first);
@@ -130,7 +155,7 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
             void save();
           }}
         >
-          <DialogPanel>
+          <DialogPanel {...(task === null ? takesFiles((picked) => void addFiles(picked)) : {})}>
             <label className={field}>
               {t("Task title")}
               <Input autoFocus aria-invalid={lengthOf(title) > MAX_TITLE} aria-describedby="task-title-room" value={title} onChange={(event) => setTitle(event.currentTarget.value)} />
@@ -142,6 +167,7 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
               <Room id="task-text-room" text={text} limit={MAX_TEXT} />
               {hasWords(title) && !hasWords(text) ? <span className="font-normal text-muted-foreground">{t("With no text the agent has only the title to go by.")}</span> : null}
             </label>
+            {task === null ? <PendingFiles items={files} busy={busy || readying} onFiles={(picked) => void addFiles(picked)} onRemove={(gone) => setFiles((now) => now.filter((item) => item.key !== gone))} /> : null}
             <div className="grid grid-cols-3 gap-3 phone:grid-cols-1">
               <div className={field}>
                 {t("Repository")}
@@ -192,7 +218,7 @@ export function TaskForm({ channel, people, task, host, onSaved, onClose }: {
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {t("Cancel")}
             </Button>
-            <Button type="submit" disabled={busy || !ready}>
+            <Button type="submit" disabled={busy || readying || !ready}>
               {busy ? <Spinner size="sm" /> : null}
               {task === null ? t("Create task") : t("Save")}
             </Button>

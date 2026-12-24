@@ -91,6 +91,8 @@ const SAID: Record<string, string> = {
   no_pull_request: "This task has no pull request on GitHub yet.",
   remarks_failed: "GitHub did not take the remarks, and they are kept here. Look whether `gh` is signed in on this computer.",
   daily_limit: "That is a lot of new tasks for one day. Go on tomorrow.",
+  too_many_files: "This task has as many files as it can hold.",
+  attachments_unavailable: "This Plural server does not keep files.",
   channel_archived: "This channel is archived",
 };
 

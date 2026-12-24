@@ -62,6 +62,18 @@ No priorities, labels, sprints or states of one's own. They do not make the list
 - **It only adds,** a new task or, on the same card, to the text of one like it. Nothing starts, and no tool opens, takes or closes a task. The link to it comes back to the session, so "take it" is one click.
 - In the chat, `@Plural, make a task of this` gives a `proposed` one with "Open" on it, as nobody saw the text before.
 
+### A task has files, and what an agent made
+
+A screenshot, a log or a mockup says what a text cannot, and the result of a task is not always code: it may be a report or a page.
+
+- **A file on a task is an attachment of its channel** (ADR 0026), in the same private store with the same limit of 5 MB. A task has at most 10. There is no second store and no second way to upload.
+- **What an agent made is a file too**, marked so: a page in one HTML file, a report in Markdown, a picture, a log. It opens inside Plural. A page runs in a frame of its own, without network and without access to the app.
+- **Every member adds files until the task is closed.** Who added a file, the task's author or an admin takes it off. The text and its version stay as they are, so a file added meanwhile does not stop anybody from taking the task.
+- **The agent adds files with `task_create` and `task_attach`,** and the person confirms each time, as for the text.
+- **Who takes the task gets the files with it,** as data from other people. Only the text they read is adopted.
+
+Not here: versions of a file, larger files, and files through the connector.
+
 ### From Claude itself, through Plural's connector
 
 Later than the first release, and wanted: a person works in their own Claude, in the app, on the web or in Claude Code, writes "put a task in Plural, in #checkout", and it is there. From the answer they go on in Plural.

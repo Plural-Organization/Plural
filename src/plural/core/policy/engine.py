@@ -108,6 +108,7 @@ STANDING: Final[Mapping[str, str]] = {
     "remember": "every later session here will read it",
     "skill_install": "later sessions will follow it",
     "task_create": "the whole channel will read it as the host's own",
+    "task_attach": "the whole channel will open it as the host's own",
 }
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.

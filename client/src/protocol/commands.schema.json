@@ -2368,6 +2368,14 @@
     "TaskStart": {
       "description": "The host's first prompt in a room made for a task they read and took (ADR 0057).\n\nIt is their own prompt, in the permission mode they chose with it, which is never danger mode.\nOnly in a room where nothing was asked yet: no earlier words come in under it.",
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "client_request_id": {
           "anyOf": [
             {

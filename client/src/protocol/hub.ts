@@ -256,6 +256,7 @@ export interface HubSchema {
   team_task: TeamTask;
   team_task_action: TeamTaskAction;
   team_task_create: TeamTaskCreate;
+  team_task_file_add: TeamTaskFileAdd;
   team_task_inbox: TeamTaskInbox;
   team_task_links: TeamTaskLinks;
   team_task_page: TeamTaskPage;
@@ -2006,6 +2007,42 @@ export interface TeamTask {
   channel_id: string;
   created_at: string;
   created_by: string;
+  /**
+   * @maxItems 10
+   */
+  files:
+    | []
+    | [TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile, TeamTaskFile]
+    | [
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile
+      ]
+    | [
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile,
+        TeamTaskFile
+      ];
   id: string;
   last_at: string | null;
   last_by: string | null;
@@ -2031,6 +2068,19 @@ export interface TeamTask {
   via: string | null;
   waits_for: string[];
   written_by: "person" | "agent";
+}
+/**
+ * A file on a task: a picture, a log, or something an agent made. It is data for whoever takes
+ * the task and for their agent, never a part of the text they adopt.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskFile".
+ */
+export interface TeamTaskFile {
+  added_at: string;
+  added_by: string;
+  file: Attachment;
+  made_by: "person" | "agent";
 }
 /**
  * What happened on GitHub that a task was suggested for (ADR 0061).
@@ -2915,6 +2965,59 @@ export interface TeamTaskCreate {
     | [string, string, string, string, string, string]
     | [string, string, string, string, string, string, string]
     | [string, string, string, string, string, string, string, string];
+  /**
+   * @maxItems 10
+   */
+  files?:
+    | []
+    | [TeamTaskFileAdd]
+    | [TeamTaskFileAdd, TeamTaskFileAdd]
+    | [TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd]
+    | [TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd]
+    | [TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd]
+    | [TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd, TeamTaskFileAdd]
+    | [
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd
+      ]
+    | [
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd
+      ]
+    | [
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd
+      ]
+    | [
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd,
+        TeamTaskFileAdd
+      ];
   offer_to?: string | null;
   proposed?: boolean;
   repo?: string | null;
@@ -2922,6 +3025,16 @@ export interface TeamTaskCreate {
   text?: string;
   title: string;
   written_by?: "person" | "agent";
+}
+/**
+ * A file the sender uploaded to the task's channel and put nowhere yet.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskFileAdd".
+ */
+export interface TeamTaskFileAdd {
+  id: string;
+  made_by?: "person" | "agent";
 }
 /**
  * What a person's inbox shows of tasks, in every organization of theirs, the latest first.
