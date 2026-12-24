@@ -254,12 +254,12 @@ function RepositoryChanges({ changes, active, status, running, onOpen, onReview 
         </div>
       ) : (
         <>
-          <div className="mb-1 flex items-center justify-between gap-2 px-1">
-            <p className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 px-1">
+            <p className="flex shrink-0 items-center gap-2 text-xs font-medium whitespace-nowrap text-muted-foreground">
               <span>{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span>
-              <DiffStats added={totals.added} removed={totals.removed} />
+              <DiffStats added={totals.added} removed={totals.removed} bar={false} />
             </p>
-            <span className="flex shrink-0 items-center">
+            <span className="ms-auto flex shrink-0 items-center">
               <Button size="icon-xs" variant="ghost-muted" disabled={busy !== null || conflicts > 0} aria-label={t("Stash")} title={t("Put every change aside, under the commit message if there is one")} onClick={() => moveFiles("stash", () => shell().gitStash(room, repo, message))}>
                 {busy === "stash" ? <Spinner /> : <ArchiveIcon />}
               </Button>
