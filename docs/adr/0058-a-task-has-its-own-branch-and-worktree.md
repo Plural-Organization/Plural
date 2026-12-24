@@ -49,6 +49,8 @@ A session can already work in a worktree of its own (ADR 0044). It was made for 
 4. a pull request is opened with the person's `gh` when it is signed in, else the page to open one is offered; a branch that has one keeps it;
 5. the task goes to `review` with the link.
 
+The person may name a colleague to look at it. It waits in their inbox until they say that they looked. The hub knows accounts, not GitHub logins, so GitHub is not told, and looking approves nothing there.
+
 How a reviewer sees the change, with a description of what is different, is ADR 0059.
 
 What reviewers ask for is done in the same thread, worktree and branch, and "Send" pushes again. Tests are not run by us here: the repository's own checks are what counts.

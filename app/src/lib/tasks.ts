@@ -12,16 +12,18 @@ export interface TaskSections {
   offered: TeamTask[];
   working: TeamTask[];
   next: TeamTask[];
+  /** Work this person was asked to look at. */
+  asked: TeamTask[];
   review: TeamTask[];
   /** Written by an agent on its own; nobody has said yes to it. */
   proposed: TeamTask[];
 }
 
 export function sectionsOf(tasks: readonly TeamTask[], me: string): TaskSections {
-  const sections: TaskSections = { offered: [], working: [], next: [], review: [], proposed: [] };
+  const sections: TaskSections = { offered: [], working: [], next: [], asked: [], review: [], proposed: [] };
   for (const task of tasks) {
     if (task.state === "taken") sections.working.push(task);
-    else if (task.state === "review") sections.review.push(task);
+    else if (task.state === "review") (task.reviewer === me ? sections.asked : sections.review).push(task);
     else if (task.state === "proposed") sections.proposed.push(task);
     else if (task.state === "open") (task.offered_to === me ? sections.offered : sections.next).push(task);
   }
@@ -55,7 +57,10 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
     case "review":
       return task.state === "taken" && own && (task.repo == null || task.branch != null || task.pull_request != null);
     case "resume":
+    case "ask_review":
       return task.state === "review" && own;
+    case "reviewed":
+      return task.state === "review" && task.reviewer === me;
     case "done":
       return working || task.state === "open";
     case "drop":
@@ -69,6 +74,34 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
       return false;
   }
 }
+
+/** What happened to a task of this person's, for the news of their inbox: words with {name} and {title}. */
+export function newsText(task: TeamTask): string | null {
+  switch (task.last_verb) {
+    case "take":
+      return "{name} took “{title}”";
+    case "decline":
+      return "{name} will not take “{title}”";
+    case "give_back":
+      return "{name} gave back “{title}”";
+    case "review":
+      return "{name} sent “{title}” for review";
+    case "reviewed":
+      return "{name} looked at “{title}”";
+    case "done":
+      return "“{title}” is done";
+    case "drop":
+      return "{name} dropped “{title}”";
+    default:
+      return null;
+  }
+}
+
+/** "PR 412" of a link to a pull request on GitHub, or null. */
+export const pullName = (url: string | null | undefined): string | null => {
+  const number = /\/pull\/([0-9]+)$/.exec(url ?? "")?.[1];
+  return number === undefined ? null : `PR ${number}`;
+};
 
 /** The name people call a repository by: the last part of its remote. */
 export const repoName = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);

@@ -1,10 +1,12 @@
 // The work on a team's task goes to the others (ADR 0058): what will be pushed is shown first, with the words of the
 // pull request, and nothing leaves this computer before the person sends it.
-import { DaemonError, type OutgoingTask, type SentTask } from "@plural/client";
+import { DaemonError, type OrgMember, type OutgoingTask, type SentTask } from "@plural/client";
 import { ExternalLinkIcon, FileIcon, GitCommitHorizontalIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
+import { hub } from "~/state/hub";
+import { Pick } from "../hub/tasks/parts";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -19,14 +21,20 @@ export const reviewText = (commits: readonly string[], said: string): string => 
 /** What the agent is asked after a conflict: the base was fetched already, so this needs no network. */
 export const conflictPrompt = (upstream: string): string => `Merge ${upstream} into this branch and resolve the conflicts, keeping what both sides meant. Run the tests that cover the files involved, commit the merge, and tell me what you chose in each conflict. Do not push.`;
 
+/** Whom to offer as the one to look: who is asked now, or who looked at what was sent before. */
+export const likelyReviewer = ({ reviewer, last_verb, last_by }: OutgoingTask["task"]): string => reviewer ?? (last_verb === "reviewed" ? last_by : null) ?? "";
+
 export interface Failure {
   text: string;
   conflicts: boolean;
 }
 
-export function ReviewForm({ outgoing, said, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; said: string; busy: boolean; failure: Failure | null; onSend: (title: string, text: string) => void; onAsk: () => void; onClose: () => void }) {
+export function ReviewForm({ outgoing, said, colleagues, busy, failure, onSend, onAsk, onClose }: { outgoing: OutgoingTask; said: string; /** Who may be asked to look at it. */ colleagues: readonly OrgMember[]; busy: boolean; failure: Failure | null; onSend: (title: string, text: string, reviewer: string | null) => void; onAsk: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(outgoing.task.title);
   const [text, setText] = useState(() => reviewText(outgoing.commits, said));
+  const [reviewer, setReviewer] = useState(() => likelyReviewer(outgoing.task));
+  // Somebody who has left since is not asked again.
+  const asked = colleagues.some((member) => member.account_id === reviewer) ? reviewer : "";
   const field = "flex flex-col gap-1.5 text-xs font-medium";
   const again = outgoing.task.pull_request != null;
   const nothing = outgoing.commits.length === 0 && outgoing.uncommitted.length === 0;
@@ -48,6 +56,12 @@ export function ReviewForm({ outgoing, said, busy, failure, onSend, onAsk, onClo
         {again && outgoing.commits.length > 0 ? <Listed title={t("Commits")} icon={<GitCommitHorizontalIcon />} items={outgoing.commits} /> : null}
         {outgoing.uncommitted.length > 0 ? <Listed title={t("Not committed yet, will be committed and sent")} icon={<FileIcon />} items={outgoing.uncommitted} mono /> : null}
         {nothing ? <p className="text-sm text-muted-foreground">{again ? t("All of it is sent for review") : t("The session changed nothing yet.")}</p> : null}
+        {!nothing && colleagues.length > 0 ? (
+          <div className={field}>
+            {t("Who should look at it")}
+            <Pick label={t("Who should look at it")} value={asked} onPick={setReviewer} options={[{ id: "", label: t("Nobody in particular") }, ...colleagues.map((member) => ({ id: member.account_id, label: member.name }))]} />
+          </div>
+        ) : null}
         {!nothing && !again && !outgoing.opens ? <p className="text-xs text-pretty text-muted-foreground">{t("The branch is pushed, and you open the pull request on its page. Sign in with “gh auth login” to have it opened for you.")}</p> : null}
         {failure !== null ? <p role="alert" className="rounded-lg bg-error-surface px-2.5 py-2 text-xs text-pretty text-destructive-foreground">{failure.text}</p> : null}
       </DialogPanel>
@@ -56,7 +70,7 @@ export function ReviewForm({ outgoing, said, busy, failure, onSend, onAsk, onClo
         {failure?.conflicts ? (
           <Button onClick={onAsk}>{t("Let the agent resolve it")}</Button>
         ) : (
-          <Button disabled={busy || nothing || title.trim() === ""} onClick={() => onSend(title.trim(), text.trim())}>
+          <Button disabled={busy || nothing || title.trim() === ""} onClick={() => onSend(title.trim(), text.trim(), asked === "" ? null : asked)}>
             {busy ? <Spinner size="sm" /> : null} {again ? t("Send the changes") : t("Send for review")}
           </Button>
         )}
@@ -86,6 +100,8 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [sent, setSent] = useState<SentTask | null>(null);
+  const [colleagues, setColleagues] = useState<OrgMember[]>([]);
+  const [unasked, setUnasked] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -100,12 +116,29 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
     };
   }, [room]);
 
-  const send = async (title: string, text: string) => {
+  const organization = outgoing?.task.organization_id;
+  const me = outgoing?.task.taken_by;
+  useEffect(() => {
+    if (organization === undefined) return;
+    let current = true;
+    // Without the list the work can still be sent, and somebody asked from the task's own menu.
+    hub().members(organization).then((found) => current && setColleagues(found.filter((member) => member.account_id !== me)), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [organization, me]);
+
+  const send = async (title: string, text: string, reviewer: string | null) => {
     if (outgoing === null) return;
     setBusy(true);
     setFailure(null);
     try {
-      setSent(await daemon().sendTask(room, { title, text, files: outgoing.files }));
+      const done = await daemon().sendTask(room, { title, text, files: outgoing.files });
+      // The work is sent whatever comes of asking somebody.
+      if (colleagues.length > 0 && done.task.state === "review" && reviewer !== (done.task.reviewer ?? null)) {
+        await hub().actOnTask(done.task.id, { verb: "ask_review", toAccount: reviewer }, crypto.randomUUID()).catch((error: unknown) => setUnasked(t("Nobody was asked to look at it: {reason}", { reason: t(reason(error)) })));
+      }
+      setSent(done);
       onSent();
     } catch (error) {
       const code = error instanceof DaemonError ? error.code : null;
@@ -134,6 +167,9 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
                 : t("The newest {base} is merged into {branch}, and the branch is pushed with your own sign-in.", { base: outgoing.base, branch: outgoing.branch })}
           </DialogDescription>
         </DialogHeader>
+        {sent !== null && unasked !== null ? (
+          <DialogPanel><p role="alert" className="text-sm text-destructive-foreground">{unasked}</p></DialogPanel>
+        ) : null}
         {sent !== null ? (
           <DialogFooter>
             <Button variant="ghost" onClick={onClose}>{t("Close")}</Button>
@@ -146,7 +182,7 @@ export function SendForReview({ room, said, onAsk, onSent, onClose }: { room: st
         ) : outgoing === null ? (
           <DialogPanel>{failure === null ? <div className="flex justify-center py-6 text-muted-foreground"><Spinner /></div> : <p role="alert" className="text-sm text-destructive-foreground">{failure.text}</p>}</DialogPanel>
         ) : (
-          <ReviewForm outgoing={outgoing} said={said} busy={busy} failure={failure} onSend={(title, text) => void send(title, text)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
+          <ReviewForm outgoing={outgoing} said={said} colleagues={colleagues} busy={busy} failure={failure} onSend={(title, text, reviewer) => void send(title, text, reviewer)} onAsk={() => { onAsk(conflictPrompt(outgoing.upstream)); onClose(); }} onClose={onClose} />
         )}
       </DialogPopup>
     </Dialog>

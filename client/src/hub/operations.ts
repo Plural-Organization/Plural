@@ -52,7 +52,7 @@ import type {
   TaskShelf,
   TeamTask,
   TeamTaskAction,
-  TeamTaskOffers,
+  TeamTaskInbox,
   TeamTaskPage,
 } from "../protocol/hub";
 import { HubError, type HubReply, type HubRequest, type HubTransport } from "./transport";
@@ -314,16 +314,17 @@ export interface TaskQuery {
 /** What a person does with a task. `take` names the version of the text they read. */
 export type TaskChoice =
   | { verb: "take"; textVersion: number }
-  | { verb: "offer"; toAccount: string | null }
+  | { verb: "offer" | "ask_review"; toAccount: string | null }
   | { verb: "move"; shelf: TaskShelf }
-  | { verb: Exclude<TeamTaskAction["verb"], "take" | "offer" | "move"> };
+  | { verb: Exclude<TeamTaskAction["verb"], "take" | "offer" | "ask_review" | "move"> };
 
 function taskAction(choice: TaskChoice): Partial<TeamTaskAction> {
   switch (choice.verb) {
     case "take":
       return { verb: "take", text_version: choice.textVersion };
     case "offer":
-      return { verb: "offer", to_account: choice.toAccount };
+    case "ask_review":
+      return { verb: choice.verb, to_account: choice.toAccount };
     case "move":
       return { verb: "move", shelf: choice.shelf };
     default:
@@ -1007,10 +1008,10 @@ export function createHub(transport: HubTransport) {
       return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/tasks?${params}` });
     },
 
-    /** The tasks offered to the caller and not answered yet, in every organization; null from a hub that cannot say. */
-    async offeredTasks(): Promise<TeamTask[] | null> {
+    /** What the caller's inbox shows of tasks, in every organization: offered to them, to be looked at, and news; null from a hub that cannot say. */
+    async taskInbox(): Promise<TeamTaskInbox | null> {
       try {
-        return [...(await answer<TeamTaskOffers>(transport, { method: "GET", path: "/v1/tasks/offered" })).items];
+        return await answer<TeamTaskInbox>(transport, { method: "GET", path: "/v1/tasks/inbox" });
       } catch (error) {
         if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
         throw error;

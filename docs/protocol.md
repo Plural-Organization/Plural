@@ -41,7 +41,7 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
 - `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
   `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
-- `GET /v1/tasks/offered` — the tasks offered to the caller and not answered yet, in every organization.
+- `GET /v1/tasks/inbox` — what the caller's inbox shows of tasks, in every organization.
 
 Organization rules:
 
@@ -68,6 +68,7 @@ the public fake only so far:
 
 - A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
   action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,
+  `ask_review`, `reviewed`,
   `resume`, `done`, `drop`, `reopen`, `move`, `archive`, `restore`. One that does not fit the state is
   `409 bad_state`.
 - `take` names the `text_version` the person read. `409 text_changed` when the title, text or
@@ -82,9 +83,17 @@ the public fake only so far:
   `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
   `counts` are of the whole channel.
 - When a member leaves, what they had taken is open again.
-- `GET /v1/tasks/offered` answers `items`, at most 100, the one touched last first, archived channels left
-  out. The inbox shows these tasks themselves, not inbox items: one that somebody else took, or that is no
-  longer offered, leaves it by itself. A hub without the route (404 or 405) offers nothing there.
+- `ask_review` (`to_account`, null to withdraw) names a colleague as the task's `reviewer`; only the taker
+  does it, while the task is in `review`, and not of themselves (`422 own_work`). `reviewed` is that
+  colleague's word that they looked; it clears `reviewer`, as leaving `review` does, and approves nothing.
+- `last_verb`, `last_by` and `last_at` say what was last done with a task. An edit, a link and `ask_review`
+  change none of them.
+- `GET /v1/tasks/inbox` answers `offered` and `reviews`, at most 100 each, and `news`, at most 20, the latest
+  first, archived channels left out. `offered` waits for the caller's answer and `reviews` for their look.
+  `news` are tasks the caller wrote or took that somebody else took, declined, gave back, sent for review,
+  looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
+  that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
+  that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
   optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and

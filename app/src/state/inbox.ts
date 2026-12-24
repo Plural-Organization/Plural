@@ -39,6 +39,11 @@ export function newOffers(before: ReadonlySet<string> | null, offers: readonly T
   return before === null ? [] : offers.filter((task) => !before.has(task.id) && task.offered_by !== task.offered_to);
 }
 
+/** The work this person was asked to look at since the last look, told like a new offer. */
+export function newReviews(before: ReadonlySet<string> | null, reviews: readonly TeamTask[]): TeamTask[] {
+  return before === null ? [] : reviews.filter((task) => !before.has(task.id));
+}
+
 /** The command that puts an item to work in a room, as work or as a read-only draft of a reply. */
 export function startCommand(item: HubInboxItem, from: string, delivery: "follow_up" | "steer", mode: "work" | "draft" = "work"): InboxStart {
   return {

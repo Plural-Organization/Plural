@@ -699,6 +699,9 @@ class TaskVerb(StrEnum):
     TAKE = "take"
     GIVE_BACK = "give_back"
     REVIEW = "review"
+    # Who took it asks a colleague to look at the work, and the colleague says that they did.
+    ASK_REVIEW = "ask_review"
+    REVIEWED = "reviewed"
     # Back to work after a review.
     RESUME = "resume"
     DONE = "done"
@@ -715,6 +718,9 @@ PullRequestUrl = Annotated[str, Field(max_length=500, pattern=r"^https://[^\s]+$
 TASK_AFTER_MAX = 8
 # A task nobody took and nobody touched for this long leaves the list for the archive.
 TASK_ARCHIVE_DAYS = 30
+# How long, and how many, tasks something happened to are news.
+TASK_NEWS_DAYS = 7
+TASK_NEWS_MAX = 20
 
 
 class TeamTask(Model):
@@ -740,6 +746,12 @@ class TeamTask(Model):
     offered_to: ResourceId | None = None
     offered_by: ResourceId | None = None
     taken_by: ResourceId | None = None
+    # Whom the taker asked to look at the work, until they did or the task leaves review.
+    reviewer: ResourceId | None = None
+    # What was last done with it, by whom and when. Editing it or linking the work is none of these.
+    last_verb: TaskVerb | None = None
+    last_by: ResourceId | None = None
+    last_at: AwareDatetime | None = None
     # Tasks that come before this one, and which of them are not done yet.
     after: tuple[ResourceId, ...] = ()
     waits_for: tuple[ResourceId, ...] = ()
@@ -815,7 +827,7 @@ class TeamTaskAction(HubWrite):
     verb: TaskVerb
     # `take`: the version of the text the person read.
     text_version: int | None = Field(default=None, ge=1)
-    # `offer`: to whom; null takes the offer back.
+    # `offer`: to whom; null takes the offer back. `ask_review`: whom; null asks nobody any more.
     to_account: ResourceId | None = None
     # `move`: where to.
     shelf: TaskShelf | None = None
@@ -825,12 +837,14 @@ class TeamTaskAction(HubWrite):
         wanted = {
             TaskVerb.TAKE: "text_version",
             TaskVerb.OFFER: "to_account",
+            TaskVerb.ASK_REVIEW: "to_account",
             TaskVerb.MOVE: "shelf",
         }.get(self.verb)
         sent = self.model_fields_set - {"verb"}
         if wanted is not None and wanted not in sent:
             raise ValueError(f"{self.verb.value} needs {wanted}")
-        if self.verb != TaskVerb.OFFER and wanted is not None and getattr(self, wanted) is None:
+        clears = self.verb in (TaskVerb.OFFER, TaskVerb.ASK_REVIEW)
+        if not clears and wanted is not None and getattr(self, wanted) is None:
             raise ValueError(f"{self.verb.value} needs {wanted}")
         if stray := sent - {wanted}:
             raise ValueError(f"{self.verb.value} does not take {', '.join(sorted(stray))}")
@@ -844,7 +858,7 @@ class TeamTaskCounts(Model):
     later: int = Field(ge=0)
     done: int = Field(ge=0)
     archived: int = Field(ge=0)
-    # Offered to the reader and not answered: the only number worth a badge.
+    # Offered to the reader, or work they were asked to look at: the only number worth a badge.
     waiting_for_me: int = Field(ge=0)
 
 
@@ -856,12 +870,16 @@ class TeamTaskPage(Model):
     next_cursor: Cursor | None = None
 
 
-class TeamTaskOffers(Model):
-    """The tasks offered to the reader and not answered yet, in every organization of theirs, the
-    one touched last first. Their inbox shows the tasks themselves: one that somebody else took, or
-    that is no longer offered, is not here any more."""
+class TeamTaskInbox(Model):
+    """What a person's inbox shows of tasks, in every organization of theirs, the latest first.
+    These are the tasks themselves: one that somebody else took is not offered here any more."""
 
-    items: tuple[TeamTask, ...] = Field(max_length=100)
+    # Offered to the reader and not answered yet.
+    offered: tuple[TeamTask, ...] = Field(max_length=100)
+    # Work the reader was asked to look at.
+    reviews: tuple[TeamTask, ...] = Field(max_length=100)
+    # Tasks the reader wrote or took that something happened to lately: `last_verb` says what.
+    news: tuple[TeamTask, ...] = Field(max_length=TASK_NEWS_MAX)
 
 
 class HubProblemDetail(Model):
@@ -1854,4 +1872,4 @@ class HubContract(BaseModel):
     team_task_links: TeamTaskLinks
     team_task_action: TeamTaskAction
     team_task_page: TeamTaskPage
-    team_task_offers: TeamTaskOffers
+    team_task_inbox: TeamTaskInbox

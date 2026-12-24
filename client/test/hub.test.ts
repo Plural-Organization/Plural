@@ -234,12 +234,13 @@ describe("Hub fetch transport", () => {
     expect([error.status, error.code]).toEqual([0, "unreachable"]);
   });
 
-  it("lists the tasks offered to the caller, and none on a hub that cannot", async () => {
-    const listing = recording(() => ({ status: 200, body: { items: [{ id: "tsk_1" }] } }));
-    expect(await listing.hub.offeredTasks()).toEqual([{ id: "tsk_1" }]);
-    expect(listing.sent).toEqual([{ method: "GET", path: "/v1/tasks/offered" }]);
-    expect(await recording(() => ({ status: 404, body: {} })).hub.offeredTasks()).toBeNull();
-    await expect(recording(() => ({ status: 502, body: {} })).hub.offeredTasks()).rejects.toThrow();
+  it("lists what the caller's inbox shows of tasks, and nothing on a hub that cannot", async () => {
+    const found = { offered: [{ id: "tsk_1" }], reviews: [], news: [] };
+    const listing = recording(() => ({ status: 200, body: found }));
+    expect(await listing.hub.taskInbox()).toEqual(found);
+    expect(listing.sent).toEqual([{ method: "GET", path: "/v1/tasks/inbox" }]);
+    expect(await recording(() => ({ status: 404, body: {} })).hub.taskInbox()).toBeNull();
+    await expect(recording(() => ({ status: 502, body: {} })).hub.taskInbox()).rejects.toThrow();
   });
 
   it("maps a channel's tasks to the v1 contract", async () => {
@@ -254,6 +255,7 @@ describe("Hub fetch transport", () => {
     await hub.linkTask("tsk_1", { branch: "plural/t1-refunds", roomId: null });
     await hub.actOnTask("tsk_1", { verb: "take", textVersion: 3 }, "take-request");
     await hub.actOnTask("tsk_1", { verb: "offer", toAccount: null }, "offer-request");
+    await hub.actOnTask("tsk_1", { verb: "ask_review", toAccount: "a_bob" }, "ask-request");
     await hub.actOnTask("tsk_1", { verb: "move", shelf: "now" }, "move-request");
     await hub.actOnTask("tsk_1", { verb: "give_back" }, "back-request");
 
@@ -274,6 +276,7 @@ describe("Hub fetch transport", () => {
       { method: "PATCH", path: "/v1/tasks/tsk_1/links", body: { branch: "plural/t1-refunds", room_id: null } },
       { ...actions, body: { verb: "take", text_version: 3 }, idempotencyKey: "take-request" },
       { ...actions, body: { verb: "offer", to_account: null }, idempotencyKey: "offer-request" },
+      { ...actions, body: { verb: "ask_review", to_account: "a_bob" }, idempotencyKey: "ask-request" },
       { ...actions, body: { verb: "move", shelf: "now" }, idempotencyKey: "move-request" },
       { ...actions, body: { verb: "give_back" }, idempotencyKey: "back-request" },
     ]);

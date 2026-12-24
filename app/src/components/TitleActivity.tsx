@@ -15,6 +15,7 @@ import { useInboxRules } from "~/state/inboxRules";
 import { usePulls } from "~/state/useTaskFollow";
 import { waitingItems } from "~/state/missionBridge";
 import { PersonAvatar } from "./hub/people";
+import { newsText, pullName } from "~/lib/tasks";
 import { taskProblem } from "./hub/tasks/parts";
 import { Button } from "./ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -39,7 +40,7 @@ export interface Bell {
   onInboxChanged: () => void;
   /** Opens a colleague's item in the side panel, where it can be put to work; null opens the rules for senders. */
   onItem: (id: string | null) => void;
-  /** Opens a task offered to this person, in its channel, where the whole text is read before it is taken. */
+  /** Opens a task in its channel; one offered to this person is read whole there before it is taken. */
   onTask: (id: string) => void;
   /** Opens a session of this computer. */
   onRoom: (room: string) => void;
@@ -105,7 +106,9 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
   const offers = bell.inbox?.offers ?? [];
   // A colleague's remarks on a pull request of this person's, one row for each: they wait for an answer (ADR 0058).
   const remarked = Object.entries(usePulls()).filter(([, pull]) => pull.remarks.length > 0);
-  const forMe = offers.length + remarked.length;
+  const reviews = bell.inbox?.reviews ?? [];
+  const forMe = offers.length + reviews.length + remarked.length;
+  const news = (bell.inbox?.news ?? []).filter((task) => newsText(task) !== null);
   const work = blocking.length + sent.length + forMe;
   // An offer counts until it is answered: seeing it is not an answer.
   const waits = blocking.length + forMe;
@@ -155,6 +158,9 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
                 {offers.map((task) => (
                   <OfferRow key={task.id} task={task} inbox={bell.inbox!} onOpen={() => { bell.onOpenChange(false); bell.onTask(task.id); }} onChanged={bell.onInboxChanged} />
                 ))}
+                {reviews.map((task) => (
+                  <ReviewRow key={task.id} task={task} inbox={bell.inbox!} onOpen={() => { bell.onOpenChange(false); bell.onTask(task.id); }} onChanged={bell.onInboxChanged} />
+                ))}
                 {remarked.map(([room, pull]) => (
                   <RemarkedRow key={room} pull={pull} onOpen={() => { bell.onOpenChange(false); bell.onRoom(room); }} />
                 ))}
@@ -186,6 +192,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
                 ))}
               </Section>
             ) : null}
+            {news.length > 0 ? <News tasks={news} inbox={bell.inbox!} onOpen={(id) => { bell.onOpenChange(false); bell.onTask(id); }} /> : null}
             {(rules > 0 || followed > 0) && bell.inbox !== null ? (
               <div className="mt-1 border-t pt-1">
                 {followed > 0 ? <FooterLink onClick={() => { bell.onOpenChange(false); bell.onItem(null); }}>{t("Waiting on colleagues ({count})", { count: String(followed) })}</FooterLink> : null}
@@ -242,18 +249,26 @@ function FooterLink({ onClick, children }: { onClick: () => void; children: Reac
   );
 }
 
-/** A task a colleague offered. It is taken in its own window, after the text was read; "Not now" gives it back to the channel. */
-export function OfferRow({ task, inbox, onOpen, onChanged }: { task: TeamTask; inbox: Inbox; onOpen: () => void; onChanged: () => void }) {
+const nameIn = (inbox: Inbox, task: TeamTask, account: string): string => inbox.members[task.organization_id]?.find((member) => member.account_id === account)?.name ?? account;
+
+interface TaskRowProps {
+  task: TeamTask;
+  inbox: Inbox;
+  onOpen: () => void;
+  onChanged: () => void;
+}
+
+/** A task that waits for this person's answer: who it is from, where, and what they can do. */
+function WaitingRow({ task, by, inbox, title, detail, answer, onChanged, children }: Omit<TaskRowProps, "onOpen"> & { by: string; title: string; detail?: string | null; answer: { label: string; verb: "decline" | "reviewed" }; children: (busy: boolean) => ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const by = task.offered_by ?? task.created_by;
-  const from = inbox.members[task.organization_id]?.find((member) => member.account_id === by)?.name ?? by;
+  const from = nameIn(inbox, task, by);
   const channel = inbox.channels[task.channel_id];
-  const decline = () => {
+  const act = () => {
     setBusy(true);
     setProblem(null);
     void hub()
-      .actOnTask(task.id, { verb: "decline" }, once())
+      .actOnTask(task.id, { verb: answer.verb }, once())
       .catch((error: unknown) => setProblem(taskProblem(error)))
       .finally(() => {
         setBusy(false);
@@ -265,17 +280,69 @@ export function OfferRow({ task, inbox, onOpen, onChanged }: { task: TeamTask; i
       <PersonAvatar profile={undefined} account={by} name={from} size={24} />
       <div className="min-w-0 flex-1">
         <p className="flex items-start gap-1.5">
-          <span className="min-w-0 flex-1 font-medium break-words">{t("New task for you: {title}", { title: task.title })}</span>
+          <span className="min-w-0 flex-1 font-medium break-words">{title}</span>
           <time className="shrink-0 text-2xs text-muted-foreground" dateTime={task.updated_at}>{ago(task.updated_at)}</time>
         </p>
-        <p className="mt-0.5 truncate text-muted-foreground">{channel === undefined ? from : `${from}, #${channel}`}</p>
+        <p className="mt-0.5 truncate text-muted-foreground">{[from, channel === undefined ? null : `#${channel}`, detail].filter(Boolean).join(", ")}</p>
         {problem !== null ? <p role="alert" className="mt-1 text-destructive-foreground">{problem}</p> : null}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>
-          <Button size="xs" variant="ghost" disabled={busy} onClick={decline}>{t("Not now")}</Button>
+          {children(busy)}
+          <Button size="xs" variant="ghost" disabled={busy} onClick={act}>{answer.label}</Button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** A task a colleague offered. It is taken in its own window, after the text was read; "Not now" gives it back to the channel. */
+export function OfferRow({ onOpen, ...rest }: TaskRowProps) {
+  const { task } = rest;
+  return (
+    <WaitingRow {...rest} by={task.offered_by ?? task.created_by} title={t("New task for you: {title}", { title: task.title })} answer={{ label: t("Not now"), verb: "decline" }}>
+      {(busy) => <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>}
+    </WaitingRow>
+  );
+}
+
+/** Work a colleague asks this person to look at. The remarks are left on the pull request; "I looked at it" tells who asked. */
+export function ReviewRow({ onOpen, ...rest }: TaskRowProps) {
+  const { task } = rest;
+  return (
+    <WaitingRow {...rest} by={task.taken_by ?? task.created_by} title={t("Look at the work: {title}", { title: task.title })} detail={pullName(task.pull_request)} answer={{ label: t("I looked at it"), verb: "reviewed" }}>
+      {(busy) => (
+        <>
+          {task.pull_request ? (
+            <Button size="xs" disabled={busy} render={<a href={task.pull_request} target="_blank" rel="noopener noreferrer" />}>{t("Pull request")}</Button>
+          ) : null}
+          <Button size="xs" variant="outline" disabled={busy} onClick={onOpen}>{t("The task")}</Button>
+        </>
+      )}
+    </WaitingRow>
+  );
+}
+
+const NEWS_SHOWN = 5;
+
+/** What others did with this person's tasks. Nothing is asked here, so it is quiet: not counted and not heard. */
+export function News({ tasks, inbox, onOpen }: { tasks: readonly TeamTask[]; inbox: Inbox; onOpen: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? tasks : tasks.slice(0, NEWS_SHOWN);
+  return (
+    <Section title={t("News")}>
+      {shown.map((task) => {
+        const by = task.last_by ?? task.updated_by;
+        const at = task.last_at ?? task.updated_at;
+        const text = t(newsText(task)!, { name: nameIn(inbox, task, by), title: task.title });
+        return (
+          <button key={task.id} type="button" onClick={() => onOpen(task.id)} className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none phone:text-sm">
+            <PersonAvatar profile={undefined} account={by} name={nameIn(inbox, task, by)} size={20} />
+            <span className="min-w-0 flex-1 break-words text-muted-foreground">{[text, task.last_verb === "done" || task.last_verb === "review" ? pullName(task.pull_request) : null].filter(Boolean).join(", ")}</span>
+            <time className="shrink-0 text-2xs text-muted-foreground" dateTime={at}>{ago(at)}</time>
+          </button>
+        );
+      })}
+      {tasks.length > shown.length ? <FooterLink onClick={() => setAll(true)}>{t("Show all ({count})", { count: String(tasks.length) })}</FooterLink> : null}
+    </Section>
   );
 }
 

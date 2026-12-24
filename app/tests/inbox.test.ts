@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Command, HubInboxItem, TeamTask } from "@plural/client";
-import { arrivals, isAnswer, newOffers, startCommand, startItem, unseenCount, waitingItems, waitingOn } from "../src/state/inbox";
+import { arrivals, isAnswer, newOffers, newReviews, startCommand, startItem, unseenCount, waitingItems, waitingOn } from "../src/state/inbox";
 
 const item = (id: string, state: HubInboxItem["state"], more: Partial<HubInboxItem> = {}): HubInboxItem => ({
   id, organization_id: "org_1", from_account: "a_col", from_room: null, to_account: "a_me", to_room: null,
@@ -38,6 +38,8 @@ describe("the inbox", () => {
     const task = (id: string, offered_by = "a_col") => ({ id, offered_by, offered_to: "a_me" }) as TeamTask;
     expect(newOffers(null, [task("waiting")])).toEqual([]);
     expect(newOffers(new Set(["waiting"]), [task("waiting"), task("came"), task("mine", "a_me")]).map((found) => found.id)).toEqual(["came"]);
+    expect(newReviews(null, [task("waiting")])).toEqual([]);
+    expect(newReviews(new Set(["waiting"]), [task("waiting"), task("came")]).map((found) => found.id)).toEqual(["came"]);
   });
 
   it("accepts on the hub before the room gets the prompt, and not twice", async () => {

@@ -20,9 +20,9 @@ const host = (given: Partial<TaskHost> = {}): TaskHost => ({ take: async () => t
 const row = (item: TeamTask, given: Partial<TaskHost> = {}) => renderToStaticMarkup(<TaskRow task={item} people={people} host={host(given)} titleOf={(id) => (id === "first" ? "The first one" : undefined)} onOpen={() => undefined} />);
 
 test("each task is listed once, under what matters about it to this person", () => {
-  const found = sectionsOf([task("offered", { offered_to: "a_me", offered_by: "a_bob" }), task("theirs", { offered_to: "a_bob" }), task("bobs", { state: "taken", taken_by: "a_bob" }), task("mine", { state: "taken", taken_by: "a_me" }), task("review", { state: "review" }), task("idea", { state: "proposed" })], "a_me");
+  const found = sectionsOf([task("offered", { offered_to: "a_me", offered_by: "a_bob" }), task("theirs", { offered_to: "a_bob" }), task("bobs", { state: "taken", taken_by: "a_bob" }), task("mine", { state: "taken", taken_by: "a_me" }), task("review", { state: "review" }), task("asked", { state: "review", taken_by: "a_bob", reviewer: "a_me" }), task("idea", { state: "proposed" })], "a_me");
   const ids = Object.fromEntries(Object.entries(found).map(([name, list]) => [name, (list as TeamTask[]).map((item) => item.id)]));
-  expect(ids).toEqual({ offered: ["offered"], working: ["mine", "bobs"], next: ["theirs"], review: ["review"], proposed: ["idea"] });
+  expect(ids).toEqual({ offered: ["offered"], working: ["mine", "bobs"], next: ["theirs"], asked: ["asked"], review: ["review"], proposed: ["idea"] });
 });
 
 test("a section with nothing in it is not shown", () => {
@@ -43,6 +43,9 @@ test("only what the hub would do is offered", () => {
   expect(may("give_back", bobs, "a_me", true)).toBe(true);
   expect(may("decline", task("offered", { offered_to: "a_me" }), "a_me", false)).toBe(true);
   expect(may("decline", task("offered", { offered_to: "a_bob" }), "a_me", true)).toBe(false);
+  const sent = task("sent", { state: "review", taken_by: "a_bob", reviewer: "a_me" });
+  expect([may("reviewed", sent, "a_me", false), may("ask_review", sent, "a_me", true)]).toEqual([true, false]);
+  expect([may("reviewed", sent, "a_bob", true), may("ask_review", sent, "a_bob", false)]).toEqual([false, true]);
   expect(may("drop", task("bobs"), "a_me", false)).toBe(false);
   expect(may("drop", task("bobs"), "a_bob", false)).toBe(true);
   expect(may("reopen", task("done", { state: "done" }), "a_me", false)).toBe(true);

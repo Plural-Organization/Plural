@@ -111,7 +111,7 @@ export const ROUTES: readonly Route[] = [
   { ...route("GET", "/v1/hub/channels/{id}/tasks"), query: TASKS },
   route("POST", "/v1/hub/channels/{id}/tasks"),
   // What waits for this person's answer.
-  route("GET", "/v1/hub/tasks/offered"),
+  route("GET", "/v1/hub/tasks/inbox"),
   route("GET", "/v1/hub/tasks/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}/links"),

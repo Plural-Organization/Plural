@@ -2,7 +2,7 @@
 // their own prompt, so what is taken is the version on screen, with nothing in it folded or hidden (ADR 0057).
 import type { HubChannel, TeamTask } from "@plural/client";
 import { PERMISSION_LABELS } from "@plural/client";
-import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { baseOf, cloneChoice, likelyFolder, may, mayEdit, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
@@ -188,6 +188,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
                 </ul>
               </div>
             ) : null}
+            {task.state === "review" && task.reviewer != null ? <p className="mt-5 text-xs text-muted-foreground">{task.reviewer === people.me ? t("{name} asks you to look at the work", { name: personName(people, task.taken_by ?? "") }) : t("{name} is asked to look at it", { name: personName(people, task.reviewer) })}</p> : null}
             {task.pull_request ? (
               <a href={task.pull_request} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
                 <GitPullRequestIcon className="size-4" /> {t("Pull request")}
@@ -248,6 +249,11 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
               {t("Not me")}
             </Button>
           ) : null}
+          {can("reviewed") ? (
+            <Button disabled={busy !== null} onClick={() => void act({ verb: "reviewed" })}>
+              <CheckIcon /> {t("I looked at it")}
+            </Button>
+          ) : null}
           {can("give_back") && task.taken_by === people.me && busy !== "take" ? (
             <Button variant="outline" disabled={busy !== null} onClick={() => void act({ verb: "give_back" })}>
               <RotateCcwIcon /> {t("Give back")}
@@ -280,6 +286,32 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
   );
 }
 
+/** A choice of a colleague; `nobody` takes back who was chosen. */
+function PersonSub({ icon, label, people, members, chosen, nobody, onPick }: { icon: ReactNode; label: string; people: ChatPeople; members: ChatPeople["members"]; chosen: string | null | undefined; nobody: string; onPick: (account: string | null) => void }) {
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        {icon} {label}
+      </MenuSubTrigger>
+      <MenuSubPopup className="max-h-80">
+        {members.map((member) => (
+          <MenuItem key={member.account_id} onClick={() => onPick(member.account_id)}>
+            <PersonAvatar profile={people.profiles[member.account_id]} account={member.account_id} name={member.name} size={18} />
+            {member.name}
+            {chosen === member.account_id ? <CheckIcon className="ms-auto" /> : null}
+          </MenuItem>
+        ))}
+        {chosen != null ? (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={() => onPick(null)}>{nobody}</MenuItem>
+          </>
+        ) : null}
+      </MenuSubPopup>
+    </MenuSub>
+  );
+}
+
 function TaskMenu({ task, people, can, disabled, onEdit, onAct }: { task: TeamTask; people: ChatPeople; can: (verb: Parameters<typeof may>[0]) => boolean; disabled: boolean; onEdit: () => void; onAct: (choice: TaskChoice, close?: boolean) => Promise<void> }) {
   return (
     <Menu>
@@ -293,26 +325,10 @@ function TaskMenu({ task, people, can, disabled, onEdit, onAct }: { task: TeamTa
           </MenuItem>
         ) : null}
         {can("offer") ? (
-          <MenuSub>
-            <MenuSubTrigger>
-              <UserIcon /> {t("Offer to")}
-            </MenuSubTrigger>
-            <MenuSubPopup className="max-h-80">
-              {people.members.map((member) => (
-                <MenuItem key={member.account_id} onClick={() => void onAct({ verb: "offer", toAccount: member.account_id })}>
-                  <PersonAvatar profile={people.profiles[member.account_id]} account={member.account_id} name={member.name} size={18} />
-                  {member.name}
-                  {task.offered_to === member.account_id ? <CheckIcon className="ms-auto" /> : null}
-                </MenuItem>
-              ))}
-              {task.offered_to != null ? (
-                <>
-                  <MenuSeparator />
-                  <MenuItem onClick={() => void onAct({ verb: "offer", toAccount: null })}>{t("Whoever takes it")}</MenuItem>
-                </>
-              ) : null}
-            </MenuSubPopup>
-          </MenuSub>
+          <PersonSub icon={<UserIcon />} label={t("Offer to")} people={people} members={people.members} chosen={task.offered_to} nobody={t("Whoever takes it")} onPick={(toAccount) => void onAct({ verb: "offer", toAccount })} />
+        ) : null}
+        {can("ask_review") && people.members.some((member) => member.account_id !== people.me) ? (
+          <PersonSub icon={<EyeIcon />} label={t("Ask to look at it")} people={people} members={people.members.filter((member) => member.account_id !== people.me)} chosen={task.reviewer} nobody={t("Nobody")} onPick={(toAccount) => void onAct({ verb: "ask_review", toAccount })} />
         ) : null}
         {can("move") ? <MenuItem onClick={() => void onAct({ verb: "move", shelf: task.shelf === "now" ? "later" : "now" })}>{task.shelf === "now" ? t("Put by for later") : t("Do it next")}</MenuItem> : null}
         {can("give_back") && task.taken_by !== people.me ? (

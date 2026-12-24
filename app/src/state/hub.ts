@@ -3,7 +3,7 @@
 // something shows it at once while it is asked again. Of all this the desktop app writes down only which
 // organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, HubError, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom, type TeamTask } from "@plural/client";
+import { base64url, createHub, HubError, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom, type TeamTask, type TeamTaskInbox } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
 import { reason, shell, type Hosted, type SavedSession } from "~/platform";
 import { report, resolve } from "./problems";
@@ -113,6 +113,10 @@ export interface Inbox {
   sent: HubInboxItem[] | null;
   /** The tasks offered to this account and not answered yet (ADR 0057): the tasks themselves, so one that is taken by somebody else is gone from here too. */
   offers: TeamTask[];
+  /** Work this account was asked to look at, until it says that it did. */
+  reviews: TeamTask[];
+  /** What others did lately with tasks of this account's. Nothing waits for an answer here. */
+  news: TeamTask[];
   /** The names of the channels those are in. */
   channels: Record<string, string>;
 }
@@ -133,25 +137,27 @@ export async function sentList(found: { sentInbox(): Promise<HubInboxItem[] | nu
 }
 
 // Accounts whose hub has no tasks: as above.
-const noOffers = new Set<string>();
+const noTasks = new Set<string>();
+const NO_TASKS: TeamTaskInbox = { offered: [], reviews: [], news: [] };
 
-/** The tasks offered to this account; none from a hub without tasks. A failed call fails the whole read: an offer that went and came back would be told of twice. */
-export async function offeredList(found: { offeredTasks(): Promise<TeamTask[] | null> }, who: string): Promise<TeamTask[]> {
-  if (noOffers.has(who)) return [];
-  const offers = await found.offeredTasks();
-  if (offers === null) noOffers.add(who);
-  return offers ?? [];
+/** What waits for this account in tasks, and the news of them; empty from a hub without tasks. A failed call fails the whole read: an offer that went and came back would be told of twice. */
+export async function tasksOf(found: { taskInbox(): Promise<TeamTaskInbox | null> }, who: string): Promise<TeamTaskInbox> {
+  if (noTasks.has(who)) return NO_TASKS;
+  const tasks = await found.taskInbox();
+  if (tasks === null) noTasks.add(who);
+  return tasks ?? NO_TASKS;
 }
 
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
   return usePolled("inbox", who, async () => {
     const found = hub();
-    const [items, sent, offers] = await Promise.all([found.inbox(), sentList(found, who ?? ""), offeredList(found, who ?? "")]);
-    const organizations = [...new Set([...items, ...(sent ?? []), ...offers].map((item) => item.organization_id))];
+    const [items, sent, { offered: offers, reviews, news }] = await Promise.all([found.inbox(), sentList(found, who ?? ""), tasksOf(found, who ?? "")]);
+    const tasks = [...offers, ...reviews, ...news];
+    const organizations = [...new Set([...items, ...(sent ?? []), ...tasks].map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
-    const channels = (await Promise.all([...new Set(offers.map((task) => task.organization_id))].map((id) => found.channels(id)))).flat();
-    return { items, sent, offers, channels: Object.fromEntries(channels.map((channel) => [channel.id, channel.name])), members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
+    const channels = (await Promise.all([...new Set(tasks.map((task) => task.organization_id))].map((id) => found.channels(id)))).flat();
+    return { items, sent, offers: [...offers], reviews: [...reviews], news: [...news], channels: Object.fromEntries(channels.map((channel) => [channel.id, channel.name])), members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
     // Asked while the window is covered or minimised too: that is when an alert matters.
   }, true);
 }

@@ -68,6 +68,7 @@ function noteOf({ task, people, host, titleOf }: RowProps): string {
     return title === undefined ? t("Waits for another task") : t("Can be taken after “{task}”", { task: title });
   }
   if (task.state === "open" && task.offered_to != null) return task.offered_to === people.me ? t("{name} offers it to you", { name: personName(people, task.offered_by ?? task.created_by) }) : t("Offered to {name}", { name: personName(people, task.offered_to) });
+  if (task.state === "review" && task.reviewer != null) return task.reviewer === people.me ? t("{name} asks you to look at the work", { name: personName(people, task.taken_by ?? "") }) : t("{name} is asked to look at it", { name: personName(people, task.reviewer) });
   if (task.state === "done" || task.state === "dropped") return [repo, `${task.state === "done" ? t("Done") : t("Dropped")} ${ago(task.updated_at)}`].filter(Boolean).join(" · ");
   const added = task.written_by === "agent" ? t("{name} added it with an agent {time}", { name: personName(people, task.created_by), time: ago(task.created_at) }) : t("{name} added it {time}", { name: personName(people, task.created_by), time: ago(task.created_at) });
   return [repo, added].filter(Boolean).join(" · ");
@@ -133,10 +134,11 @@ function Section({ title, tasks, accent = false, row }: { title: string; tasks: 
 }
 
 export function NowList({ tasks, me, row }: { tasks: readonly TeamTask[]; me: string; row: (task: TeamTask) => ReactNode }) {
-  const { offered, working, next, review, proposed } = sectionsOf(tasks, me);
+  const { offered, asked, working, next, review, proposed } = sectionsOf(tasks, me);
   return (
     <>
       <Section title={t("Offered to you")} tasks={offered} accent row={row} />
+      <Section title={t("Waits for your review")} tasks={asked} accent row={row} />
       <Section title={t("In progress")} tasks={working} row={row} />
       <Section title={t("Up next")} tasks={next} row={row} />
       <Section title={t("In review")} tasks={review} row={row} />

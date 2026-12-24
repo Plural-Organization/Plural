@@ -18,6 +18,8 @@ from starlette.routing import Route
 
 from plural.protocol.hub import (
     TASK_ARCHIVE_DAYS,
+    TASK_NEWS_DAYS,
+    TASK_NEWS_MAX,
     Channel,
     OrgMember,
     OrgRole,
@@ -30,8 +32,8 @@ from plural.protocol.hub import (
     TeamTaskAction,
     TeamTaskCounts,
     TeamTaskCreate,
+    TeamTaskInbox,
     TeamTaskLinks,
-    TeamTaskOffers,
     TeamTaskPage,
     TeamTaskUpdate,
 )
@@ -45,6 +47,19 @@ AT_WORK = frozenset({TaskState.TAKEN, TaskState.REVIEW})
 CLOSED = frozenset({TaskState.DONE, TaskState.DROPPED})
 LISTS = ("now", "later", "done", "archived")
 
+# What its author and who took it are told of, when somebody else did it.
+NEWS = frozenset(
+    {
+        TaskVerb.TAKE,
+        TaskVerb.DECLINE,
+        TaskVerb.GIVE_BACK,
+        TaskVerb.REVIEW,
+        TaskVerb.REVIEWED,
+        TaskVerb.DONE,
+        TaskVerb.DROP,
+    }
+)
+
 # The states each verb starts from. Whether the person may is asked apart, in `_apply`.
 FROM: dict[TaskVerb, frozenset[TaskState]] = {
     TaskVerb.OPEN: frozenset({TaskState.PROPOSED}),
@@ -53,6 +68,8 @@ FROM: dict[TaskVerb, frozenset[TaskState]] = {
     TaskVerb.TAKE: frozenset({TaskState.OPEN}),
     TaskVerb.GIVE_BACK: AT_WORK,
     TaskVerb.REVIEW: frozenset({TaskState.TAKEN}),
+    TaskVerb.ASK_REVIEW: frozenset({TaskState.REVIEW}),
+    TaskVerb.REVIEWED: frozenset({TaskState.REVIEW}),
     TaskVerb.RESUME: frozenset({TaskState.REVIEW}),
     TaskVerb.DONE: AT_WORK | {TaskState.OPEN},
     TaskVerb.DROP: AT_WORK | UNTAKEN,
@@ -183,7 +200,7 @@ class Tasks:
             later=held.count("later"),
             done=held.count("done"),
             archived=held.count("archived"),
-            waiting_for_me=sum(task.offered_to == account for task in tasks),
+            waiting_for_me=sum(account in (task.offered_to, task.reviewer) for task in tasks),
         )
 
     # -- routes ----------------------------------------------------------------------------------
@@ -232,16 +249,39 @@ class Tasks:
             )
         )
 
-    async def offered(self, request: Request) -> Response:
-        """What waits for this person's answer, wherever it is, for their inbox."""
+    async def inbox(self, request: Request) -> Response:
+        """What waits for this person, and what happened to tasks of theirs, wherever they are."""
         account, _, _ = await self.hub._identity(request)
+        since = self.hub.clock() - timedelta(days=TASK_NEWS_DAYS)
         found = [
             task
             for task in self.tasks.values()
-            if task.offered_to == account and self.hub.channels[task.channel_id].archived_at is None
+            if (task.organization_id, account) in self.hub.members
+            and self.hub.channels[task.channel_id].archived_at is None
         ]
-        found.sort(key=lambda task: (task.updated_at, task.number), reverse=True)
-        return self.hub._json(TeamTaskOffers(items=tuple(self._view(t) for t in found[:100])))
+        found.sort(key=lambda task: (task.last_at or task.created_at, task.number), reverse=True)
+
+        def is_news(task: TeamTask) -> bool:
+            if task.last_at is None or task.last_at < since or task.last_verb not in NEWS:
+                return False
+            if account in (task.offered_to, task.reviewer):
+                return False
+            # Their own pull request was merged: the app closed the task for them.
+            merged = task.last_verb == TaskVerb.DONE and task.pull_request is not None
+            if task.last_by == account:
+                return merged and task.taken_by == account
+            return account in (task.created_by, task.taken_by)
+
+        def shown(tasks: Iterable[TeamTask], limit: int) -> tuple[TeamTask, ...]:
+            return tuple(self._view(task) for task in list(tasks)[:limit])
+
+        return self.hub._json(
+            TeamTaskInbox(
+                offered=shown((t for t in found if t.offered_to == account), 100),
+                reviews=shown((t for t in found if t.reviewer == account), 100),
+                news=shown(filter(is_news, found), TASK_NEWS_MAX),
+            )
+        )
 
     async def create(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -388,7 +428,12 @@ class Tasks:
             )
         self._check_person(task, member, verb)
         no_offer: dict[str, object] = {"offered_to": None, "offered_by": None}
-        free: dict[str, object] = {"taken_by": None, "room_id": None, "shelf": TaskShelf.NOW}
+        free: dict[str, object] = {
+            "taken_by": None,
+            "reviewer": None,
+            "room_id": None,
+            "shelf": TaskShelf.NOW,
+        }
         update: dict[str, object]
         match verb:
             case TaskVerb.OPEN:
@@ -417,12 +462,21 @@ class Tasks:
                 if task.repo is not None and task.branch is None and task.pull_request is None:
                     raise _error(409, "nothing_to_review", "link a branch or a pull request first")
                 update = {"state": TaskState.REVIEW}
+            case TaskVerb.ASK_REVIEW:
+                if act.to_account == account:
+                    raise _error(422, "own_work", "ask a colleague, not yourself")
+                if act.to_account is not None:
+                    self.hub._member(task.organization_id, act.to_account)
+                # Part of sending the work, which was told already.
+                return self._touched(task, account, reviewer=act.to_account)
+            case TaskVerb.REVIEWED:
+                update = {"reviewer": None}
             case TaskVerb.RESUME:
-                update = {"state": TaskState.TAKEN}
+                update = {"state": TaskState.TAKEN, "reviewer": None}
             case TaskVerb.DONE:
-                update = {**no_offer, "state": TaskState.DONE}
+                update = {**no_offer, "state": TaskState.DONE, "reviewer": None}
             case TaskVerb.DROP:
-                update = {**no_offer, "state": TaskState.DROPPED}
+                update = {**no_offer, "state": TaskState.DROPPED, "reviewer": None}
             case TaskVerb.REOPEN:
                 update = {**free, "state": TaskState.OPEN}
             case TaskVerb.MOVE:
@@ -436,7 +490,8 @@ class Tasks:
                 }
             case TaskVerb.RESTORE:
                 update = {"archived_at": None}
-        return self._touched(task, account, **update)
+        last = {"last_verb": verb, "last_by": account, "last_at": self.hub.clock()}
+        return self._touched(task, account, **update, **last)
 
     @staticmethod
     def _check_person(task: TeamTask, member: OrgMember, verb: TaskVerb) -> None:
@@ -444,7 +499,10 @@ class Tasks:
         admin = member.role in (OrgRole.OWNER, OrgRole.ADMIN)
         if verb == TaskVerb.DECLINE and task.offered_to != account:
             raise _error(403, "forbidden", "only who a task is offered to declines it")
-        if verb in (TaskVerb.REVIEW, TaskVerb.RESUME) and task.taken_by != account:
+        if verb == TaskVerb.REVIEWED and task.reviewer != account:
+            raise _error(403, "forbidden", "only who was asked to look at a task says they did")
+        own = (TaskVerb.REVIEW, TaskVerb.ASK_REVIEW, TaskVerb.RESUME)
+        if verb in own and task.taken_by != account:
             raise _error(403, "forbidden", "only who took a task does that")
         if verb == TaskVerb.GIVE_BACK and task.taken_by != account and not admin:
             raise _error(403, "forbidden", "only who took a task or an admin gives it back")
@@ -461,11 +519,14 @@ class Tasks:
             update: dict[str, object] = {}
             if task.offered_to == account:
                 update |= {"offered_to": None, "offered_by": None}
+            if task.reviewer == account:
+                update |= {"reviewer": None}
             if task.taken_by == account and task.state in AT_WORK:
                 update |= {
                     "state": TaskState.OPEN,
                     "shelf": TaskShelf.NOW,
                     "taken_by": None,
+                    "reviewer": None,
                     "room_id": None,
                 }
             if update:
@@ -480,7 +541,7 @@ class Tasks:
         return [
             Route("/v1/channels/{channel}/tasks", self.listed, methods=["GET"]),
             Route("/v1/channels/{channel}/tasks", self.create, methods=["POST"]),
-            Route("/v1/tasks/offered", self.offered, methods=["GET"]),
+            Route("/v1/tasks/inbox", self.inbox, methods=["GET"]),
             Route("/v1/tasks/{task}", self.read, methods=["GET"]),
             Route("/v1/tasks/{task}", self.update, methods=["PATCH"]),
             Route("/v1/tasks/{task}/links", self.link, methods=["PATCH"]),

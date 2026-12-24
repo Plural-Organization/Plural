@@ -41,6 +41,11 @@ def titles(hub: Hub, who: str, channel: str, query: str = "") -> list[str]:
     return [task["title"] for task in page(hub, who, channel, query)["items"]]
 
 
+def inbox(hub: Hub, who: str) -> dict[str, list[str]]:
+    shown = hub.send(who, "GET", "/v1/tasks/inbox").json()
+    return {part: [task["title"] for task in tasks] for part, tasks in shown.items()}
+
+
 def with_repo(hub: Hub, org: str, channel: str) -> None:
     path = f"/v1/orgs/{org}/channels/{channel}"
     body = {"goal": "Pay by card", "repos": [{"id": WEB, "base": "main"}]}
@@ -156,7 +161,7 @@ def test_what_is_offered_to_a_person_is_listed_until_it_is_answered() -> None:
     hub, org, channel = org_with_two()
 
     def offered(who: str) -> list[str]:
-        return [task["title"] for task in hub.send(who, "GET", "/v1/tasks/offered").json()["items"]]
+        return inbox(hub, who)["offered"]
 
     add(hub, "a_own", channel, "nobody's")
     first = add(hub, "a_own", channel, "first", offer_to="a_bob").json()
@@ -175,6 +180,67 @@ def test_what_is_offered_to_a_person_is_listed_until_it_is_answered() -> None:
     assert offered("a_bob") == ["third"]
     hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channel}")
     assert offered("a_bob") == []
+
+
+def in_review(hub: Hub, channel: str, title: str = "Refunds") -> Any:
+    task = add(hub, "a_own", channel, title).json()
+    act(hub, "a_bob", task, "take", text_version=1)
+    return act(hub, "a_bob", task, "review").json()
+
+
+def test_a_colleague_is_asked_to_look_until_they_did() -> None:
+    hub, _, channel = org_with_two()
+    task = in_review(hub, channel)
+    assert act(hub, "a_own", task, "ask_review", to_account="a_own").status_code == 403
+    mine = act(hub, "a_bob", task, "ask_review", to_account="a_bob")
+    assert (mine.status_code, code(mine)) == (422, "own_work")
+    assert act(hub, "a_bob", task, "ask_review", to_account="a_who").status_code == 404
+    asked = act(hub, "a_bob", task, "ask_review", to_account="a_own").json()
+    assert (asked["state"], asked["reviewer"], asked["last_verb"]) == ("review", "a_own", "review")
+    # It waits for them, so it is not told as news too.
+    assert inbox(hub, "a_own") == {"offered": [], "reviews": ["Refunds"], "news": []}
+    assert page(hub, "a_own", channel)["counts"]["waiting_for_me"] == 1
+    assert act(hub, "a_bob", task, "reviewed").status_code == 403
+
+    looked = act(hub, "a_own", task, "reviewed").json()
+    assert (looked["state"], looked["reviewer"], looked["last_by"]) == ("review", None, "a_own")
+    assert inbox(hub, "a_own")["reviews"] == []
+    assert inbox(hub, "a_bob")["news"] == ["Refunds"]
+    # Asked again, withdrawn, and over with the review.
+    act(hub, "a_bob", task, "ask_review", to_account="a_own")
+    act(hub, "a_bob", task, "ask_review", to_account=None)
+    assert inbox(hub, "a_own")["reviews"] == []
+    for verb in ("resume", "give_back", "done", "drop"):
+        task = in_review(hub, channel)
+        act(hub, "a_bob", task, "ask_review", to_account="a_own")
+        assert act(hub, "a_bob", task, verb).json()["reviewer"] is None, verb
+        assert inbox(hub, "a_own")["reviews"] == [], verb
+    assert code(act(hub, "a_bob", task, "ask_review", to_account="a_own")) == "bad_state"
+
+
+def test_news_is_what_others_did_with_a_task_of_mine_for_a_week() -> None:
+    hub, _, channel = org_with_two()
+    task = add(hub, "a_own", channel, "mine").json()
+    add(hub, "a_bob", channel, "of nobody's interest")
+    act(hub, "a_own", add(hub, "a_own", channel, "own").json(), "take", text_version=1)
+    assert inbox(hub, "a_own")["news"] == []
+    act(hub, "a_bob", task, "take", text_version=1)
+    assert (inbox(hub, "a_own")["news"], inbox(hub, "a_bob")["news"]) == (["mine"], [])
+    # Editing it is no news, and does not hide what was.
+    edit(hub, "a_bob", task, 1, text="more")
+    assert read(hub, "a_own", task)["last_verb"] == "take"
+    # The pull request was merged and the app closed the task: news to who took it as well.
+    link(hub, "a_bob", task, pull_request="https://github.com/acme/shop-web/pull/7")
+    act(hub, "a_bob", task, "done")
+    assert (inbox(hub, "a_own")["news"], inbox(hub, "a_bob")["news"]) == (["mine"], ["mine"])
+    hub.now += timedelta(days=8)
+    assert inbox(hub, "a_own")["news"] == []
+
+    offered = add(hub, "a_own", channel, "declined", offer_to="a_bob").json()
+    act(hub, "a_bob", offered, "decline")
+    assert inbox(hub, "a_own")["news"] == ["declined"]
+    act(hub, "a_own", offered, "offer", to_account="a_bob")
+    assert inbox(hub, "a_own")["news"] == []
 
 
 def test_a_task_waits_for_the_one_before_it_and_the_others_are_told() -> None:
@@ -272,7 +338,11 @@ def test_who_leaves_frees_their_tasks_and_offers() -> None:
     act(hub, "a_bob", taken, "take", text_version=1)
     act(hub, "a_bob", finished, "take", text_version=1)
     act(hub, "a_bob", finished, "done")
+    act(hub, "a_own", own := add(hub, "a_own", channel, "own").json(), "take", text_version=1)
+    act(hub, "a_own", own, "review")
+    act(hub, "a_own", own, "ask_review", to_account="a_bob")
     assert hub.remove("a_bob", org, "a_bob").status_code == 204
+    assert read(hub, "a_own", own)["reviewer"] is None
     freed = read(hub, "a_own", taken)
     assert (freed["state"], freed["taken_by"]) == ("open", None)
     assert read(hub, "a_own", offered)["offered_to"] is None

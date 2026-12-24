@@ -56,6 +56,28 @@ export type InboxKind = "message" | "ask" | "task" | "review" | "handoff";
  */
 export type InboxState = "new" | "seen" | "snoozed" | "accepted" | "answered" | "declined" | "done" | "withdrawn";
 /**
+ * What a person does with a task. Every one is a person's own act: none happens by a rule.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskVerb".
+ */
+export type TaskVerb =
+  | "open"
+  | "offer"
+  | "decline"
+  | "take"
+  | "give_back"
+  | "review"
+  | "ask_review"
+  | "reviewed"
+  | "resume"
+  | "done"
+  | "drop"
+  | "reopen"
+  | "move"
+  | "archive"
+  | "restore";
+/**
  * Whether a task that nobody has taken is among the few to do next, or put by.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -121,26 +143,6 @@ export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived"
  * via the `definition` "RoomVisibility".
  */
 export type RoomVisibility = "open" | "private" | "hidden";
-/**
- * What a person does with a task. Every one is a person's own act: none happens by a rule.
- *
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TaskVerb".
- */
-export type TaskVerb =
-  | "open"
-  | "offer"
-  | "decline"
-  | "take"
-  | "give_back"
-  | "review"
-  | "resume"
-  | "done"
-  | "drop"
-  | "reopen"
-  | "move"
-  | "archive"
-  | "restore";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Presence".
@@ -250,8 +252,8 @@ export interface HubSchema {
   team_task: TeamTask;
   team_task_action: TeamTaskAction;
   team_task_create: TeamTaskCreate;
+  team_task_inbox: TeamTaskInbox;
   team_task_links: TeamTaskLinks;
-  team_task_offers: TeamTaskOffers;
   team_task_page: TeamTaskPage;
   team_task_update: TeamTaskUpdate;
   topic: Topic;
@@ -2001,12 +2003,16 @@ export interface TeamTask {
   created_at: string;
   created_by: string;
   id: string;
+  last_at: string | null;
+  last_by: string | null;
+  last_verb: TaskVerb | null;
   number: number;
   offered_by: string | null;
   offered_to: string | null;
   organization_id: string;
   pull_request: string | null;
   repo: string | null;
+  reviewer: string | null;
   room_id: string | null;
   shelf: TaskShelf;
   state: TaskState;
@@ -2747,6 +2753,201 @@ export interface TeamTaskCreate {
   written_by?: "person" | "agent";
 }
 /**
+ * What a person's inbox shows of tasks, in every organization of theirs, the latest first.
+ * These are the tasks themselves: one that somebody else took is not offered here any more.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskInbox".
+ */
+export interface TeamTaskInbox {
+  /**
+   * @maxItems 20
+   */
+  news:
+    | []
+    | [TeamTask]
+    | [TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask, TeamTask]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ]
+    | [
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask,
+        TeamTask
+      ];
+  /**
+   * @maxItems 100
+   */
+  offered: TeamTask[];
+  /**
+   * @maxItems 100
+   */
+  reviews: TeamTask[];
+}
+/**
  * Where the work on a task is, said by who took it. Only the fields sent change; each clears
  * with null.
  *
@@ -2757,20 +2958,6 @@ export interface TeamTaskLinks {
   branch?: string | null;
   pull_request?: string | null;
   room_id?: string | null;
-}
-/**
- * The tasks offered to the reader and not answered yet, in every organization of theirs, the
- * one touched last first. Their inbox shows the tasks themselves: one that somebody else took, or
- * that is no longer offered, is not here any more.
- *
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TeamTaskOffers".
- */
-export interface TeamTaskOffers {
-  /**
-   * @maxItems 100
-   */
-  items: TeamTask[];
 }
 /**
  * Newest first. `counts` are of the whole channel, whatever was asked for.

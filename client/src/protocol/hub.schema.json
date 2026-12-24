@@ -5528,6 +5528,8 @@
         "take",
         "give_back",
         "review",
+        "ask_review",
+        "reviewed",
         "resume",
         "done",
         "drop",
@@ -5598,6 +5600,43 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "last_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_verb": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskVerb"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "number": {
           "minimum": 1,
           "type": "integer"
@@ -5654,6 +5693,20 @@
             {
               "maxLength": 300,
               "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
               "type": "string"
             },
             {
@@ -5763,6 +5816,10 @@
         "offered_to",
         "offered_by",
         "taken_by",
+        "reviewer",
+        "last_verb",
+        "last_by",
+        "last_at",
         "after",
         "waits_for",
         "room_id",
@@ -5939,6 +5996,38 @@
       ],
       "type": "object"
     },
+    "TeamTaskInbox": {
+      "description": "What a person's inbox shows of tasks, in every organization of theirs, the latest first.\nThese are the tasks themselves: one that somebody else took is not offered here any more.",
+      "properties": {
+        "news": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "offered": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "reviews": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "offered",
+        "reviews",
+        "news"
+      ],
+      "type": "object"
+    },
     "TeamTaskLinks": {
       "additionalProperties": false,
       "description": "Where the work on a task is, said by who took it. Only the fields sent change; each clears\nwith null.",
@@ -5984,22 +6073,6 @@
           "default": null
         }
       },
-      "type": "object"
-    },
-    "TeamTaskOffers": {
-      "description": "The tasks offered to the reader and not answered yet, in every organization of theirs, the\none touched last first. Their inbox shows the tasks themselves: one that somebody else took, or\nthat is no longer offered, is not here any more.",
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/$defs/TeamTask"
-          },
-          "maxItems": 100,
-          "type": "array"
-        }
-      },
-      "required": [
-        "items"
-      ],
       "type": "object"
     },
     "TeamTaskPage": {
@@ -6643,11 +6716,11 @@
     "team_task_create": {
       "$ref": "#/$defs/TeamTaskCreate"
     },
+    "team_task_inbox": {
+      "$ref": "#/$defs/TeamTaskInbox"
+    },
     "team_task_links": {
       "$ref": "#/$defs/TeamTaskLinks"
-    },
-    "team_task_offers": {
-      "$ref": "#/$defs/TeamTaskOffers"
     },
     "team_task_page": {
       "$ref": "#/$defs/TeamTaskPage"
@@ -6767,7 +6840,7 @@
     "team_task_links",
     "team_task_action",
     "team_task_page",
-    "team_task_offers"
+    "team_task_inbox"
   ],
   "type": "object"
 }

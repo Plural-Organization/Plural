@@ -1,8 +1,8 @@
 // Sending a task for review (ADR 0058): what is pushed is on screen before it goes, and a conflict goes to the agent.
-import type { OutgoingTask } from "@plural/client";
+import type { OrgMember, OutgoingTask } from "@plural/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { conflictPrompt, ReviewForm, reviewText, type Failure } from "../src/components/details/SendForReview";
+import { conflictPrompt, likelyReviewer, ReviewForm, reviewText, type Failure } from "../src/components/details/SendForReview";
 
 vi.mock("~/platform", () => ({ daemon: () => ({}), reason: String }));
 vi.mock("~/i18n", () => ({ t: (text: string) => text }));
@@ -12,9 +12,9 @@ vi.mock("../src/components/ui/dialog", () => {
 });
 
 const nothing = () => undefined;
-const form = (given: Partial<OutgoingTask> = {}, failure: Failure | null = null) => {
+const form = (given: Partial<OutgoingTask> = {}, failure: Failure | null = null, colleagues: OrgMember[] = []) => {
   const outgoing = { task: { title: "Refund button", pull_request: null }, branch: "plural/t1", base: "main", upstream: "origin/main", commits: ["Add refunds"], uncommitted: ["src/refund.ts"], files: "f0", opens: true, ...given } as OutgoingTask;
-  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} said="I added refunds." busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
+  return renderToStaticMarkup(<ReviewForm outgoing={outgoing} said="I added refunds." colleagues={colleagues} busy={false} failure={failure} onSend={nothing} onAsk={nothing} onClose={nothing} />);
 };
 
 test("the files that are not committed are shown before they go", () => {
@@ -32,6 +32,16 @@ test("later changes go to the pull request there is, without new words for it", 
   expect(html).toContain("Send the changes");
   expect(html).not.toContain("<textarea");
   expect(html).toContain("Add refunds");
+});
+
+test("a colleague may be asked to look: who was asked, or who looked before, unless they left", () => {
+  const asked = { title: "Refund button", pull_request: null, reviewer: "a_bob" } as OutgoingTask["task"];
+  const bob = { account_id: "a_bob", name: "Bob" } as OrgMember;
+  expect(form({ task: asked }, null, [bob])).toContain("Who should look at it: Bob");
+  expect(form({ task: asked }, null, [{ ...bob, account_id: "a_eve", name: "Eve" }])).toContain("Who should look at it: Nobody in particular");
+  expect(form({ task: asked })).not.toContain("Who should look at it");
+  expect(likelyReviewer({ ...asked, reviewer: null, last_verb: "reviewed", last_by: "a_eve" })).toBe("a_eve");
+  expect(likelyReviewer({ ...asked, reviewer: null, last_verb: "review", last_by: "a_me" })).toBe("");
 });
 
 test("a conflict is the agent's to resolve, and it does not push", () => {
