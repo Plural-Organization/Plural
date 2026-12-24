@@ -41,7 +41,7 @@ export function discardText(standing: WorktreeStanding): string {
  * has no worktree shows nothing, and is asked about once. Give it `key={room}`: a merge that ends
  * after another session was opened says nothing there.
  */
-export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; /** The agent's last answer. */ said: string; /** Shows the whole work by chapter. */ onStory: () => void; onAsk: (text: string) => void; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
+export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefresh, onReviewed, onDiscarded }: { room: string; seen: unknown; running: boolean; /** The agent's last answer. */ said: string; /** Shows the whole work by chapter. */ onStory: () => void; onAsk: (text: string) => void; onRefresh: () => Promise<void>; /** The branch whose work goes for review, not by a plain push. */ onReviewed: (branch: string) => void; onDiscarded: () => void }) {
   // Undefined until the engine has said; null for a session in a plain folder.
   const [standing, setStanding] = useState<WorktreeStanding | null | undefined>(undefined);
   const [busy, setBusy] = useState<"merge" | "discard" | null>(null);
@@ -52,6 +52,7 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
   const plain = standing === null;
   const read = (found: WorktreeStanding) => {
     setStanding(found);
+    if (found.task !== undefined) onReviewed(found.branch);
     // What was merged is said until there is something to merge again.
     if (!settled(found)) setMerged(null);
   };

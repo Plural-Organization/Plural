@@ -78,10 +78,11 @@ export const REVIEW_PROMPT = "Review the changes in this folder before they are 
 
 export function ChangesTab({ changes, running, said, onOpen, onStory, onAsk, onSessionEnded }: { changes: Changes; running: boolean; /** The agent's last answer. */ said: string; onOpen: (file: string | null, commit: string | null) => void; /** Shows the whole work by chapter. */ onStory: () => void; /** Sends a prompt to the session's agent. */ onAsk: (text: string) => void; onSessionEnded: () => void }) {
   const { repositories, active, status, error } = changes;
+  const [reviewed, setReviewed] = useState<{ room: string; branch: string } | null>(null);
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex flex-1 flex-col">
-      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} said={said} onStory={onStory} onAsk={onAsk} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
+      <WorktreeBar key={changes.room} room={changes.room} seen={status} running={running} said={said} onStory={onStory} onAsk={onAsk} onRefresh={changes.refresh} onReviewed={(branch) => setReviewed((now) => (now?.room === changes.room && now.branch === branch ? now : { room: changes.room, branch }))} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
           <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />
@@ -92,7 +93,7 @@ export function ChangesTab({ changes, running, said, onOpen, onStory, onAsk, onS
       ) : !status.repo ? (
         <NoRepository onCheck={changes.refresh} />
       ) : (
-        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} onReview={() => onAsk(REVIEW_PROMPT)} />
+        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} sent={reviewed?.room === changes.room && reviewed.branch === status.branch} running={running} onOpen={onOpen} onReview={() => onAsk(REVIEW_PROMPT)} />
       )}
     </div>
   );
@@ -113,7 +114,7 @@ function NoRepository({ onCheck }: { onCheck: () => Promise<void> }) {
   );
 }
 
-function RepositoryChanges({ changes, active, status, running, onOpen, onReview }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onReview: () => void }) {
+function RepositoryChanges({ changes, active, status, sent, running, onOpen, onReview }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; /** This branch is pushed by "Send for review" above. */ sent: boolean; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onReview: () => void }) {
   const { room, error, failure, loading, busy, act, view, setView } = changes;
   const repo = active.path;
   const draft = `${room}/${repo}`;
@@ -139,7 +140,7 @@ function RepositoryChanges({ changes, active, status, running, onOpen, onReview 
   // A merge whose conflicts all went this branch's way changes no file, and is still a commit to make.
   const canCommit = busy === null && message.trim() !== "" && conflicts === 0 && operation?.kind !== "rebase" && (files.length > 0 || operation !== null);
   const unpublished = status.upstream === null && status.remote && status.hasHead;
-  const canPush = status.branch !== null && status.behind === 0 && (status.ahead > 0 || unpublished);
+  const canPush = !sent && status.branch !== null && status.behind === 0 && (status.ahead > 0 || unpublished);
   // One main button at the bottom: with nothing to commit, that is sending what is committed already.
   const pushNext = canPush && files.length === 0 && operation === null;
   const push = () => void act("push", () => shell().gitPush(room, repo));
