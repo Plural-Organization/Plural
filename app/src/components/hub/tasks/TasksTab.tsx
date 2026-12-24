@@ -17,7 +17,7 @@ import { Spinner } from "../../ui/spinner";
 import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
-import { once, personName, Pick, StateMark, taskProblem } from "./parts";
+import { addedText, once, personName, Pick, StateMark, taskProblem } from "./parts";
 import type { PrepareHost } from "./PrepareTask";
 import { ProjectDialog } from "./ProjectDialog";
 import { TaskDialog } from "./TaskDialog";
@@ -73,7 +73,7 @@ function noteOf({ task, people, host, titleOf }: RowProps): string {
   if (task.state === "open" && task.offered_to != null) return task.offered_to === people.me ? t("{name} offers it to you", { name: personName(people, task.offered_by ?? task.created_by) }) : t("Offered to {name}", { name: personName(people, task.offered_to) });
   if (task.state === "review" && task.reviewer != null) return task.reviewer === people.me ? t("{name} asks you to look at the work", { name: personName(people, task.taken_by ?? "") }) : t("{name} is asked to look at it", { name: personName(people, task.reviewer) });
   if (task.state === "done" || task.state === "dropped") return [repo, `${task.state === "done" ? t("Done") : t("Dropped")} ${ago(task.updated_at)}`].filter(Boolean).join(" · ");
-  const added = task.written_by === "agent" ? t("{name} added it with an agent {time}", { name: personName(people, task.created_by), time: ago(task.created_at) }) : t("{name} added it {time}", { name: personName(people, task.created_by), time: ago(task.created_at) });
+  const added = addedText(task, people);
   return [repo, added].filter(Boolean).join(" · ");
 }
 

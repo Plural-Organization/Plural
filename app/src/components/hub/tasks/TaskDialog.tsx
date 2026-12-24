@@ -17,7 +17,7 @@ import { Spinner } from "../../ui/spinner";
 import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
-import { once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
+import { addedText, once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
 import type { TaskHost } from "./TasksTab";
 
 const MODE_NOTES: Record<TaskMode, string> = {
@@ -152,7 +152,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
   const who =
     task.state === "taken" || task.state === "review" ? { account: task.taken_by ?? task.updated_by, text: task.state === "taken" ? t("{name} is working on it", { name: personName(people, task.taken_by ?? "") }) : t("{name} sent it for review", { name: personName(people, task.taken_by ?? "") }) }
     : task.offered_to != null && task.offered_by != null ? { account: task.offered_by, text: task.offered_to === people.me ? t("{name} offers it to you", { name: personName(people, task.offered_by) }) : t("{name} offers it to {other}", { name: personName(people, task.offered_by), other: personName(people, task.offered_to) }) }
-    : { account: task.created_by, text: task.written_by === "agent" ? t("{name} added it with an agent {time}", { name: personName(people, task.created_by), time: ago(task.created_at) }) : t("{name} added it {time}", { name: personName(people, task.created_by), time: ago(task.created_at) }) };
+    : { account: task.created_by, text: addedText(task, people) };
 
   return (
     <Dialog open onOpenChange={(open) => !open && busy !== "take" && onClose()}>

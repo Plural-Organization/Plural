@@ -55,6 +55,12 @@ test("only what the hub would do is offered", () => {
   expect(may("restore", archived, "a_me", false)).toBe(true);
 });
 
+test("a row says who added the task, and through which assistant", () => {
+  expect(row(task("own"))).toContain("Bob added it ");
+  expect(row(task("agent", { written_by: "agent" }))).toContain("Bob added it with an agent");
+  expect(row(task("claude", { written_by: "agent", via: "Claude" }))).toContain("Bob added it from Claude");
+});
+
 test("a row offers to take a free task, and says what one that waits is waiting for", () => {
   expect(row(task("free"))).toContain(">Take</button>");
   const waits = row(task("second", { waits_for: ["first"] }));

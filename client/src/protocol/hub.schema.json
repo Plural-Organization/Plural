@@ -5863,6 +5863,18 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "via": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "waits_for": {
           "default": [],
           "items": {
@@ -5895,6 +5907,7 @@
         "shelf",
         "created_by",
         "written_by",
+        "via",
         "text_by",
         "offered_to",
         "offered_by",

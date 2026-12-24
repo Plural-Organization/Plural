@@ -8,12 +8,20 @@ import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
+import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { nameOf } from "../people";
 
 export const once = (): string => crypto.randomUUID();
 
 export const personName = (people: ChatPeople, account: string): string => nameOf(account, people.members, people.profiles);
+
+/** Who added a task and how: by hand, with their agent, or from an assistant outside Plural. */
+export function addedText(task: TeamTask, people: ChatPeople): string {
+  const said = { name: personName(people, task.created_by), time: ago(task.created_at) };
+  if (task.via != null) return t("{name} added it from {app} {time}", { ...said, app: task.via });
+  return task.written_by === "agent" ? t("{name} added it with an agent {time}", said) : t("{name} added it {time}", said);
+}
 
 /** Words a person is to read before an agent or a team gets them: a character that would not be seen stands as its code. */
 export function Words({ text }: { text: string }) {

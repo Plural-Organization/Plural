@@ -2024,6 +2024,7 @@ export interface TeamTask {
   title: string;
   updated_at: string;
   updated_by: string;
+  via: string | null;
   waits_for: string[];
   written_by: "person" | "agent";
 }

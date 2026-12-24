@@ -742,6 +742,9 @@ class TeamTask(Model):
     created_by: ResourceId
     # Who wrote the words: "agent" also when a person asked for them and sent them.
     written_by: Literal["person", "agent"] = "person"
+    # The assistant outside Plural its author added it from (Claude, ChatGPT), as the app calls
+    # itself. The hub says it; nobody who creates a task can.
+    via: str | None = Field(default=None, max_length=60)
     text_by: ResourceId
     offered_to: ResourceId | None = None
     offered_by: ResourceId | None = None
