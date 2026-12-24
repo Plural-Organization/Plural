@@ -607,9 +607,11 @@ export function App() {
   // The inbox spans organizations; the open one's events say at once that something came (ADR 0026).
   const inbox = useInbox(who);
   const inboxAt = useChat(chat, (state) => state.inboxAt);
+  // A task may have been offered to this person, or be taken by another.
+  const tasksAt = useChat(chat, (state) => state.tasksAt);
   useEffect(() => {
-    if (inboxAt) inbox.refresh();
-  }, [inboxAt]);
+    if (inboxAt || tasksAt) inbox.refresh();
+  }, [inboxAt, tasksAt]);
   // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
   const [bellOpen, setBellOpen] = useState(false);
   const [bellTab, setBellTab] = useState<BellTab>("work");
@@ -619,7 +621,7 @@ export function App() {
     setBellTab("work");
     setBellOpen(true);
   };
-  useInboxAlerts(inbox.data, openWork);
+  useInboxAlerts(inbox.data, openWork, (id) => showTaskNow.current(id));
   useRuleRunner(inbox.data, openWork);
   // Mentions and direct messages are heard like the inbox: a sound, and a system alert that opens the chat.
   const pingNames = useRef({ members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] });
@@ -1223,7 +1225,7 @@ export function App() {
           <TitleActivity
             cards={cards}
             onOpen={openCard}
-            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem }}
+            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem, onTask: openTask }}
           />
         }
       />

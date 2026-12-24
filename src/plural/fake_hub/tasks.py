@@ -31,6 +31,7 @@ from plural.protocol.hub import (
     TeamTaskCounts,
     TeamTaskCreate,
     TeamTaskLinks,
+    TeamTaskOffers,
     TeamTaskPage,
     TeamTaskUpdate,
 )
@@ -230,6 +231,17 @@ class Tasks:
                 next_cursor=str(shown[-1].number) if len(rest) > limit else None,
             )
         )
+
+    async def offered(self, request: Request) -> Response:
+        """What waits for this person's answer, wherever it is, for their inbox."""
+        account, _, _ = await self.hub._identity(request)
+        found = [
+            task
+            for task in self.tasks.values()
+            if task.offered_to == account and self.hub.channels[task.channel_id].archived_at is None
+        ]
+        found.sort(key=lambda task: (task.updated_at, task.number), reverse=True)
+        return self.hub._json(TeamTaskOffers(items=tuple(self._view(t) for t in found[:100])))
 
     async def create(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -468,6 +480,7 @@ class Tasks:
         return [
             Route("/v1/channels/{channel}/tasks", self.listed, methods=["GET"]),
             Route("/v1/channels/{channel}/tasks", self.create, methods=["POST"]),
+            Route("/v1/tasks/offered", self.offered, methods=["GET"]),
             Route("/v1/tasks/{task}", self.read, methods=["GET"]),
             Route("/v1/tasks/{task}", self.update, methods=["PATCH"]),
             Route("/v1/tasks/{task}/links", self.link, methods=["PATCH"]),

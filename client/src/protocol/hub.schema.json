@@ -5986,6 +5986,22 @@
       },
       "type": "object"
     },
+    "TeamTaskOffers": {
+      "description": "The tasks offered to the reader and not answered yet, in every organization of theirs, the\none touched last first. Their inbox shows the tasks themselves: one that somebody else took, or\nthat is no longer offered, is not here any more.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "TeamTaskPage": {
       "description": "Newest first. `counts` are of the whole channel, whatever was asked for.",
       "properties": {
@@ -6630,6 +6646,9 @@
     "team_task_links": {
       "$ref": "#/$defs/TeamTaskLinks"
     },
+    "team_task_offers": {
+      "$ref": "#/$defs/TeamTaskOffers"
+    },
     "team_task_page": {
       "$ref": "#/$defs/TeamTaskPage"
     },
@@ -6747,7 +6766,8 @@
     "team_task_update",
     "team_task_links",
     "team_task_action",
-    "team_task_page"
+    "team_task_page",
+    "team_task_offers"
   ],
   "type": "object"
 }

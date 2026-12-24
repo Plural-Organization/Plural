@@ -251,6 +251,7 @@ export interface HubSchema {
   team_task_action: TeamTaskAction;
   team_task_create: TeamTaskCreate;
   team_task_links: TeamTaskLinks;
+  team_task_offers: TeamTaskOffers;
   team_task_page: TeamTaskPage;
   team_task_update: TeamTaskUpdate;
   topic: Topic;
@@ -2756,6 +2757,20 @@ export interface TeamTaskLinks {
   branch?: string | null;
   pull_request?: string | null;
   room_id?: string | null;
+}
+/**
+ * The tasks offered to the reader and not answered yet, in every organization of theirs, the
+ * one touched last first. Their inbox shows the tasks themselves: one that somebody else took, or
+ * that is no longer offered, is not here any more.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamTaskOffers".
+ */
+export interface TeamTaskOffers {
+  /**
+   * @maxItems 100
+   */
+  items: TeamTask[];
 }
 /**
  * Newest first. `counts` are of the whole channel, whatever was asked for.

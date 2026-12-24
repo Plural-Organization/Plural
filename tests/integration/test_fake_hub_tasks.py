@@ -152,6 +152,31 @@ def test_an_offer_goes_to_now_and_a_refusal_to_later() -> None:
     assert act(hub, "a_own", task, "take", text_version=1).json()["offered_to"] is None
 
 
+def test_what_is_offered_to_a_person_is_listed_until_it_is_answered() -> None:
+    hub, org, channel = org_with_two()
+
+    def offered(who: str) -> list[str]:
+        return [task["title"] for task in hub.send(who, "GET", "/v1/tasks/offered").json()["items"]]
+
+    add(hub, "a_own", channel, "nobody's")
+    first = add(hub, "a_own", channel, "first", offer_to="a_bob").json()
+    second = add(hub, "a_own", channel, "second", offer_to="a_bob").json()
+    third = add(hub, "a_own", channel, "third", offer_to="a_bob").json()
+    assert offered("a_bob") == ["third", "second", "first"]
+    assert offered("a_own") == []
+    # Declined, taken by another, and withdrawn: each is gone.
+    act(hub, "a_bob", first, "decline")
+    act(hub, "a_own", second, "take", text_version=1)
+    assert offered("a_bob") == ["third"]
+    act(hub, "a_own", third, "offer", to_account=None)
+    assert offered("a_bob") == []
+
+    act(hub, "a_own", third, "offer", to_account="a_bob")
+    assert offered("a_bob") == ["third"]
+    hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channel}")
+    assert offered("a_bob") == []
+
+
 def test_a_task_waits_for_the_one_before_it_and_the_others_are_told() -> None:
     hub, org, channel = org_with_two()
     first = add(hub, "a_own", channel, "Webhook").json()

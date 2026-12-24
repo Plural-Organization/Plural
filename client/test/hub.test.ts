@@ -234,6 +234,14 @@ describe("Hub fetch transport", () => {
     expect([error.status, error.code]).toEqual([0, "unreachable"]);
   });
 
+  it("lists the tasks offered to the caller, and none on a hub that cannot", async () => {
+    const listing = recording(() => ({ status: 200, body: { items: [{ id: "tsk_1" }] } }));
+    expect(await listing.hub.offeredTasks()).toEqual([{ id: "tsk_1" }]);
+    expect(listing.sent).toEqual([{ method: "GET", path: "/v1/tasks/offered" }]);
+    expect(await recording(() => ({ status: 404, body: {} })).hub.offeredTasks()).toBeNull();
+    await expect(recording(() => ({ status: 502, body: {} })).hub.offeredTasks()).rejects.toThrow();
+  });
+
   it("maps a channel's tasks to the v1 contract", async () => {
     const { sent, hub } = recording();
     await hub.updateChannel("org_1", "ch_1", { goal: null, repos: [{ id: "github.com/acme/web", base: "main" }] });

@@ -115,6 +115,7 @@ export type {
   TaskState,
   TeamTask,
   TeamTaskCounts,
+  TeamTaskOffers,
   TeamTaskPage,
 } from "../protocol/hub";
 

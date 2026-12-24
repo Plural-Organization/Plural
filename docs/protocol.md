@@ -40,7 +40,8 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
 - `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
 - `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
-  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below).
+  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
+- `GET /v1/tasks/offered` — the tasks offered to the caller and not answered yet, in every organization.
 
 Organization rules:
 
@@ -81,6 +82,9 @@ the public fake only so far:
   `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
   `counts` are of the whole channel.
 - When a member leaves, what they had taken is open again.
+- `GET /v1/tasks/offered` answers `items`, at most 100, the one touched last first, archived channels left
+  out. The inbox shows these tasks themselves, not inbox items: one that somebody else took, or that is no
+  longer offered, leaves it by itself. A hub without the route (404 or 405) offers nothing there.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
   optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and

@@ -5,7 +5,7 @@
 // whole command can be read, and a colleague's task opens in a panel of its own.
 import { useEffect, useState, type ReactNode } from "react";
 import { BellIcon, CheckIcon, ClockIcon, InboxIcon, UsersIcon } from "lucide-react";
-import type { HubInboxItem, InboxChoice } from "@plural/client";
+import type { HubInboxItem, InboxChoice, TeamTask } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { hub, type Inbox } from "~/state/hub";
@@ -14,6 +14,7 @@ import { activeSessions, isWorking, type Card } from "~/state/mission";
 import { useInboxRules } from "~/state/inboxRules";
 import { waitingItems } from "~/state/missionBridge";
 import { PersonAvatar } from "./hub/people";
+import { taskProblem } from "./hub/tasks/parts";
 import { Button } from "./ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
@@ -37,6 +38,8 @@ export interface Bell {
   onInboxChanged: () => void;
   /** Opens a colleague's item in the side panel, where it can be put to work; null opens the rules for senders. */
   onItem: (id: string | null) => void;
+  /** Opens a task offered to this person, in its channel, where the whole text is read before it is taken. */
+  onTask: (id: string) => void;
 }
 
 export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Card) => void; bell: Bell }) {
@@ -96,8 +99,11 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
   const rules = useInboxRules().length;
   // What this person sent and still waits on; the panel lists it, with Withdraw, even when nothing came in.
   const followed = bell.inbox === null || bell.inbox.sent === null ? 0 : waitingOn(bell.inbox.sent).length;
-  const work = blocking.length + sent.length;
-  const fresh = blocking.length + unseen;
+  const offers = bell.inbox?.offers ?? [];
+  const work = blocking.length + sent.length + offers.length;
+  // An offer counts until it is answered: seeing it is not an answer.
+  const waits = blocking.length + offers.length;
+  const fresh = waits + unseen;
   const label = fresh === 0 ? t("Nothing new for you") : t("{count} waiting for you", { count: String(fresh) });
 
   // Seeing the Work tab is seeing what colleagues sent; it starts nothing (ADR 0026).
@@ -117,13 +123,13 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
       }}
     >
       <PopoverTrigger
-        render={<Button size="xs" variant="ghost-muted" className={cn("relative", blocking.length > 0 && "bg-attention/15 text-attention-foreground")} />}
+        render={<Button size="xs" variant="ghost-muted" className={cn("relative", waits > 0 && "bg-attention/15 text-attention-foreground")} />}
         title={label}
         aria-label={label}
       >
         <InboxIcon />
-        {blocking.length > 0 ? <span className="tabular-nums">{fresh}</span> : null}
-        {blocking.length === 0 && fresh > 0 ? <span aria-hidden className="absolute end-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar" /> : null}
+        {waits > 0 ? <span className="tabular-nums">{fresh}</span> : null}
+        {waits === 0 && fresh > 0 ? <span aria-hidden className="absolute end-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar" /> : null}
       </PopoverTrigger>
       <PopoverPopup className="w-96 phone:w-[calc(100vw-1rem)]" aria-label={t("Notifications")}>
         <Tabs value={bell.tab} onValueChange={(value) => bell.onTab(value as BellTab)} className="flex min-h-0 flex-col">
@@ -131,13 +137,20 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
             <TabsList>
               <TabsTab value="work">
                 {t("Work")}
-                {work > 0 ? <Count n={work} warn={blocking.length > 0} /> : null}
+                {work > 0 ? <Count n={work} warn={waits > 0} /> : null}
               </TabsTab>
               <TabsTab value="people">{t("People")}</TabsTab>
             </TabsList>
           </div>
           <TabsPanel value="work" className="max-h-[min(32rem,70vh)] overflow-y-auto p-1">
             {work === 0 ? <Empty icon={<InboxIcon />} text={t("Nothing waiting for you")} /> : null}
+            {offers.length > 0 && bell.inbox !== null ? (
+              <Section title={t("For you")}>
+                {offers.map((task) => (
+                  <OfferRow key={task.id} task={task} inbox={bell.inbox!} onOpen={() => { bell.onOpenChange(false); bell.onTask(task.id); }} onChanged={bell.onInboxChanged} />
+                ))}
+              </Section>
+            ) : null}
             {blocking.length > 0 ? (
               <Section title={t("Your sessions wait")}>
                 {blocking.map((item) => (
@@ -217,6 +230,43 @@ function FooterLink({ onClick, children }: { onClick: () => void; children: Reac
     <button type="button" onClick={onClick} className="flex w-full items-center rounded-lg px-2 py-2 text-start text-2xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:bg-foreground/5 focus-visible:outline-none">
       {children}
     </button>
+  );
+}
+
+/** A task a colleague offered. It is taken in its own window, after the text was read; "Not now" gives it back to the channel. */
+export function OfferRow({ task, inbox, onOpen, onChanged }: { task: TeamTask; inbox: Inbox; onOpen: () => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const by = task.offered_by ?? task.created_by;
+  const from = inbox.members[task.organization_id]?.find((member) => member.account_id === by)?.name ?? by;
+  const channel = inbox.channels[task.channel_id];
+  const decline = () => {
+    setBusy(true);
+    setProblem(null);
+    void hub()
+      .actOnTask(task.id, { verb: "decline" }, once())
+      .catch((error: unknown) => setProblem(taskProblem(error)))
+      .finally(() => {
+        setBusy(false);
+        onChanged();
+      });
+  };
+  return (
+    <div className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-xs phone:text-sm">
+      <PersonAvatar profile={undefined} account={by} name={from} size={24} />
+      <div className="min-w-0 flex-1">
+        <p className="flex items-start gap-1.5">
+          <span className="min-w-0 flex-1 font-medium break-words">{t("New task for you: {title}", { title: task.title })}</span>
+          <time className="shrink-0 text-2xs text-muted-foreground" dateTime={task.updated_at}>{ago(task.updated_at)}</time>
+        </p>
+        <p className="mt-0.5 truncate text-muted-foreground">{channel === undefined ? from : `${from}, #${channel}`}</p>
+        {problem !== null ? <p role="alert" className="mt-1 text-destructive-foreground">{problem}</p> : null}
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>
+          <Button size="xs" variant="ghost" disabled={busy} onClick={decline}>{t("Not now")}</Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

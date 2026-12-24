@@ -856,6 +856,14 @@ class TeamTaskPage(Model):
     next_cursor: Cursor | None = None
 
 
+class TeamTaskOffers(Model):
+    """The tasks offered to the reader and not answered yet, in every organization of theirs, the
+    one touched last first. Their inbox shows the tasks themselves: one that somebody else took, or
+    that is no longer offered, is not here any more."""
+
+    items: tuple[TeamTask, ...] = Field(max_length=100)
+
+
 class HubProblemDetail(Model):
     code: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=500)
@@ -1846,3 +1854,4 @@ class HubContract(BaseModel):
     team_task_links: TeamTaskLinks
     team_task_action: TeamTaskAction
     team_task_page: TeamTaskPage
+    team_task_offers: TeamTaskOffers

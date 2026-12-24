@@ -52,6 +52,7 @@ import type {
   TaskShelf,
   TeamTask,
   TeamTaskAction,
+  TeamTaskOffers,
   TeamTaskPage,
 } from "../protocol/hub";
 import { HubError, type HubReply, type HubRequest, type HubTransport } from "./transport";
@@ -1004,6 +1005,16 @@ export function createHub(transport: HubTransport) {
       if (asked.cursor) params.set("cursor", asked.cursor);
       if (asked.limit !== undefined) params.set("limit", String(asked.limit));
       return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/tasks?${params}` });
+    },
+
+    /** The tasks offered to the caller and not answered yet, in every organization; null from a hub that cannot say. */
+    async offeredTasks(): Promise<TeamTask[] | null> {
+      try {
+        return [...(await answer<TeamTaskOffers>(transport, { method: "GET", path: "/v1/tasks/offered" })).items];
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
     },
 
     task(task: string): Promise<TeamTask> {
