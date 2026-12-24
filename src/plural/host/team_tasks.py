@@ -170,8 +170,11 @@ class HubTasks(HubChannels):
         )
 
     async def _person(self, place: Place, name: str) -> str:
+        return await self._member(place.channel.organization_id, name, place.organization)
+
+    async def _member(self, organization: str, name: str, called: str = "the organization") -> str:
         wanted = name.strip().removeprefix("@")
-        path = f"/v1/orgs/{place.channel.organization_id}/members"
+        path = f"/v1/orgs/{organization}/members"
         found = {
             member.account_id
             for page in await self.pages(path, OrgMemberPage)
@@ -181,7 +184,7 @@ class HubTasks(HubChannels):
         if len(found) == 1:
             return found.pop()
         how = "more than one person" if found else "nobody"
-        raise TasksUnavailable(f"{how} in {place.organization} is called {name}")
+        raise TasksUnavailable(f"{how} in {called} is called {name}")
 
     async def _earlier(self, channel: str, name: str) -> str:
         """The id of a task by its number, which the hub also finds inside other texts."""

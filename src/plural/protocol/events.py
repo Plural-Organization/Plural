@@ -9,6 +9,7 @@ from plural.protocol.models import (
     AccessRequestView,
     AdmissionMode,
     AgentView,
+    AppPlace,
     ApprovalDecision,
     ApprovalView,
     AskKind,
@@ -396,6 +397,18 @@ class PreviewOpened(TransientEvent):
     type: Literal["preview.opened"] = "preview.opened"
     preview_id: str
     path: str
+
+
+class AppAsked(TransientEvent):
+    """The agent asks the host's own app to open a part of itself (ADR 0063), sent only to the
+    host. It is not logged, and changes nothing by itself."""
+
+    type: Literal["app.asked"] = "app.asked"
+    place: AppPlace
+    # A path in the workspace, or the id of a task, a file or a channel, as `place` says.
+    target: str | None = None
+    # Of the channel that `target` is.
+    organization: str | None = None
 
 
 class AttachmentData(TransientEvent):
@@ -812,6 +825,7 @@ Event = Annotated[
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

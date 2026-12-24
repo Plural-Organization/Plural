@@ -580,6 +580,32 @@ class BoardView(Model):
     strokes: tuple[BoardStroke, ...] = ()
 
 
+class AppPlace(StrEnum):
+    """A part of the app the agent opens for the host (ADR 0063)."""
+
+    TERMINAL = "terminal"
+    PREVIEW = "preview"
+    BOARD = "board"
+    CHANGES = "changes"
+    CHAPTERS = "chapters"
+    REVIEW = "review"
+    TRACE = "trace"
+    PEOPLE = "people"
+    INVITE = "invite"
+    CONNECTORS = "connectors"
+    SKILLS = "skills"
+    RULES = "rules"
+    FILE = "file"
+    TASK = "task"
+    TASKS = "tasks"
+    TEAM_FILE = "team_file"
+    TEAM_FILES = "team_files"
+    CONTEXT = "context"
+    CHAT = "chat"
+    INBOX = "inbox"
+    SETTINGS = "settings"
+
+
 class CursorSurface(StrEnum):
     BOARD = "board"
     # A site the agent wrote, shown in the canvas: x runs across its width and y down the page, both

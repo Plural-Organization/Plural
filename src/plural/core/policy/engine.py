@@ -124,7 +124,27 @@ STANDING: Final[Mapping[str, str]] = {
     "task_create": "the whole channel will read it as the host's own",
     "task_attach": "the whole channel will open it as the host's own",
     "file_send": "the whole channel will open it as the host's own",
+    "task_change": "the whole channel will see it as the host's own act",
+    "file_note": "the whole channel will read it as the host's own",
+    "channel_send": "the whole channel will read it as the host's own",
+    "inbox_answer": "a colleague will read it as the host's own",
 }
+# The host's own inbox and screen, and what is done in their name by a word: a guest's words never
+# reach these, not even with the host's yes, in any mode or with any trust.
+HOST_OWN: frozenset[str] = frozenset(
+    {
+        "open_in_plural",
+        "inbox_list",
+        "inbox_answer",
+        "task_change",
+        "file_note",
+        "channel_send",
+    }
+)
+HOST_OWN_REFUSED: Final = (
+    "only a run the host started may do this: it is the host's own inbox, screen or name in a "
+    "channel. Say so, and the host can ask for it"
+)
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.
 HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
@@ -163,6 +183,8 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="connects a server to this computer")
+    if invocation.name in HOST_OWN and is_guest_originated(provenance):
+        return Decision(action=PolicyAction.DENY, reason=HOST_OWN_REFUSED)
     # Only bash runs its subject: a sub-agent's or a teammate's task is prose that may speak of it.
     if invocation.name == "bash" and (harm := destroys(invocation.subject)) is not None:
         # Like a protected file: no mode, rule or trust carries it past the host. No pattern is

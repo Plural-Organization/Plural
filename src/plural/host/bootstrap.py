@@ -29,6 +29,7 @@ from plural.agent.tools.core.bash import Shells, read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
+from plural.agent.tools.extra.app_open import OpenInPluralTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
@@ -39,12 +40,14 @@ from plural.agent.tools.extra.org_context import (
     ContextReadTool,
     ContextSearchTool,
 )
+from plural.agent.tools.extra.own_inbox import InboxAnswerTool, InboxListTool
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.extra.steps import StepsTool
+from plural.agent.tools.extra.team_acts import ChannelSendTool, FileNoteTool, TaskChangeTool
 from plural.agent.tools.extra.team_files import (
     FileListTool,
     FileReadTool,
@@ -59,6 +62,7 @@ from plural.daemon.confirm import SystemConfirm
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
+from plural.host.app_desk import AppWindow
 from plural.host.approval_registry import ApprovalRegistry
 from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
@@ -92,6 +96,7 @@ from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.open_work import still_open
 from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
+from plural.host.own_inbox import HubInbox
 from plural.host.people_desk import InboxPeople
 from plural.host.plugins import PluginHost
 from plural.host.policy_gate import HostPolicyGate
@@ -107,6 +112,7 @@ from plural.host.repo import git_branch, repo_facts
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator, wait_until
+from plural.host.team_acts import HubActs
 from plural.host.team_files import HubFiles
 from plural.host.team_tasks import HubTasks
 from plural.host.transport.direct import DirectTransport
@@ -600,6 +606,15 @@ async def _assemble(
     tools.register(FileSendTool(team_files, redactor.redact), exposure=near)
     tools.register(FileListTool(team_files), exposure=Exposure.DEFERRED)
     tools.register(FileSaveTool(team_files), exposure=Exposure.DEFERRED)
+    # What else a person does in Plural, by asking for it in their own words (ADR 0063).
+    team_acts = HubActs(hub_client, lambda: _repo_id(workspace.root), own=lambda: _task_of(store))
+    window = AppWindow(inbox, team_acts, workspace, lambda: _task_of(store))
+    tools.register(OpenInPluralTool(window))
+    for tool in (TaskChangeTool(team_acts), FileNoteTool(team_acts), ChannelSendTool(team_acts)):
+        tools.register(tool, exposure=Exposure.DEFERRED)
+    own_inbox = HubInbox(hub_client, lambda: actor.state)
+    for tool in (InboxListTool(own_inbox), InboxAnswerTool(own_inbox)):
+        tools.register(tool, exposure=Exposure.DEFERRED)
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
     # ...and the team chat of that channel, so a short request can be read in its light.
@@ -774,6 +789,7 @@ async def _assemble(
         org_context.follow(lambda: presence.channel)
         team_tasks.follow(lambda: presence.channel)
         team_files.follow(lambda: presence.channel)
+        team_acts.follow(lambda: presence.channel)
         if channel_chat is not None:
             channel_chat.follow(lambda: presence.channel)
         if connectors is not None:

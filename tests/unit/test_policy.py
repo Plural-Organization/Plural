@@ -15,7 +15,7 @@ from plural.core.policy.engine import (
     run_limit,
 )
 from plural.core.policy.rules import PolicyAction, Rule, RuleSet
-from plural.core.provenance import direct, from_proposal
+from plural.core.provenance import direct, from_inbox, from_proposal
 from plural.protocol.models import PermissionMode, Role, ToolRisk, Usage
 
 HOST = direct("p_host", Role.HOST)
@@ -298,3 +298,22 @@ def test_an_address_that_is_not_a_plain_site_is_remembered_as_it_is() -> None:
     assert remembered("https://a.dev") == ("https://a.dev", "https://a.dev/*")
     for url in ("https://*.dev/a", "https://me@a.dev/b", "https://[::1]/a"):
         assert remembered(url) == (url,)
+
+
+@pytest.mark.parametrize("mode", [PermissionMode.AUTO, PermissionMode.DANGER])
+def test_what_is_the_hosts_own_is_never_done_by_a_guests_words(mode: PermissionMode) -> None:
+    sent = ("task_change", "file_note", "channel_send", "inbox_answer")
+    shown = ("open_in_plural", "inbox_list")
+    for name in (*sent, *shown):
+        risk = ToolRisk.EXEC if name in sent else ToolRisk.READ
+        call = ToolInvocation(name=name, risk=risk, subject="x")
+        policy = Policy(mode=mode, trusted=frozenset({"p_vlad"}))
+        host = evaluate(policy, call, direct("p_host", Role.HOST))
+        assert host.action is (PolicyAction.ASK if name in sent else PolicyAction.ALLOW)
+        assert host.destructive is (name in sent)
+        for guest in (
+            direct("p_vlad", Role.PARTICIPANT),
+            from_proposal("p_vlad", Role.PARTICIPANT),
+            from_inbox("a_bob", Role.PARTICIPANT),
+        ):
+            assert evaluate(policy, call, guest).action is PolicyAction.DENY
