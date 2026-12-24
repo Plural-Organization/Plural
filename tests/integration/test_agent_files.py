@@ -143,4 +143,4 @@ def test_the_card_says_where_the_file_goes(tmp_path: Path) -> None:
     tool = FileSendTool(Session(tmp_path).desk)
     assert tool.prepare({"path": "a.md", "channel": "#x"}).subject == "#x: a.md"
     named = tool.prepare({"path": "a.md", "file": "att_1"}).subject
-    assert named == "a.md as a new version of att_1"
+    assert named == "a.md (new version)"

@@ -330,7 +330,7 @@ class FileSendTool(TypedTool[SendArgs]):
 
     def subject(self, args: SendArgs) -> str:
         if args.file is not None:
-            return f"{args.path} as a new version of {args.file}"
+            return f"{args.path} (new version)"
         return f"{_where(args.channel)}: {args.path}"
 
     async def run(self, args: SendArgs, ctx: ToolCtx) -> ToolResult:

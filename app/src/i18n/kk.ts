@@ -2735,6 +2735,7 @@ export const kk: Record<string, string> = {
   "A file of the channel": "Арна файлы",
   "People and files": "Адамдар мен файлдар",
   "Send this as a new version of the team's file?": "Мұны команда файлының жаңа нұсқасы ретінде жіберу керек пе?",
+  "The agent wants to save a team file as {path}": "Агент команда файлын {path} деп сақтағысы келеді",
   "Send this file to this session's channel?": "Бұл файлды осы сессияның арнасына жіберу керек пе?",
   "Send this file to {channel}?": "Бұл файлды {channel} арнасына жіберу керек пе?",
   "Send the version": "Нұсқаны жіберу",

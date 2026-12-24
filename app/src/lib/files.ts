@@ -45,6 +45,27 @@ export function askedFile(call: Pick<ToolCallView, "name" | "args">): AskedFile 
   return { path: at, channel: words(channel)?.replace(/^#/, "") ?? null, file: words(file)?.replace(FILE_SCHEME, "") ?? null, answers: Array.isArray(answers) ? answers.length : 0 };
 }
 
+/** What `file_save` asks to put in the workspace, and where. Null when the arguments are not the ones known here. */
+export function savedTo(call: Pick<ToolCallView, "name" | "args">): string | null {
+  const { file, path, version, ...unknown } = call.args;
+  return call.name === "file_save" && Object.keys(unknown).length === 0 && words(file) !== null ? words(path) : null;
+}
+
+export type LinkedPart = string | { id: string; name: string };
+
+/** A text cut at the links to files in it; the rest stays as written. */
+export function linkedParts(text: string): LinkedPart[] {
+  const parts: LinkedPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/\[([^\]\n]+)\]\(plural-attachment:([A-Za-z0-9_-]+)\)/g)) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    parts.push({ name: match[1]!, id: match[2]! });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
 /** The version of each file a session opened or sent last, the latest first. */
 export function openedFiles(calls: readonly { name: string; output: string }[]): NamedFile[] {
   const last = new Map<string, NamedFile>();

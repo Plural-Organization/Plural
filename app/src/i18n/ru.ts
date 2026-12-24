@@ -2746,6 +2746,7 @@ export const ru: Record<string, string> = {
   "A file of the channel": "Файл канала",
   "People and files": "Люди и файлы",
   "Send this as a new version of the team's file?": "Отправить это как новую версию файла команды?",
+  "The agent wants to save a team file as {path}": "Агент хочет сохранить файл команды как {path}",
   "Send this file to this session's channel?": "Отправить этот файл в канал этой сессии?",
   "Send this file to {channel}?": "Отправить этот файл в {channel}?",
   "Send the version": "Отправить версию",

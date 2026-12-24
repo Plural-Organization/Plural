@@ -6,7 +6,7 @@ import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequ
 import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
-import { askedFile } from "~/lib/files";
+import { askedFile, savedTo } from "~/lib/files";
 import { askedFiles, askedTasks } from "~/lib/taskCalls";
 import { cn } from "~/lib/utils";
 import { requestKey, useStrayClicks } from "~/session/shownRequest";
@@ -57,16 +57,20 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
   );
 }
 
+// What policy_gate.py says of a call that waits in every mode. A card that names who will see the file has said it.
+const ALWAYS_ASKED = "Asked in every mode:";
+
 function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
   const openFile = useContext(OpenFile);
   const folder = approval.folder;
   const guest = approvalAskedBy(state, approval);
-  const warnings = warningsOf(approval).map((warning) => (
+  const warned = (told: (warning: string) => boolean) => warningsOf(approval).filter(told).map((warning) => (
     <p key={warning} className="text-xs text-destructive-foreground">
       {warning}
     </p>
   ));
+  const warnings = warned(() => true);
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
@@ -162,7 +166,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         }
       >
         <AskedFileCard asked={file} onLook={openFile === null ? null : () => openFile(file.path, null)} />
-        {warnings}
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
       </Card>
     );
   }
@@ -219,19 +223,20 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       </Card>
     );
   }
+  const saved = savedTo(call);
   return (
     <Card
       icon={<ShieldAlertIcon />}
       tone="warning"
       title={
         <>
-          {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
       detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
+      {saved !== null ? null : <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>}
       {warnings}
     </Card>
   );

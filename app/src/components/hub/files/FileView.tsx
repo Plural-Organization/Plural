@@ -122,6 +122,7 @@ function FixDialog({ detail, channel, host, onClose }: { detail: ChannelFileDeta
               {t("Folder the agent works in")}
               <Pick
                 label={t("Folder the agent works in")}
+                placeholder={t("Choose a folder")}
                 value={folder}
                 onPick={setFolder}
                 options={folders.map((path) => ({ id: path, label: folderName(path) }))}

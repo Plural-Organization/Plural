@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { sourceText } from "../src/components/hub/files/FilesTab.tsx";
 import { AskedFileCard, FileLinkButton, SentFile, TeamFilesContext } from "../src/components/hub/files/parts.tsx";
 import { chatParts } from "../src/lib/chatText.ts";
-import { askedFile, fileCompletions, fileLink, findQuote, fixPrompt, namedFiles, openedFiles } from "../src/lib/files.ts";
+import { askedFile, fileCompletions, fileLink, findQuote, fixPrompt, linkedParts, namedFiles, openedFiles, savedTo } from "../src/lib/files.ts";
 import { wordsOf } from "../src/lib/stickers.ts";
 import { placeOf } from "../src/lib/viewHistory.ts";
 
@@ -75,4 +75,15 @@ test("files say where they came from, and lead there only where there is a way",
   expect(inside.match(/<button/g)).toHaveLength(2);
   expect(inside).not.toContain("📎");
   expect(renderToStaticMarkup(<AskedFileCard asked={{ path: "out/plan.md", channel: null, file: "att_1", answers: 2 }} onLook={null} />)).toContain("Closes notes: 2");
+});
+
+test("a prompt's links to files are cut out and the rest stays as written", () => {
+  expect(linkedParts("Fix [plan.md](plural-attachment:att_1) in **#checkout**")).toEqual(["Fix ", { id: "att_1", name: "plan.md" }, " in **#checkout**"]);
+  expect(linkedParts("no links")).toEqual(["no links"]);
+});
+
+test("saving a file is said in words only when all of the call is understood", () => {
+  expect(savedTo({ name: "file_save", args: { file: "att_1", path: "plan.md" } })).toBe("plan.md");
+  expect(savedTo({ name: "file_save", args: { file: "att_1", path: "plan.md", force: true } })).toBeNull();
+  expect(savedTo({ name: "write", args: { file: "att_1", path: "plan.md" } })).toBeNull();
 });

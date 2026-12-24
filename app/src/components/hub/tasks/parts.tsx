@@ -107,14 +107,14 @@ export interface Option {
 }
 
 /** One choice from a list, as a button that shows what is chosen. */
-export function Pick({ label, value, options, onPick, footer }: { label: string; value: string; options: readonly Option[]; onPick: (id: string) => void; footer?: ReactNode }) {
+export function Pick({ label, value, options, onPick, footer, placeholder }: { label: string; placeholder?: string; value: string; options: readonly Option[]; onPick: (id: string) => void; footer?: ReactNode }) {
   const chosen = options.find((option) => option.id === value);
   return (
     <Menu>
       <MenuTrigger render={<Button type="button" variant="outline" className="w-full min-w-0 justify-between font-normal phone:h-11" aria-label={`${label}: ${chosen?.label ?? ""}`} />}>
         <span className="flex min-w-0 items-center gap-2">
           {chosen?.icon}
-          <span className="truncate">{chosen?.label}</span>
+          <span className={cn("truncate", chosen === undefined && "text-muted-foreground")}>{chosen?.label ?? placeholder}</span>
         </span>
         <ChevronDownIcon />
       </MenuTrigger>

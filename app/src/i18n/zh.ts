@@ -2738,6 +2738,7 @@ export const zh: Record<string, string> = {
   "A file of the channel": "频道文件",
   "People and files": "成员和文件",
   "Send this as a new version of the team's file?": "将其作为团队文件的新版本发送？",
+  "The agent wants to save a team file as {path}": "智能体想将团队文件保存为 {path}",
   "Send this file to this session's channel?": "将此文件发送到此会话的频道？",
   "Send this file to {channel}?": "将此文件发送到 {channel}？",
   "Send the version": "发送版本",
