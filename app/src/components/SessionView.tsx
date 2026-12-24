@@ -1298,9 +1298,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           </OpenFile>
         </EditorRoom>
       ) : null}
-      {shown !== null && !isTool(shown) ? (
+      {shown !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.
-        <button type="button" tabIndex={-1} aria-hidden className="absolute inset-0 z-20 cursor-default bg-black/8 @4xl:hidden dark:bg-black/30" onClick={hideAll} />
+        <button type="button" tabIndex={-1} aria-hidden className={cn("absolute inset-0 z-20 cursor-default bg-black/8 dark:bg-black/30", isTool(shown) ? "@2xl:hidden" : "@4xl:hidden")} onClick={hideAll} />
       ) : null}
       {shown !== null ? (
         <SessionPanel

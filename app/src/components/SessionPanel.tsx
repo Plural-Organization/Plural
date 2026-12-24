@@ -72,7 +72,8 @@ export function SessionPanel({ panel, onTab, onCloseTool, onClose, hasChanges, a
           : full
             ? "absolute inset-0 bg-background"
             : tool !== null
-              ? "relative max-w-[70%] min-w-[min(20rem,45%)] shrink bg-background"
+              ? // A tool too: where the chat's least width and its own do not fit side by side.
+                "absolute inset-y-0 end-0 max-w-[calc(100%-2rem)] min-w-[min(20rem,45%)] shrink bg-background @2xl:relative @2xl:max-w-[70%]"
               : // Below the wide layout a page floats over the chat.
                 "absolute inset-y-0 end-0 max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink animate-panel-in bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none",
       )}
