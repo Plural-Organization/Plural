@@ -2849,4 +2849,6 @@ export const kk: Record<string, string> = {
   "The plus opens them beside the chat, each in a tab of its own.": "Плюс оларды чаттың жанында, әрқайсысын өз қойындысында ашады.",
   "Open the panel of the session": "Сессия панелін ашыңыз",
   "Its People tab shows everyone who is in the session now.": "«Адамдар» қойындысы қазір сессияда кім барын көрсетеді.",
+  "The agent stopped before it finished this answer.": "Агент бұл жауапты аяқтамай тоқтады.",
+  "{name} sent the work again. This is what was there before.": "{name} жұмысты қайта жіберді. Мұнда бұрынғысы көрсетілген.",
 };

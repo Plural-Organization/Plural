@@ -1023,7 +1023,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const archived = channel.archived_at !== null ? t("This channel is archived") : null;
 
   if (tasksShown && reading !== null && reading.channel_id === channel.id && tasks.read !== null) {
-    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} onClose={() => setReading(null)} />;
+    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} tasksAt={state.tasksAt} onClose={() => setReading(null)} />;
   }
 
   return (

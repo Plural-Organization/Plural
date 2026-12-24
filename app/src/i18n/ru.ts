@@ -2860,4 +2860,6 @@ export const ru: Record<string, string> = {
   "The plus opens them beside the chat, each in a tab of its own.": "Плюс открывает их рядом с чатом, каждое в своей вкладке.",
   "Open the panel of the session": "Откройте панель сессии",
   "Its People tab shows everyone who is in the session now.": "Вкладка «Люди» показывает всех, кто сейчас в сессии.",
+  "The agent stopped before it finished this answer.": "Агент остановился, не закончив этот ответ.",
+  "{name} sent the work again. This is what was there before.": "{name}: работа отправлена ещё раз. Здесь то, что было раньше.",
 };

@@ -2852,4 +2852,6 @@ export const zh: Record<string, string> = {
   "The plus opens them beside the chat, each in a tab of its own.": "点击加号即可在聊天旁打开，每项都有自己的标签页。",
   "Open the panel of the session": "打开会话面板",
   "Its People tab shows everyone who is in the session now.": "“人员”标签页显示当前会话中的所有人。",
+  "The agent stopped before it finished this answer.": "代理没有完成这条回答就停止了。",
+  "{name} sent the work again. This is what was there before.": "{name} 重新提交了工作。这里显示的是之前的内容。",
 };

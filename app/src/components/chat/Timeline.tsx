@@ -787,7 +787,7 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
       )}
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
-      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.text}</span>
+      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.code === "cut" ? t("The agent stopped before it finished this answer.") : item.text}</span>
     </div>
   );
 });

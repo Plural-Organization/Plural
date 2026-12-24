@@ -44,6 +44,9 @@ export interface Shareable {
   running: boolean;
 }
 
+/** As the hub takes a name. */
+const NAME_MAX = 80;
+
 interface Field {
   key: string;
   label: string;
@@ -106,7 +109,7 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
             {fields.map((field, index) => (
               <label key={field.key} className="flex flex-col gap-1.5 text-xs font-medium">
                 {field.label}
-                <Input autoFocus={index === 0} maxLength={128} value={values[field.key] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))} />
+                <Input autoFocus={index === 0} maxLength={field.key === "name" ? NAME_MAX : 128} value={values[field.key] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))} />
               </label>
             ))}
             {extra}
