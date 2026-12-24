@@ -16,6 +16,7 @@ from plural.fake_hub.assistant import Assistant, Brain, default_brain
 from plural.fake_hub.chat import Chat
 from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
+from plural.fake_hub.files import Files
 from plural.fake_hub.inbox import FakeInbox
 from plural.fake_hub.skills import Skills
 from plural.fake_hub.tasks import Tasks
@@ -142,6 +143,7 @@ class FakeHub:
         self.skills = Skills(self)
         self.inbox = FakeInbox(self)
         self.tasks = Tasks(self)
+        self.files = Files(self)
         self.assistant = Assistant(self, brain)
 
     @staticmethod
@@ -472,6 +474,7 @@ class FakeHub:
         self.skills.forget_organization(organization_id)
         self.assistant.forget_organization(organization_id)
         self.tasks.forget_organization(organization_id)
+        self.files.forget_channels(channels)
         for room in [r for r in self.rooms.values() if r.channel_id in channels]:
             del self.rooms[room.id]
             self._forget_entries(room.id)
@@ -1132,6 +1135,7 @@ class FakeHub:
             *self.skills.routes(),
             *self.inbox.routes(),
             *self.tasks.routes(),
+            *self.files.routes(),
             *self.assistant.routes(),
         ]
 

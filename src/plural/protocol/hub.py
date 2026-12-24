@@ -1060,6 +1060,123 @@ class AttachmentData(Model):
     data: str
 
 
+# -- Files of a channel (ADR 0062) -----------------------------------------------------------------
+
+# How many versions a file keeps and how many notes it holds.
+FILE_VERSIONS_MAX = 100
+FILE_NOTES_MAX = 200
+
+
+class FileSource(Model):
+    """Where a file came from: a message, a task, a page of the context, a session colleagues may
+    see, or somebody who added it to the list."""
+
+    kind: Literal["chat", "task", "page", "session", "added"]
+    # The message, the task, the page or the session; none when it was just added.
+    id: ResourceId | None = None
+    title: str | None = Field(default=None, max_length=200)
+    # The topic the message is in.
+    topic_id: ResourceId | None = None
+
+
+class ChannelFile(Model):
+    """A file the whole channel opens. Its id is the id of the attachment it began with, and stays
+    when a new version comes, so a link to it always leads to the latest."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId
+    # The latest version.
+    file: Attachment
+    version: int = Field(ge=1)
+    # "agent" when an agent made the latest version, also when a person asked for it and sent it.
+    made_by: Literal["person", "agent"] = "person"
+    source: FileSource
+    created_by: ResourceId
+    created_at: AwareDatetime
+    updated_by: ResourceId
+    updated_at: AwareDatetime
+    open_notes: int = Field(default=0, ge=0)
+
+
+class ChannelFilePage(Model):
+    """The latest changed first."""
+
+    items: tuple[ChannelFile, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class FileVersion(Model):
+    number: int = Field(ge=1)
+    file: Attachment
+    made_by: Literal["person", "agent"] = "person"
+    by: ResourceId
+    at: AwareDatetime
+    # The session it was made in, only while colleagues may see it.
+    room_id: ResourceId | None = None
+
+
+class NotePoint(Model):
+    """A place in a picture, as parts of its width and height."""
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+class FileNote(Model):
+    """What somebody says about a file, or about a place in it: the words quoted, or a point."""
+
+    id: ResourceId
+    # The version it was written on.
+    version: int = Field(ge=1)
+    body: str = Field(min_length=1, max_length=2_000)
+    quote: str | None = Field(default=None, max_length=500)
+    point: NotePoint | None = None
+    author: ResourceId
+    created_at: AwareDatetime
+    resolved_at: AwareDatetime | None = None
+    resolved_by: ResourceId | None = None
+    # The version that answered it, when one did.
+    resolved_in: int | None = Field(default=None, ge=1)
+
+
+class ChannelFileDetail(Model):
+    """A file with its versions, the latest first, and its notes, the oldest first."""
+
+    file: ChannelFile
+    versions: tuple[FileVersion, ...] = Field(max_length=FILE_VERSIONS_MAX)
+    notes: tuple[FileNote, ...] = Field(max_length=FILE_NOTES_MAX)
+
+
+class ChannelFileAdd(HubWrite):
+    """An upload of the sender's to the channel, put nowhere yet."""
+
+    attachment: ResourceId
+    made_by: Literal["person", "agent"] = "person"
+    # The sender's session it was made in.
+    room_id: ResourceId | None = None
+
+
+class FileVersionAdd(ChannelFileAdd):
+    """`base_version` is the version it was made from. The hub refuses it when somebody added
+    another meanwhile, so nobody's version is passed over."""
+
+    base_version: int = Field(ge=1)
+    # The open notes it answers.
+    resolves: tuple[ResourceId, ...] = Field(default=(), max_length=FILE_NOTES_MAX)
+
+
+class FileNoteCreate(HubWrite):
+    version: int = Field(ge=1)
+    body: str = Field(min_length=1, max_length=2_000, pattern=r"\S")
+    quote: str | None = Field(default=None, min_length=1, max_length=500)
+    point: NotePoint | None = None
+
+
+class FileNoteUpdate(HubWrite):
+    resolved: bool
+
+
 # Plural itself, as the author of its answers and as a name people mention (ADR 0033). Not a
 # member of any organization: the app shows it with Plural's mark.
 PLURAL_ACCOUNT: Final = "a_plural"
@@ -1759,11 +1876,19 @@ class TaskEvent(Model):
     task: TeamTask
 
 
+class FileEvent(Model):
+    """A file of a channel added, with a new version, or with other notes (ADR 0062). A file that
+    came with a message, a page or a task is told of by their own events."""
+
+    kind: Literal["file"] = "file"
+    file: ChannelFile
+
+
 class RemovedEvent(Model):
-    """Something deleted for good: a topic with its messages, or a page of the context."""
+    """Something deleted for good: a topic with its messages, a page of the context, or a file."""
 
     kind: Literal["removed"] = "removed"
-    what: Literal["topic", "context"]
+    what: Literal["topic", "context", "file"]
     id: ResourceId
     channel_id: ResourceId | None = None
 
@@ -1781,6 +1906,7 @@ HubEvent = Annotated[
     | ConnectorConsentEvent
     | InboxEvent
     | TaskEvent
+    | FileEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -1900,3 +2026,9 @@ class HubContract(BaseModel):
     team_task_action: TeamTaskAction
     team_task_page: TeamTaskPage
     team_task_inbox: TeamTaskInbox
+    channel_file_page: ChannelFilePage
+    channel_file_detail: ChannelFileDetail
+    channel_file_add: ChannelFileAdd
+    file_version_add: FileVersionAdd
+    file_note_create: FileNoteCreate
+    file_note_update: FileNoteUpdate
