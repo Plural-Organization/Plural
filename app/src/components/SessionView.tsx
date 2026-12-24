@@ -789,6 +789,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     // Below the wide layout (@4xl, 56rem) the details float over everything, the diff too.
     if ((root.current?.clientWidth ?? 0) < 896) showDetails(null);
   };
+  const openStory = () => {
+    openDiff(null, null);
+    setDiffTarget({ repo: changes?.active?.path ?? "", file: null, commit: null, told: true });
+  };
   const openFileHistory = (path: string) => {
     changes?.setView({ tab: "history", path });
     showDetails("changes");
@@ -1303,6 +1307,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           notify={(text) => session.notify("warn", text)}
           flash={(text) => setFlash(text)}
           changes={changes}
+          story={{ running: state.run !== null, ask: session.ask, onAsk: (text) => {
+            follow.pinned.current = true;
+            submit(text);
+            setFlash(t("The agent has it. Its answer comes in the chat."));
+          } }}
           diffTarget={diffTarget}
           onOpenDiff={openDiff}
           onFileHistory={openFileHistory}
@@ -1319,6 +1328,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         <DetailsPanel
           tab={details}
           onTab={showDetails}
+          onOpenStory={openStory}
           said={details === "changes" ? lastReply(feed) : ""}
           projection={projection}
           isHost={isHost}

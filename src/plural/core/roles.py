@@ -7,6 +7,7 @@ from plural.protocol.commands import (
     AccessDecide,
     AccessRequest,
     AdmissionSet,
+    AgentAsk,
     AgentsCreate,
     AgentsRemove,
     AgentsToggle,
@@ -132,6 +133,8 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         PermissionModeSet: HOST_ONLY,
         ChatModeSet: HOST_ONLY,
         SkillsSearch: CONTRIBUTORS,
+        # It answers from the whole conversation, on the host's model and account.
+        AgentAsk: HOST_ONLY,
         TraceGet: EVERYONE,
         SkillsInstall: HOST_ONLY,
         SkillsRemove: HOST_ONLY,

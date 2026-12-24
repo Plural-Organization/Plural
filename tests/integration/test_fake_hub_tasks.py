@@ -501,6 +501,31 @@ def test_deleting_the_organization_takes_its_tasks_along() -> None:
     assert hub.send("a_own", "GET", f"/v1/tasks/{task['id']}").status_code == 404
 
 
+def test_who_took_a_task_tells_its_work_and_every_member_reads_it() -> None:
+    hub, org, channel = org_with_two()
+    with_repo(hub, org, channel)
+    task = add(hub, "a_own", channel, repo=WEB).json()
+    path = f"/v1/tasks/{task['id']}/story"
+    chapter = {"title": "One call", "line": "", "text": "Why.", "pieces": ["1abc", "1abc.2"]}
+    story = {"title": "Refunds", "text": "", "before": [], "after": [], "chapters": [chapter]}
+
+    assert code(hub.send("a_own", "GET", path)) == "no_story"
+    assert code(hub.send("a_bob", "PUT", path, story)) == "bad_state", "nobody has taken it"
+    assert act(hub, "a_bob", task, "take", text_version=1).status_code == 200
+    assert hub.send("a_own", "PUT", path, story).status_code == 403
+    told = hub.send("a_bob", "PUT", path, story)
+    assert (told.status_code, told.json()) == (200, story)
+    assert hub.send("a_own", "GET", path).json() == story
+    assert hub.send("a_eve", "GET", path).status_code == 404
+
+    # The next one replaces it; one that names something else than a piece is refused.
+    assert hub.send("a_bob", "PUT", path, {**story, "title": "Again"}).status_code == 200
+    assert hub.send("a_own", "GET", path).json()["title"] == "Again"
+    bad = {**story, "chapters": [{**chapter, "pieces": ["app.py:1\ncode"]}]}
+    assert hub.send("a_bob", "PUT", path, bad).status_code == 422
+    assert read(hub, "a_own", task)["state"] == "taken"
+
+
 def upload(hub: Hub, who: str, channel: str, name: str = "shot.png") -> str:
     data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8).decode()
     body = {"kind": "image", "name": name, "mime": "image/png", "data": data}

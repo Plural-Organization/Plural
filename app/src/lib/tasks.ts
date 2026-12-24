@@ -126,6 +126,9 @@ export function repoId(typed: string): string | null {
 export const baseOf = (repos: readonly ProjectRepo[] | undefined, repo: string | null | undefined): string | null => repos?.find((item) => item.id === repo)?.base ?? null;
 
 /** The folder this person's clone is probably in: the one used last, or one called as the repository is. */
+/** Whether there is a colleague's work to read: this person has their own in its session. */
+export const readable = (task: TeamTask, me: string): boolean => task.state === "review" && task.archived_at == null && task.repo != null && task.branch != null && task.taken_by !== me;
+
 export function likelyFolder(repo: string, used: string | undefined, folders: readonly string[]): string | null {
   if (used !== undefined) return used;
   return folders.find((folder) => folderName(folder).toLowerCase() === repoName(repo)) ?? null;

@@ -5,7 +5,7 @@ import { PERMISSION_LABELS } from "@plural/client";
 import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
-import { baseOf, cloneChoice, likelyFolder, may, mayEdit, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
+import { baseOf, cloneChoice, likelyFolder, may, mayEdit, readable, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
 import { isMacPlatform, sentenceCase } from "~/lib/utils";
 import { folderName } from "~/platform";
 import { hub } from "~/state/hub";
@@ -50,13 +50,14 @@ function Line({ icon, label, children, note }: { icon: ReactNode; label: string;
   );
 }
 
-export function TaskDialog({ task: given, at, channel, people, host, onEdit, onOpenTask, onClose }: {
+export function TaskDialog({ task: given, at, channel, people, host, onRead, onEdit, onOpenTask, onClose }: {
   task: TeamTask;
   /** Changes when a task did: this one is read again. */
   at: number;
   channel: HubChannel;
   people: ChatPeople;
   host: TaskHost;
+  onRead: (task: TeamTask) => void;
   onEdit: (task: TeamTask) => void;
   onOpenTask: (task: TeamTask) => void;
   onClose: () => void;
@@ -114,6 +115,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
   const takes = host.take !== null && (can("take") || busy === "take");
   const session = host.sessionOf(task);
   const base = baseOf(channel.repos, repo);
+  const reads = host.read !== null && readable(task, people.me);
   const free = task.state === "open" && task.archived_at == null;
 
   const act = async (choice: TaskChoice, close = false) => {
@@ -257,8 +259,13 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
             </Button>
           ) : null}
           {can("reviewed") ? (
-            <Button disabled={busy !== null} onClick={() => void act({ verb: "reviewed" })}>
+            <Button variant={reads ? "ghost" : "default"} disabled={busy !== null} onClick={() => void act({ verb: "reviewed" })}>
               <CheckIcon /> {t("I looked at it")}
+            </Button>
+          ) : null}
+          {reads ? (
+            <Button disabled={busy !== null} onClick={() => { onClose(); onRead(task); }}>
+              <EyeIcon /> {t("Read the change")}
             </Button>
           ) : null}
           {can("give_back") && task.taken_by === people.me && busy !== "take" ? (

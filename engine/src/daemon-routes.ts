@@ -119,6 +119,9 @@ export const ROUTES: readonly Route[] = [
   route("DELETE", "/v1/hub/watches/{id}"),
   route("PATCH", "/v1/hub/tasks/{id}/links"),
   route("POST", "/v1/hub/tasks/{id}/actions"),
+  route("GET", "/v1/hub/tasks/{id}/story"),
+  // Eight chapters of words, which JSON may escape.
+  { ...route("PUT", "/v1/hub/tasks/{id}/story"), maxBytes: 256 * 1024 },
   route("POST", "/v1/hub/tasks/{id}/files"),
   route("DELETE", "/v1/hub/tasks/{id}/files/{id2}"),
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
@@ -166,6 +169,9 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/rooms", 3 * MINUTES),
   // Taking a team's task fetches from its remote, writes out a worktree and starts a host (ADR 0058).
   route("POST", "/v1/tasks/{id}/take", 6 * MINUTES),
+  // The work of a colleague, to read: only fetched. What is said about it goes to its pull request (ADR 0060).
+  route("POST", "/v1/tasks/{id}/change", 6 * MINUTES),
+  route("POST", "/v1/tasks/{id}/remarks", 60 * SECONDS),
   // Which events suggest tasks (ADR 0061): the hub keeps it, then `gh` tells GitHub.
   route("PUT", "/v1/channels/{id}/watches", 2 * MINUTES),
   route("DELETE", "/v1/channels/{id}/watches/{id2}", 2 * MINUTES),

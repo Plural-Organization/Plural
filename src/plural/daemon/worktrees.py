@@ -291,13 +291,8 @@ async def start_of_task(
     wanted = f"{prefix}t{number}"
     asked = ("HEAD", f"{_HEADS}{wanted}*", *((f"{_HEADS}{pushed}",) if pushed else ()))
     listed = await _reach(repo, "ls-remote", "--symref", "--", remote, *asked)
-    there = set[str]()
-    for line in listed.splitlines():
-        value, _, ref = line.partition("\t")
-        if ref == "HEAD" and value.startswith("ref: ") and base is None:
-            base = value.removeprefix("ref: ").removeprefix(_HEADS)
-        elif ref.startswith(_HEADS):
-            there.add(ref.removeprefix(_HEADS))
+    main, there = _listed(listed)
+    base = base or main
     if base is None:
         raise WorktreeError("no_base", f"{repo_id} does not say which branch is its main one")
     continued = pushed is not None and pushed in there
@@ -315,6 +310,49 @@ async def start_of_task(
         head=head,
         continued=continued,
     )
+
+
+async def pushed_change(
+    folder: Path, repo_id: str, base: str | None, branch: str
+) -> tuple[Path, str, str]:
+    """The clone, and the commits a task's base and its pushed branch are at on the remote now, for
+    somebody who only reads the change. They are fetched as the remote's own branches: nothing is
+    checked out, no hook runs, and no branch or file of the person changes."""
+    status, top, _ = await git(folder, "rev-parse", "--show-toplevel")
+    if status != 0:
+        raise WorktreeError("not_a_repository", "choose your clone of the task's repository")
+    repo = Path(top)
+    await _refuse_programs(repo, remote=True)
+    remote = await _remote_named(repo, repo_id)
+    asked = ("HEAD", f"{_HEADS}{branch}")
+    listed = await _reach(repo, "ls-remote", "--symref", "--", remote, *asked)
+    main, there = _listed(listed)
+    base = base or main
+    if base is None:
+        raise WorktreeError("no_base", f"{repo_id} does not say which branch is its main one")
+    if branch not in there:
+        raise WorktreeError("branch_gone", f"{branch} is not on {repo_id} any more")
+    await _fetch(repo, remote, base, branch)
+    tips = [
+        await _must(
+            repo, "git_failed", "rev-parse", "--verify", f"{_REMOTES}{remote}/{name}^{{commit}}"
+        )
+        for name in (base, branch)
+    ]
+    return repo, tips[0], tips[1]
+
+
+def _listed(listed: str) -> tuple[str | None, set[str]]:
+    """What `ls-remote --symref` said: the main branch, and the branches that are there."""
+    main: str | None = None
+    there = set[str]()
+    for line in listed.splitlines():
+        value, _, ref = line.partition("\t")
+        if ref == "HEAD" and value.startswith("ref: "):
+            main = value.removeprefix("ref: ").removeprefix(_HEADS)
+        elif ref.startswith(_HEADS):
+            there.add(ref.removeprefix(_HEADS))
+    return main, there
 
 
 async def create_for_task(state: Path, start: Start, task: str) -> Worktree:

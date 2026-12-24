@@ -11,13 +11,15 @@ import { agoPhrase, reason, shell, type Blame, type ChangedFile, type CommitDeta
 import type { Changes } from "~/session/useChanges";
 import { DiffStats } from "../chat/DiffView";
 import { baseName, Notice, StageBox, toggleStage } from "../details/ChangesTab";
+import { StoryView, type StoryHost } from "./StoryView";
 import { Button } from "../ui/button";
+import { Segmented } from "../ui/segmented";
 import { Spinner } from "../ui/spinner";
 import { Tip } from "../ui/tip";
 
 /** Heights of what is drawn, in pixels. Every row has a known one, which is what lets the others be left out. */
-const LINE = 20;
-const BAR = 28;
+export const LINE = 20;
+export const BAR = 28;
 const HEADER = 36;
 /** How far beyond the screen rows are drawn, and the steps in which that moves. */
 const BEYOND = 600;
@@ -38,10 +40,12 @@ export interface DiffTarget {
   repo: string;
   file: string | null;
   commit: string | null;
+  /** The whole work, by chapter. */
+  told?: boolean;
 }
 
 /** Tells the files when the view moved, or when anything in it changed its height. */
-interface View {
+export interface View {
   scroller: RefObject<HTMLDivElement | null>;
   listen: (listener: () => void) => () => void;
 }
@@ -96,9 +100,11 @@ interface ChangesPaneProps {
   target: DiffTarget | null;
   onOpen: (file: string | null, commit: string | null) => void;
   onHistory: (path: string) => void;
+  /** What the chapters need of the session. */
+  story: StoryHost;
 }
 
-export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneProps) {
+export function ChangesPane({ changes, target, onOpen, onHistory, story }: ChangesPaneProps) {
   const { active, status, failure } = changes;
   // Another repository has other commits: there its changes on disk are shown.
   const sha = target !== null && target.repo === active?.path ? target.commit : null;
@@ -114,6 +120,13 @@ export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneP
   });
   const [wide, setWide] = useState(true);
   const split = wantSplit && wide;
+  const [told, setTold] = useState(target?.told === true);
+  // A file or a commit that is asked for is shown as such.
+  useEffect(() => {
+    if (target?.told === true) setTold(true);
+    else if (target !== null && (target.file !== null || target.commit !== null)) setTold(false);
+  }, [target]);
+  const chapters = told && sha === null && active !== null;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const listeners = useRef(new Set<() => void>());
@@ -142,7 +155,7 @@ export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneP
     box.scrollTop += place.element.getBoundingClientRect().top - box.getBoundingClientRect().top + past + (at < 0 ? 0 : place.tops[at]!);
   }, [split]);
   const files = sha !== null ? (commit?.files ?? null) : status?.repo ? status.files : null;
-  const shown = files !== null && files.length > 0;
+  const shown = !chapters && files !== null && files.length > 0;
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -200,8 +213,14 @@ export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneP
         )}
         <span className="min-w-0 truncate font-medium">{active?.name}</span>
         {sha !== null ? <span className="shrink-0 font-mono text-2xs text-muted-foreground">{sha.slice(0, 7)}</span> : status?.repo && status.branch !== null ? <span className="min-w-0 shrink-[2] truncate font-mono text-2xs text-muted-foreground">{status.branch}</span> : null}
+        {sha !== null || active === null ? null : (
+          <div className="shrink-0 [&_[role=radio]]:flex-auto">
+            <Segmented label={t("How to read the changes")} value={told ? "chapters" : "files"} options={[{ id: "files", label: t("By file") }, { id: "chapters", label: t("By chapter") }]} onChange={(id) => setTold(id === "chapters")} />
+          </div>
+        )}
         {shown ? <span className="shrink-0 text-muted-foreground">{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span> : null}
         <span className="grow" />
+        {chapters ? null : <>
         <Tip label={t("Previous change")} keys={keysText("Alt+↑", isMacPlatform())}>
           <Button size="icon-xs" variant="ghost-muted" aria-label={t("Previous change")} disabled={!shown} onClick={() => step(-1)}>
             <ArrowUpIcon />
@@ -238,13 +257,16 @@ export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneP
             {split ? <Columns2Icon /> : <Rows2Icon />}
           </Button>
         </Tip>
+        </>}
       </div>
       {error ?? failure ? (
         <div className="px-3 pt-3">
           <Notice text={(error ?? failure)!} onDismiss={changes.dismiss} />
         </div>
       ) : null}
-      {shown && active !== null ? (
+      {chapters ? (
+        <StoryView key={active.path} room={changes.room} repo={active.path} seen={status} host={story} />
+      ) : shown && active !== null ? (
         // Text in it is picked and scrolled from the keyboard too.
         <div ref={scroller} tabIndex={0} aria-label={t("Changes")} role="region" className="min-h-0 flex-1 overflow-y-auto outline-none" onScroll={() => {
             spot.current = spotAt(places.current, scroller.current!);
@@ -288,7 +310,7 @@ function CommitHead({ commit }: { commit: CommitDetail }) {
 }
 
 /** The part of an element that is on screen or near it, from its top; null while it is far. */
-function useNear(element: RefObject<HTMLElement | null>, view: View): { from: number; to: number } | null {
+export function useNear(element: RefObject<HTMLElement | null>, view: View): { from: number; to: number } | null {
   const [near, setNear] = useState<{ from: number; to: number } | null>(null);
   useLayoutEffect(() => {
     const look = () => {
@@ -591,7 +613,7 @@ interface Colors {
 }
 
 /** The code's colours, worked out after the plain text is on screen. The old ones stay until the new are ready. */
-function useColors(path: string, parsed: ReturnType<typeof parseDiff> | null, lines: string[] | null, wanted: boolean): Colors | null {
+export function useColors(path: string, parsed: ReturnType<typeof parseDiff> | null, lines: string[] | null, wanted: boolean): Colors | null {
   const [found, setFound] = useState<{ of: unknown; colors: Colors } | null>(null);
   useEffect(() => {
     if (!wanted || parsed === null || found?.of === parsed) return;
@@ -640,10 +662,12 @@ interface RowsProps {
   pairs: Map<DiffLine, DiffLine>;
   blame: Blame | null;
   onOpen: (file: string | null, commit: string | null) => void;
+  /** Makes the line numbers buttons that pick a line. */
+  onPick?: ((line: DiffLine) => void) | undefined;
   children: (bar: Exclude<Row, { kind: "line" }>) => React.ReactNode;
 }
 
-function Rows({ rows, tops, from, to, split, colors, pairs, blame, onOpen, children }: RowsProps) {
+export function Rows({ rows, tops, from, to, split, colors, pairs, blame, onOpen, onPick, children }: RowsProps) {
   const first = rowAt(tops, from);
   const last = Math.min(rows.length - 1, rowAt(tops, to));
   const bars: React.ReactNode[] = [];
@@ -662,7 +686,7 @@ function Rows({ rows, tops, from, to, split, colors, pairs, blame, onOpen, child
     <>
       {blame === null ? null : <Authors blame={blame} rows={rows} tops={tops} first={first} last={last} onOpen={onOpen} />}
       {(split ? [0, 1] : [0]).map((side) => (
-        <Column key={side} box={(element) => void (halves.current[side] = element)} onScroll={split ? () => follow(side) : undefined} rows={rows} tops={tops} first={first} last={last} side={split ? side : null} colors={colors} pairs={pairs} />
+        <Column key={side} box={(element) => void (halves.current[side] = element)} onScroll={split ? () => follow(side) : undefined} rows={rows} tops={tops} first={first} last={last} side={split ? side : null} colors={colors} pairs={pairs} onPick={onPick} />
       ))}
       {bars}
     </>
@@ -719,9 +743,10 @@ interface ColumnProps {
   side: number | null;
   colors: Colors | null;
   pairs: Map<DiffLine, DiffLine>;
+  onPick: RowsProps["onPick"];
 }
 
-function Column({ box, onScroll, rows, tops, first, last, side, colors, pairs }: ColumnProps) {
+function Column({ box, onScroll, rows, tops, first, last, side, colors, pairs, onPick }: ColumnProps) {
   const cell = side ?? 0;
   // As wide as the longest line of all, not of those drawn, so that it does not change while scrolling.
   const { width, digits } = useMemo(() => {
@@ -754,6 +779,8 @@ function Column({ box, onScroll, rows, tops, first, last, side, colors, pairs }:
           ) : (
             number
           )}
+          {/* Reached with the pointer alone: a stop at every line would bury the rest. The file's own button is the keyboard's way. */}
+          {onPick === undefined || line === null ? null : <button type="button" tabIndex={-1} title={t("Say something about this line")} onClick={() => onPick(line)} className="absolute inset-0 rounded-sm hover:bg-primary/15 hover:ring-1 hover:ring-primary/40 hover:ring-inset" />}
         </span>
         {line === null ? null : <Code line={line} pair={pairs.get(line)} tokens={number === null ? undefined : colors?.[old ? "old" : "new"].get(number)} />}
       </div>,

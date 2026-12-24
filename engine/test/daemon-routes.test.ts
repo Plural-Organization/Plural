@@ -109,7 +109,8 @@ describe("what a page may ask of the daemon", () => {
 
   test("a long wait is allowed only where a program is waited for", () => {
     const slow = ROUTES.filter((route) => route.timeoutMs > 3 * 60_000).map((route) => `${route.method} ${route.pattern.source}`);
-    expect(slow.length).toBe(5);
+    expect(slow.length).toBe(6);
+    expect(routeOf("POST", "/v1/tasks/tsk_1/change")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/sessions/r_1/review")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/tasks/tsk_1/take")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/rooms/takeover")?.timeoutMs).toBeGreaterThan(15 * 60_000);
@@ -143,6 +144,8 @@ describe("the shared client and the list agree", () => {
     () => daemon.startRoom("f", ""),
     () => daemon.takeOverRoom("f", "l"),
     () => daemon.takeTask("tsk_1", { folder: "f", textVersion: 1 }),
+    () => daemon.taskWork("tsk_1", "f"),
+    () => daemon.remarkOnTask("tsk_1", "a", [{ path: "p", line: 1, old: false, text: "x" }]),
     () => daemon.watchEvents("ch_1", { repo: "github.com/acme/shop", checks: true }),
     () => daemon.unwatchEvents("ch_1", "wat_1"),
     () => daemon.stopRoom("r"),
@@ -275,6 +278,8 @@ describe("the shared client and the list agree", () => {
     () => hub.addTaskFile("tsk_1", { id: "att_1" }),
     () => hub.removeTaskFile("tsk_1", "att_1"),
     () => hub.actOnTask("tsk_1", { verb: "take", textVersion: 1 }, "idempotency-13"),
+    () => hub.taskStory("tsk_1"),
+    () => hub.tellTask("tsk_1", { title: "T", chapters: [{ title: "C", pieces: ["p"] }] }),
     () => hub.inbox(),
     () => hub.sentInbox(),
     () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),

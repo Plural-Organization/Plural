@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("plural", {
   gitLog: (room: string, repo: string, path: string | null, skip: number) => ipcRenderer.invoke("plural:git-log", room, repo, path, skip),
   gitCommitDetail: (room: string, repo: string, sha: string) => ipcRenderer.invoke("plural:git-commit-detail", room, repo, sha),
   gitCommitDiff: (room: string, repo: string, sha: string, path: string, from: string | null) => ipcRenderer.invoke("plural:git-commit-diff", room, repo, sha, path, from),
+  gitWork: (room: string, repo: string, base: string | null) => ipcRenderer.invoke("plural:git-work", room, repo, base),
+  gitBetween: (base: string, head: string) => ipcRenderer.invoke("plural:git-between", base, head),
   gitBlame: (room: string, repo: string, path: string, before: string | null) => ipcRenderer.invoke("plural:git-blame", room, repo, path, before),
   gitStashes: (room: string, repo: string) => ipcRenderer.invoke("plural:git-stashes", room, repo),
   gitStash: (room: string, repo: string, message: string) => ipcRenderer.invoke("plural:git-stash", room, repo, message),

@@ -55,6 +55,7 @@ import type {
   TaskWatchSaved,
   TeamTask,
   TeamTaskAction,
+  TaskStory,
   TeamTaskInbox,
   TeamTaskPage,
 } from "../protocol/hub";
@@ -1105,6 +1106,20 @@ export function createHub(transport: HubTransport) {
           ...(links.pullRequest === undefined ? {} : { pull_request: links.pullRequest }),
         },
       });
+    },
+
+    /** The work on a task told in chapters (ADR 0060); null when it was not, and from a hub that keeps no stories. */
+    async taskStory(task: string): Promise<TaskStory | null> {
+      try {
+        return await answer<TaskStory>(transport, { method: "GET", path: `/v1/tasks/${part(task)}/story` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    tellTask(task: string, story: TaskStory): Promise<TaskStory> {
+      return answer(transport, { method: "PUT", path: `/v1/tasks/${part(task)}/story`, body: story });
     },
 
     actOnTask(task: string, choice: TaskChoice, idempotencyKey: string): Promise<TeamTask> {

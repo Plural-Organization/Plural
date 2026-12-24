@@ -40,7 +40,7 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
 - `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
 - `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
-  `PATCH /v1/tasks/{task}/links` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
+  `PATCH /v1/tasks/{task}/links`, `GET|PUT /v1/tasks/{task}/story` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
 - `GET /v1/tasks/inbox` — what the caller's inbox shows of tasks, in every organization.
 
 Organization rules:
@@ -94,6 +94,14 @@ the public fake only so far:
   looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
   that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
   that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
+- `PUT /v1/tasks/{task}/story` keeps the work told in chapters (ADR 0060): only the taker puts it, while the
+  task is `taken` or in `review`, and it replaces the one before. Every member reads it; `404 no_story` when
+  there is none. `pieces` name parts of the change by a digest of their lines, never the lines themselves. It
+  changes nothing of the task, and is told with an event of the task. A hub without the route has no stories.
+- Reading a colleague's work is the daemon's `POST /v1/tasks/{task}/change` (`folder`): it fetches the task's
+  branch and its base into that clone, checks nothing out, and answers with `path`, `base` and `head`.
+  `POST /v1/tasks/{task}/remarks` (`head`, `remarks` of `path`, `line`, `old`, `text`) puts remarks on the
+  pull request as one review that only comments. Both are for the desktop app alone.
 - `via` names the assistant outside Plural a task was added from, as that app calls itself. The hub sets
   it; a task made through these routes has none.
 - `files` are attachments of the task's channel (ADR 0026: at most 5 MB each), at most 10 a task, each with
@@ -292,6 +300,8 @@ Lent agents: a participant (never the host) sends `helper.set` with `agent` (a l
 Questions to a lent agent: the `teammate` tool takes `kind`, `task` (the default) or `question`, and the kind travels in `DelegationView.kind`. A question is answered by reading only. The lender's client runs it in their own session with `prompt.submit` and `read_only: true`, which gives the run `Provenance.read_only`: every tool that is not read-only is denied before any rule, mode or approval. `read_only` is refused with a conflict while a run is going (joined to it, the limit would cover that run too) and where the prompt would wait as a proposal (approved, it would run without the limit). A lender may let questions through without being asked each time; that choice is kept in their client and is off until they turn it on. A task always waits for them.
 
 Sessions asking sessions: in a room shown in a channel, the agent's `ask_session` tool (asks the host by default) lists the other rooms of the organization from the hub, joins one with a room pass as the hub's member, and sends `peer.ask` (`text` up to 8,000 characters, `from_repo`). Only an organization member's connection may send it, one open ask per session. See ADR 0032. `SessionState.briefing_sharing` decides there too: `off` refuses, `ask` waits for the host's `peer.decide` (`request_id`, `allow`), `team` lets it straight in, except in `danger` permission mode, where the host always decides. `peer.asked` (`request`: `id`, `participant_id`, `name`, `from_repo`, `text`, `asked_at`) lives in `SessionState.peer_requests` until `peer.resolved` (`granted`, `decided_by`); an allowed ask becomes a follow-up prompt with `via` `session`, so that session's own rules apply to its agent, and when the run ends `peer.answered` (`to`, `text` of the run's last message, or `error`) goes back. All three go only to the host and the asking session. The asking tool streams the other session's tool calls into its own output and gives up after 30 minutes.
+
+A question aside: `agent.ask` (host only: `request_id`, `question` up to 200,000 characters) is answered by the session's own model from what the conversation holds, with no tools. Only the connection that asked gets the transient `agent.answered` (`request_id`, `text`, and `problem` when there is no answer). Neither goes into the transcript or the agent's conversation, and it may be asked while a run is going; a second question before the first is answered gets `conflict`. The app uses it to have a change told in chapters (ADR 0060).
 
 A team's task (ADR 0057, proposed): `task.start` (host only: `task` with `id`, `number`, `title`, `text_version`, `author_name`, `written_by`; `text` up to 8,000 characters; `mode` `default`, `accept_edits`, `sandbox` or `auto`, never `danger`; optional `attachments`, up to 10 ids of files sent with `file.attach`; an optional `client_request_id`) is the first prompt of a room made for a task its host read and took. It is the host's own prompt (`Provenance.origin` `direct`), so the mode and the rules hold as for anything they type; `prompt.accepted.task` keeps whose words they were. A room where something was asked already answers `conflict`.
 

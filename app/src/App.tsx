@@ -74,7 +74,7 @@ import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, readTaskIn, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
 import { sendTaskStart } from "./state/taskRun";
 import { OpenTask } from "./components/hub/tasks/AgentTasks";
 import { taskProblem } from "./components/hub/tasks/parts";
@@ -1604,6 +1604,7 @@ export function App() {
                           // Its session reaches a remote with this person's own sign-in: only the app on their computer starts one.
                           take: shell().kind === "desktop" && !engineMissing ? takeTask : null,
                           prepare: shell().kind === "desktop" && !engineMissing ? prepareHost : null,
+                          read: shell().kind === "desktop" && !engineMissing ? (task, folder) => readTaskIn(folder, task) : null,
                           folders: folders.slice(0, 12),
                           pickFolder,
                           sessionOf: sessionOfTask,

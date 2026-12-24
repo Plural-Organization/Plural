@@ -11,6 +11,7 @@ import { hub } from "./hub";
 import { inRoom, runIn } from "./inboxRun";
 import { linkOf, missionCards } from "./mission";
 import { notify, preferences } from "./preferences";
+import { shareStory } from "./story";
 import { afterChecks, fixPrompt, fixTitle, mayBeSent, newRemarks, nextStep, NOTHING_YET, type Followed } from "./taskFollow";
 
 const POLL_MS = 60_000;
@@ -81,7 +82,8 @@ export async function repair(room: string, pull: PullStanding): Promise<string |
   const after = await daemon().outgoingTask(room);
   if (after.uncommitted.length === 0 && after.commits.length === before.commits.length) return t("The checks failed, and the agent changed nothing. See what it says.");
   if (!mayBeSent(before, after, others || othersIn(room))) return t("The agent repaired a failed check. Look at the change and send it.");
-  await daemon().sendTask(room, { title: fixTitle(failures), text: "", files: after.files });
+  const sent = await daemon().sendTask(room, { title: fixTitle(failures), text: "", files: after.files });
+  await shareStory(room, sent.task.id);
   return null;
 }
 

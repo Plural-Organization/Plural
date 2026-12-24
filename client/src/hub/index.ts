@@ -123,6 +123,8 @@ export type {
   TeamTask,
   TeamTaskFile,
   TeamTaskCounts,
+  TaskStory,
+  TaskStoryChapter,
   TeamTaskInbox,
   TeamTaskPage,
 } from "../protocol/hub";

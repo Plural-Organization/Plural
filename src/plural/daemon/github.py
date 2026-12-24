@@ -22,7 +22,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from plural.daemon import pulls
 from plural.daemon.operations import Problem
-from plural.daemon.pulls import Failure, Pull, PullStanding
+from plural.daemon.pulls import Failure, LineRemark, Pull, PullStanding
 
 REPO: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 _FORMS: Final = (
@@ -161,6 +161,9 @@ class GitHub:
 
     async def failures(self, pull: Pull) -> list[Failure] | None:
         return await pulls.failures(self._gh, pull)
+
+    async def remark(self, pull: Pull, head: str, remarks: tuple[LineRemark, ...]) -> str | None:
+        return await pulls.remark(self._gh, pull, head, remarks)
 
     async def pull_request(
         self, repo: str, *, branch: str, base: str, title: str, text: str

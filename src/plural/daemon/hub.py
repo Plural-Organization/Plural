@@ -82,6 +82,8 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "tasks/{id}"),
     ("PATCH", "tasks/{id}/links"),
     ("POST", "tasks/{id}/actions"),
+    ("GET", "tasks/{id}/story"),
+    ("PUT", "tasks/{id}/story"),
     ("POST", "tasks/{id}/files"),
     ("DELETE", "tasks/{id}/files/{id}"),
     # Which events suggest tasks (ADR 0061). The app sets one at `/v1/channels/{id}/watches`, where

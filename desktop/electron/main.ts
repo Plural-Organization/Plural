@@ -6,7 +6,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
-import { roomChange, StartedHere } from "./rooms";
+import { FetchedWork, roomChange, StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
 import { isSignInUrl, openedLink, opensOnRequest, SCHEME } from "./links";
 import { accelerators, savedKeys, saveKeys } from "./shortcuts";
@@ -88,6 +88,7 @@ ipcMain.on("plural:update-restart", () => restartToUpdate());
 
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
+const fetched = new FetchedWork();
 // Whether the system opened the app when the person logged in (macOS and Windows tell it; the choice is the File menu's).
 const startedAtLogin = process.platform === "darwin" ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes("--hidden");
 const canOpenAtLogin = app.isPackaged && (process.platform === "darwin" || process.platform === "win32");
@@ -356,6 +357,7 @@ ipcMain.handle("plural:daemon", async (event, request: unknown) => {
   }
   const reply = await forwardStarting(request);
   const begun = started.observe(request as Record<string, unknown>, reply);
+  fetched.observe(request as Record<string, unknown>, reply);
   const change = roomChange(request as Record<string, unknown>, reply);
   if (change !== null) terminals.follow(change);
   if (begun !== null) analytics?.track("session_started", { share: begun.local ? "local" : "relay", resumed: begun.resumed });
@@ -423,6 +425,8 @@ ipcMain.handle("plural:git-resolve-file", async (_event, room: string, repo: str
 ipcMain.handle("plural:git-log", async (_event, room: string, repo: string, path: string | null, skip: number) => gitHistory.log(await repository(room, repo), path === null ? null : String(path), Number(skip)));
 ipcMain.handle("plural:git-commit-detail", async (_event, room: string, repo: string, sha: string) => gitHistory.commitDetail(await repository(room, repo), String(sha)));
 ipcMain.handle("plural:git-commit-diff", async (_event, room: string, repo: string, sha: string, path: string, from: string | null) => gitHistory.commitDiff(await repository(room, repo), String(sha), String(path), from === null ? null : String(from)));
+ipcMain.handle("plural:git-work", async (_event, room: string, repo: string, base: string | null) => gitHistory.work(await repository(room, repo), base === null ? null : String(base)));
+ipcMain.handle("plural:git-between", (_event, base: string, head: string) => gitHistory.between(fetched.folder(String(base), String(head)), String(base), String(head)));
 ipcMain.handle("plural:git-blame", async (_event, room: string, repo: string, path: string, before: string | null) => gitHistory.blame(await repository(room, repo), String(path), before === null ? null : String(before)));
 ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) => gitHistory.stashes(await repository(room, repo)));
 ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));

@@ -113,6 +113,40 @@
       ],
       "type": "string"
     },
+    "AgentAnswered": {
+      "description": "The answer to `agent.ask`, for whoever asked alone. It is not logged.",
+      "properties": {
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "agent.answered",
+          "default": "agent.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "text",
+        "problem"
+      ],
+      "type": "object"
+    },
     "AgentChanged": {
       "properties": {
         "agent": {
@@ -1681,6 +1715,7 @@
             "mapping": {
               "access.requested": "#/$defs/AccessRequested",
               "access.resolved": "#/$defs/AccessResolved",
+              "agent.answered": "#/$defs/AgentAnswered",
               "agent.changed": "#/$defs/AgentChanged",
               "agents.changed": "#/$defs/AgentsChanged",
               "approval.requested": "#/$defs/ApprovalRequested",
@@ -1835,6 +1870,9 @@
             },
             {
               "$ref": "#/$defs/SkillsChanged"
+            },
+            {
+              "$ref": "#/$defs/AgentAnswered"
             },
             {
               "$ref": "#/$defs/SkillsFound"
@@ -5454,6 +5492,7 @@
         "mapping": {
           "access.requested": "#/$defs/AccessRequested",
           "access.resolved": "#/$defs/AccessResolved",
+          "agent.answered": "#/$defs/AgentAnswered",
           "agent.changed": "#/$defs/AgentChanged",
           "agents.changed": "#/$defs/AgentsChanged",
           "approval.requested": "#/$defs/ApprovalRequested",
@@ -5608,6 +5647,9 @@
         },
         {
           "$ref": "#/$defs/SkillsChanged"
+        },
+        {
+          "$ref": "#/$defs/AgentAnswered"
         },
         {
           "$ref": "#/$defs/SkillsFound"

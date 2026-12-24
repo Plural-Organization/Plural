@@ -534,6 +534,89 @@ def test_a_log_is_told_without_its_stamps_and_colours() -> None:
     assert tail(stamped) == "red\ntwo"
 
 
+async def test_a_colleague_reads_the_work_in_their_own_clone(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, worktree = await at_work(at, tmp_path)
+        work = f"/v1/tasks/{task['id']}/change"
+        status, refused = await at.daemon.local("POST", work, {"folder": at.folder})
+        assert (status, refused["error"]["code"]) == (409, "nothing_to_read")
+        assert (await send(at, path))[0] == 200
+
+        # Another clone, with work of its own open and a hook that would run on a checkout.
+        reader = tmp_path / "reader"
+        git(tmp_path, "clone", "-q", str(tmp_path / "bare.git"), str(reader))
+        _, picked = await at.daemon.local("POST", "/v1/folders", {"path": str(reader)})
+        status, refused = await at.daemon.local("POST", work, {"folder": picked["folder"]})
+        assert (status, refused["error"]["code"]) == (409, "other_repository")
+        git(reader, "remote", "set-url", "origin", URL)
+        git(reader, "config", f"url.{tmp_path / 'bare.git'}.insteadOf", URL)
+        for name in ("post-checkout", "reference-transaction", "post-merge"):
+            hook = reader / ".git" / "hooks" / name
+            hook.write_text(f"#!/bin/sh\ntouch {tmp_path / 'ran'}\n")
+            hook.chmod(0o755)
+        (reader / "app.py").write_text("half done\n")
+
+        status, found = await at.daemon.local("POST", work, {"folder": picked["folder"]})
+        assert status == 200, found
+        assert found["path"] == str(reader)
+        assert found["head"] == git(worktree, "rev-parse", "HEAD")
+        assert found["base"] == git(tmp_path / "bare.git", "rev-parse", "main")
+        changed = git(reader, "diff", "--name-only", found["base"], found["head"])
+        assert changed.split() == ["refund.py", "test_refund.py"]
+        assert not (tmp_path / "ran").exists()
+        assert (reader / "app.py").read_text() == "half done\n"
+        assert not (reader / "refund.py").exists()
+        assert git(reader, "branch", "--format=%(refname:short)") == "main"
+
+        # A config that runs programs is refused before anything is fetched.
+        git(reader, "config", "core.sshCommand", "touch ran")
+        git(reader, "config", "remote.origin.uploadpack", "touch ran")
+        status, refused = await at.daemon.local("POST", work, {"folder": picked["folder"]})
+        assert (status, refused["error"]["code"]) == (409, "runs_programs")
+        git(tmp_path / "bare.git", "branch", "-D", BRANCH)
+        status, refused = await at.daemon.local("POST", work, {"folder": at.folder})
+        assert (status, refused["error"]["code"]) == (409, "branch_gone")
+
+
+async def test_remarks_go_to_the_pull_request_and_approve_nothing(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, _ = await at_work(at, tmp_path)
+        say = f"/v1/tasks/{task['id']}/remarks"
+        body = {
+            "head": "a" * 40,
+            "remarks": [
+                {"path": "refund.py", "line": 1, "text": "@file why?"},
+                {"path": "app.py", "line": 2, "old": True, "text": "Keep it."},
+            ],
+        }
+        status, refused = await at.daemon.local("POST", say, body)
+        assert (status, refused["error"]["code"]) == (409, "no_pull_request")
+        gh = at.daemon.git
+        gh.gh = {"auth status": "", "pr list": "[]", "pr create": f"{PULL}\n"}
+        assert (await send(at, path))[0] == 200
+        status, refused = await at.daemon.local("POST", say, body)
+        assert (status, refused["error"]["code"]) == (502, "remarks_failed")
+
+        gh.gh["api --method"] = json.dumps({"html_url": f"{PULL}#review"})
+        status, said = await at.daemon.local("POST", say, body)
+        assert (status, said) == (201, {"url": f"{PULL}#review"})
+        asked = gh.asked[-1]
+        assert asked[:4] == ["api", "--method", "POST", "repos/acme/shop/pulls/7/reviews"]
+        fields = list(zip(asked[4::2], asked[5::2], strict=True))
+        assert fields[0] == ("-f", "event=COMMENT")
+        assert ("-f", "comments[][body]=@file why?") in fields, "a value is never read as a file"
+        assert [value for _, value in fields if "side" in value] == [
+            "comments[][side]=RIGHT",
+            "comments[][side]=LEFT",
+        ]
+        ticket = at.daemon.ticket()
+        for route, sent in ((say, body), (say.replace("remarks", "change"), {"folder": at.folder})):
+            status, refused, _ = await at.daemon.call(
+                "POST", route, origin=WEB, ticket=ticket, body=sent
+            )
+            assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
 async def test_events_are_watched_and_github_is_told_with_the_persons_gh(tmp_path: Path) -> None:
     async with desk(tmp_path) as at:
         path, gh = f"/v1/channels/{at.hub.channel}/watches", at.daemon.git
