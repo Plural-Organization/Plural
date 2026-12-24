@@ -1028,7 +1028,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
+      <header className="drag-region @container flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
         <BackButton />
         {direct ? direct.face(22) : <HashIcon className="size-5 shrink-0 text-muted-foreground" />}
         <h1 className="min-w-0 truncate text-sm font-semibold">{channel.name}</h1>
@@ -1044,7 +1044,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           </>
         ) : null}
         {tabs || hasFiles ? (
-          <div className="no-drag shrink-0 [&_button]:flex-none [&_button]:px-3">
+          <div className="no-drag shrink-0 [&_button]:flex-none [&_button]:px-3 @max-[34rem]:[&_button]:px-2">
             <Segmented
               label={t("What of the channel is shown")}
               value={tasksShown ? "tasks" : filesShown ? "files" : "chat"}
@@ -1062,8 +1062,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
           {tasksShown && archived === null ? (
-            <Button size="sm" className="me-1.5" onClick={() => setCreatingTask(true)}>
-              <PlusIcon /> <span className="phone:sr-only">{t("New task")}</span>
+            <Button size="sm" className="me-1.5" title={t("New task")} onClick={() => setCreatingTask(true)}>
+              <PlusIcon /> <span className="phone:sr-only @max-[34rem]:sr-only">{t("New task")}</span>
             </Button>
           ) : null}
           {direct ? null : (
