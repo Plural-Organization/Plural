@@ -73,7 +73,9 @@ export function may(verb: Verb, task: TeamTask, me: string, manages: boolean): b
 /** The name people call a repository by: the last part of its remote. */
 export const repoName = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
 
-const REPO = /^[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$/;
+// Each part has something besides dots. Written so that a part is matched in one way only: the wire's own
+// pattern (RepoId) says the same, but takes exponential time in an engine that goes back.
+const REPO = /^[a-z0-9.-]+(:[0-9]+)?(\/\.*[a-z0-9_~-][a-z0-9._~-]*)+$/;
 
 /** What was typed or pasted for a repository, as the hub names it (`host/owner/name`); null when it is not one. */
 export function repoId(typed: string): string | null {

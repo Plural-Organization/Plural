@@ -86,7 +86,15 @@ test("a repository is known by any address people have for it", () => {
   for (const typed of ["https://github.com/Acme/Shop.git", "git@github.com:acme/shop.git", "ssh://git@github.com/acme/shop", "github.com/acme/shop/", "acme/shop", " https://user@github.com/acme/shop?tab=readme "]) expect(repoId(typed)).toBe("github.com/acme/shop");
   expect(repoId("https://git.acme.dev:8443/team/sub/shop")).toBe("git.acme.dev:8443/team/sub/shop");
   for (const typed of ["", "shop", "/home/me/shop", "~/shop", "not a repo", "file:///home/me/shop"]) expect(repoId(typed)).toBeNull();
+  expect(repoId("github.com/acme/.github")).toBe("github.com/acme/.github");
+  expect(repoId("github.com/acme/..")).toBeNull();
   expect(repoName("github.com/acme/shop")).toBe("shop");
+});
+
+test("a long address that is not one is refused at once", () => {
+  const start = performance.now();
+  expect(repoId(`a.b/${"--/".repeat(90)}!`)).toBeNull();
+  expect(performance.now() - start).toBeLessThan(500);
 });
 
 test("the clone used last is offered first, then a folder called as the repository", () => {
