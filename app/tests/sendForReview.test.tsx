@@ -25,6 +25,8 @@ test("the files that are not committed are shown before they go", () => {
 
 test("with no commits the words are the agent's last answer", () => {
   expect(form({ commits: [] })).toContain("I added refunds.");
+  expect(reviewText([], "I added refunds.\n\nWhy two buttons? They differ.\n\nShall I commit it?\n", null)).toBe("I added refunds.\n\nWhy two buttons? They differ.");
+  expect(reviewText([], "Shall I go on?", null)).toBe("Shall I go on?");
 });
 
 test("later changes go to the pull request there is, without new words for it", () => {

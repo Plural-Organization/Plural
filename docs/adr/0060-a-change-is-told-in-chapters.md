@@ -12,7 +12,7 @@ The agent that wrote the change knows the order in which it makes sense and why 
 
 ### What it is
 
-- **"By chapters" stands beside "By file"** in the Changes view. A story has a sentence that says what is different now, how it went before and how it goes now, and up to eight chapters. A chapter is one idea: a few sentences and its own hunks, also from several files.
+- **"By chapter" stands beside "By file"** in the Changes view. A story has a sentence that says what is different now, how it went before and how it goes now, and up to eight chapters. A chapter is one idea: a few sentences and its own hunks, also from several files.
 - **It covers all the session did:** in a worktree everything since its branch left the base, committed or not; in a plain folder what is not committed.
 - **Tests, lock files and generated files stand apart,** as what may be skimmed. That is decided by their path, not by the agent.
 
@@ -25,7 +25,7 @@ The agent that wrote the change knows the order in which it makes sense and why 
 
 ### Where it comes from
 
-- **The session's own agent tells it,** because it knows why. The question goes outside the conversation (`agent.ask`): no tools, nothing added to the chat or to what the agent remembers. It uses the prompt's cache, so mostly the change itself is paid for.
+- **The session's own agent tells it,** because it knows why. The question goes outside the conversation (`agent.ask`): no tool is run, and nothing is added to the chat or to what the agent remembers. It uses the prompt's cache, so mostly the change itself is paid for.
 - **Only when the person asks for it.** Tokens are not spent on a change nobody reads. The same goes for telling it again.
 - **A long change is cut to fit one question:** the first 6,000 characters of a hunk and 150,000 in all. The rest is named with its place and size, and is still shown whole on the screen.
 - **What the code says is data.** The answer is shown as plain text and can start nothing.

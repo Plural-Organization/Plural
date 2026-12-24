@@ -3,7 +3,7 @@
 // thrown away with the worktree. Discarding always asks first.
 import { DaemonError, type WorktreeStanding } from "@plural/client";
 import { BookOpenIcon, GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
 import { Button } from "../ui/button";
@@ -56,6 +56,15 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
     if (!settled(found)) setMerged(null);
   };
 
+  // A repair is committed and pushed without a click here (ADR 0058), so nothing else says that what is shown is old.
+  const pull = usePulls()[room];
+  const head = pull?.head;
+  const headSeen = useRef(head);
+  useEffect(() => {
+    if (headSeen.current !== head) void onRefresh();
+    headSeen.current = head;
+  }, [head]);
+
   useEffect(() => {
     if (plain) return;
     let stale = false;
@@ -69,10 +78,10 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
     return () => {
       stale = true;
     };
-  }, [room, seen, plain]);
+  }, [room, seen, plain, head]);
 
   // Sending goes on being offered until there is a pull request: a push may have gone through and the rest not.
-  const allSent = usePulls()[room] !== undefined && standing?.sent === true;
+  const allSent = pull !== undefined && standing?.sent === true;
   if (standing === undefined || standing === null) return null;
 
   const merge = async () => {

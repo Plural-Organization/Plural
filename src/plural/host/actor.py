@@ -1127,7 +1127,7 @@ class SessionActor:
                 expired = approvals.expire(self._state, approval_id)
                 if expired is not None:
                     await self._emit(expired)
-                    self._registry.resolve(approval_id, ApprovalDecision.REJECT)
+                    self._registry.resolve(approval_id, None)
 
     async def _on_envelope(self, connection: Connection, envelope: Envelope) -> None:
         try:
