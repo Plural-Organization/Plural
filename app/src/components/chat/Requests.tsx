@@ -2,12 +2,12 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
-import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { answerPages, approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, lastingScope, pagesTogether, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
+import { BrainIcon, DoorOpenIcon, GlobeIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
 import { cn } from "~/lib/utils";
-import { requestKey, useStrayClicks } from "~/session/shownRequest";
+import { requestKey, shownKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
@@ -15,6 +15,7 @@ import { QuestionBanner } from "./AgentAsks";
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
 // Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
 const RISK_NOTE: Record<string, string> = { exec: "Commands wait for the host", write: "File changes wait for the host", read: "Reading waits for the host" };
+const LASTING_LABEL = { site: "This site for the session", searches: "All searches for the session" };
 const FOLDER_LABEL: Partial<Record<ApprovalDecision, string>> = { read: "Read only", write: "Read and write", reject: "Refuse" };
 
 function timeLeft(timeoutAt: string, now: number): string {
@@ -61,7 +62,8 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       {warning}
     </p>
   ));
-  const labels = folder ? FOLDER_LABEL : CALL_LABEL;
+  const scope = lastingScope(approval);
+  const labels = folder ? FOLDER_LABEL : scope === null ? CALL_LABEL : { ...CALL_LABEL, always: LASTING_LABEL[scope] };
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
   const choices = approvalChoices(approval, approver);
@@ -146,6 +148,42 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
     >
       <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
       {warnings}
+    </Card>
+  );
+}
+
+/** Web pages the agent asked for at once: every address on one card, and one answer to all of them. */
+function Pages({ pages, state, now, approver, send }: { pages: ApprovalView[]; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
+  const guest = approvalAskedBy(state, pages[0]);
+  const soonest = pages.map((page) => page.timeout_at).reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
+  const answer = (decision: ApprovalDecision) => answerPages(pages, decision).forEach(send);
+  return (
+    <Card
+      icon={<GlobeIcon />}
+      tone="warning"
+      title={t("The agent wants to open {count} web pages", { count: pages.length })}
+      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t("Reading waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(soonest, now) })].filter(Boolean).join(" · ")}
+      actions={
+        <>
+          <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+            {t("Reject all")}
+          </Button>
+          {approver ? null : (
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "a" })} onClick={() => answer("always")}>
+              {t("These sites for the session")}
+            </Button>
+          )}
+          <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+            {t("Allow all")}
+          </Button>
+        </>
+      }
+    >
+      <ul tabIndex={0} aria-label={t("Web pages")} className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-all outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {pages.map((page) => (
+          <li key={page.id}>{page.call.subject}</li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -298,6 +336,7 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
 
 export function Requests({ state, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
+  const pages = pagesTogether(requests);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (requests.length === 0) return;
@@ -317,8 +356,13 @@ export function Requests({ state, requests, approver = false, meId = null, asks,
       {/* Only the first request, the one the keys answer: a run of parallel tool calls would otherwise
           stack a card each and push the composer off the screen. The next one rises in its place. */}
       {requests.length > 0 ? (
-        <Waiting.Provider value={requests.length}>
-          <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+        <Waiting.Provider value={pages.length > 0 ? requests.length - pages.length + 1 : requests.length}>
+          {pages.length > 0 ? (
+            // Another page starts the card over, so a click already on its way does not answer for it.
+            <Pages key={shownKey(requests)} pages={pages} state={state} now={now} approver={approver} send={send} />
+          ) : (
+            <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+          )}
         </Waiting.Provider>
       ) : null}
     </>

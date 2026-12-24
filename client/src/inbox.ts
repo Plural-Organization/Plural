@@ -1,3 +1,4 @@
+import { isTrusted } from "./people";
 import { label } from "./presenter";
 import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, HandoverView, JoinRequestView, ProposalView, SessionState, Command, DelegationView, PeerRequestView, QuestionItem, QuestionView, ToolCallView } from "./protocol";
 
@@ -101,6 +102,34 @@ export function approvalChoices(approval: ApprovalView, approver = false): reado
   return approval.suggested_patterns.length > 0 ? CALL_CHOICES : CALL_CHOICES.filter(({ decision }) => decision !== "always");
 }
 
+/** What "for the session" covers when it is more than calls like this one: the page's whole site, or every search. */
+export function lastingScope(approval: ApprovalView): "site" | "searches" | null {
+  const { call, suggested_patterns: patterns } = approval;
+  if (call.name === "web_fetch" && patterns.some((pattern) => /^https?:\/\/[^/]+\/\*$/i.test(pattern))) return "site";
+  return call.name === "web_search" && patterns.includes("*") ? "searches" : null;
+}
+
+/** The web pages that wait together with the first request, to be answered as one; none when it waits alone. A page
+ * a plugin warns about is asked by itself, so its warning is read. */
+export function pagesTogether(requests: readonly InboxRequest[]): ApprovalView[] {
+  const page = (request: InboxRequest | undefined): ApprovalView[] =>
+    request?.kind === "approval" && request.approval.call.name === "web_fetch" && !request.approval.folder && !request.approval.host_only && request.approval.warnings.length === 0 ? [request.approval] : [];
+  const [first] = page(requests[0]);
+  if (first === undefined) return [];
+  const pages = requests.flatMap(page).filter((other) => other.provenance.initiator_id === first.provenance.initiator_id);
+  return pages.length > 1 ? pages : [];
+}
+
+/** One answer to pages that wait together. A rule is made once for each site: the host lets its other pages go on by itself. */
+export function answerPages(pages: readonly ApprovalView[], decision: ApprovalDecision): Command[] {
+  const seen = new Set<string>();
+  const answered = decision !== "always" ? pages : pages.filter(({ suggested_patterns: patterns }) => {
+    const site = patterns.at(-1) ?? "";
+    return seen.has(site) ? false : seen.add(site);
+  });
+  return answered.map((page): Command => ({ type: "approval.respond", approval_id: page.id, decision }));
+}
+
 /** The answer a key gives to this approval; a key of the other kind of approval gives none. */
 export function approvalDecisionFor(approval: ApprovalView, key: string, approver = false): ApprovalDecision | undefined {
   return approvalChoices(approval, approver).find((choice) => choice.key === key)?.decision;
@@ -112,10 +141,12 @@ export function isApprover(state: SessionState, meId: string | null): boolean {
   return me !== undefined && me.role === "participant" && state.approvers.includes(me.id);
 }
 
-/** The calls an approver may answer: someone else's, never a folder outside the session or a command that cannot be undone. */
+/** The calls an approver may answer: someone else's, and their own once the host trusts them too. Never a run more
+ * than one guest prompted, a folder outside the session or a command that cannot be undone. */
 export function approverRequests(state: SessionState, meId: string | null): InboxRequest[] {
+  const trusted = isTrusted(state, meId);
   return Object.values(state.approvals)
-    .filter((approval) => !approval.folder && !approval.host_only && approval.provenance.initiator_id !== meId)
+    .filter((approval) => !approval.folder && !approval.host_only && !approval.provenance.mixed && (approval.provenance.initiator_id !== meId || (trusted && approval.provenance.origin !== "inbox")))
     .map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval }));
 }
 

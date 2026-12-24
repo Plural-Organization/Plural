@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { approvalChoices, approvalDecisionFor, approverRequests, emptyState, isApprover, reduce } from "../src";
+import { approvalChoices, approvalDecisionFor, approverRequests, emptyState, isApprover, lastingScope, reduce } from "../src";
 import type { ApprovalView, Event, SessionState } from "../src";
 
 const fold = (state: SessionState, event: object, seq: number): SessionState =>
@@ -45,6 +45,23 @@ describe("approvers", () => {
       approvals: { a1: ASKING("a1", "p_alia"), a2: ASKING("a2", "p_bek"), a3: ASKING("a3", "p_alia", true) },
     });
     expect(approverRequests(state, "p_bek").map((item) => item.id)).toEqual(["a1"]);
+  });
+
+  test("an approver the host also trusts sees their own calls, but not a colleague's item or a run others joined", () => {
+    const own = ASKING("a1", "p_bek");
+    const inbox = { ...ASKING("a2", "p_bek"), provenance: { ...own.provenance, origin: "inbox" } } as ApprovalView;
+    const mixed = { ...ASKING("a3", "p_bek"), provenance: { ...own.provenance, mixed: true } } as ApprovalView;
+    const state = room({ approvers: ["p_bek"], trusted: ["p_bek"], approvals: { a1: own, a2: inbox, a3: mixed } });
+    expect(approverRequests(state, "p_bek").map((item) => item.id)).toEqual(["a1"]);
+  });
+
+  test("a lasting yes to a web page says it covers the site, and to a search every search", () => {
+    const asked = (name: string, patterns: string[]) => ({ ...ASKING("a1", "p_alia"), call: { ...ASKING("a1", "p_alia").call, name }, suggested_patterns: patterns }) as ApprovalView;
+    expect(lastingScope(asked("web_fetch", ["https://a.dev/*"]))).toBe("site");
+    // A host before this one remembers the one page.
+    expect(lastingScope(asked("web_fetch", ["https://a.dev/page"]))).toBeNull();
+    expect(lastingScope(asked("web_search", ["*"]))).toBe("searches");
+    expect(lastingScope(asked("bash", ["npm run*"]))).toBeNull();
   });
 
   test("a command that cannot be undone is not an approver's to answer", () => {

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { SessionState } from "@plural/client";
 import { Requests, waitingRequests } from "../src/components/chat/Requests.tsx";
+import { shownCommands } from "../src/session/useRequestKeys.ts";
 import { HandoverBanner } from "../src/components/chat/HandoverBanner.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
@@ -65,4 +66,41 @@ test("the host sees who it waits for, and may take the offer back until they say
   const moving = renderToStaticMarkup(<HandoverBanner offer={{ participant_id: "p_bob", name: "Bob", accepted: true }} send={() => undefined} />);
   expect(moving).toContain("Bob is taking the host over");
   expect(moving).not.toContain("Cancel the offer");
+});
+
+const page = (id: string, url: string, over: object = {}) => ({
+  ...approval(id, "p_bob"),
+  call: { name: "web_fetch", subject: url, args: { url }, risk: "read" },
+  suggested_patterns: [`${new URL(url).origin}/*`],
+  ...over,
+});
+const reading = (...pages: ReturnType<typeof page>[]) => ({ ...state, approvals: Object.fromEntries(pages.map((one) => [one.id, one])) }) as unknown as SessionState;
+const three = reading(page("w1", "https://a.dev/1"), page("w2", "https://a.dev/2"), page("w3", "https://b.dev/1"));
+const show = (room: SessionState, approver: boolean) =>
+  renderToStaticMarkup(<Requests state={room} requests={waitingRequests(room, !approver, approver, "p_me")} approver={approver} meId="p_me" asks={[]} send={() => undefined} answer={() => undefined} />);
+
+test("web pages asked for at once stand on one card, and only the host answers for the sites", () => {
+  const host = show(three, false);
+  for (const text of ["https://a.dev/1", "https://a.dev/2", "https://b.dev/1", "open 3 web pages", "Allow all", "Reject all", "These sites for the session"]) expect(host).toContain(text);
+  expect(host).not.toContain("1 of");
+  const approver = show(three, true);
+  expect(approver).toContain("Allow all");
+  expect(approver).not.toContain("for the session");
+});
+
+test("one key answers every page on the card, and a site is remembered once", () => {
+  const requests = waitingRequests(three, true, false, "p_host");
+  const answers = (key: string, approver = false) => shownCommands(requests, key, approver).map((command) => (command.type === "approval.respond" ? `${command.approval_id} ${command.decision}` : command.type));
+  expect(answers("y")).toEqual(["w1 once", "w2 once", "w3 once"]);
+  expect(answers("n", true)).toEqual(["w1 reject", "w2 reject", "w3 reject"]);
+  expect(answers("a")).toEqual(["w1 always", "w3 always"]);
+  expect(answers("a", true)).toEqual([]);
+  expect(answers("b")).toEqual([]);
+});
+
+test("one page, and a page a plugin warns about, are asked by themselves", () => {
+  expect(show(reading(page("w1", "https://a.dev/1")), false)).toContain("This site for the session");
+  const warned = show(reading(page("w1", "https://a.dev/1", { warnings: ["guard plugin: careful"] }), page("w2", "https://a.dev/2")), false);
+  expect(warned).toContain("guard plugin: careful");
+  expect(warned).not.toContain("Allow all");
 });

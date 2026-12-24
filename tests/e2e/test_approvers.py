@@ -3,12 +3,14 @@ from pathlib import Path
 
 import pytest
 
+from plural.agent.providers.base import LlmEvent
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import (
     ApprovalRespond,
     ApproverSet,
     ParticipantSetRole,
     PromptSubmit,
+    TrustedSet,
 )
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import (
@@ -21,6 +23,12 @@ from plural.protocol.events import (
 from plural.protocol.models import ApprovalDecision, Role
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Session, running_session
+
+
+def both_pages(site: str) -> tuple[LlmEvent, ...]:
+    first, stop = use_tool("web_fetch", "c1", url=f"{site}a")
+    second, _ = use_tool("web_fetch", "c2", url=f"{site}b")
+    return (first, second, stop)
 
 
 def two_runs() -> FakeProvider:
@@ -181,3 +189,31 @@ async def test_a_destructive_command_waits_for_the_host_and_not_an_approver(
         no = ApprovalRespond(approval_id=asked.id, decision=ApprovalDecision.REJECT)
         await owner.client.send(no)
         await owner.next(RunEnded)
+
+
+@pytest.mark.parametrize("how", ["trust", "always"])
+async def test_what_waits_goes_on_when_the_host_allows_all_such_calls(
+    tmp_path: Path, how: str
+) -> None:
+    # Two pages at once on a host that does not resolve: they run only to fail.
+    page = "https://plural.invalid/"
+    provider = FakeProvider([both_pages(page), reply("read")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        bek = await session.guest("Bek")
+        assert bek.client.projection.me is not None
+        bek_id = bek.client.projection.me.id
+        await bek.client.send(PromptSubmit(text="read both"))
+        first = (await owner.next(ApprovalRequested)).approval
+        await owner.next(ApprovalRequested)
+
+        if how == "trust":
+            await owner.client.send(TrustedSet(participant_id=bek_id, enabled=True))
+        else:
+            always = ApprovalRespond(approval_id=first.id, decision=ApprovalDecision.ALWAYS)
+            await owner.client.send(always)
+        await owner.next(RunEnded)
+        answers = [e.decision for e in owner.events if isinstance(e, ApprovalResolved)]
+        assert len(answers) == 2
+        assert ApprovalDecision.REJECT not in answers
+        assert owner.client.projection.state.approvals == {}

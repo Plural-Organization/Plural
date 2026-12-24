@@ -124,3 +124,24 @@ def test_trust_ends_when_they_leave_lose_write_or_are_revoked() -> None:
     lost = ParticipantRoleChanged(participant_id="p_vlad", role=Role.VIEWER)
     assert fold(trusting("p_vlad", "p_bek"), lost).trusted == ("p_bek",)
     assert fold(trusting("p_vlad"), ParticipantRevoked(participant_id="p_vlad")).trusted == ()
+
+
+def web(name: str, subject: str) -> ToolInvocation:
+    return ToolInvocation(name=name, risk=ToolRisk.READ, subject=subject)
+
+
+FETCH = web("web_fetch", "https://github.com/wazuh/wazuh")
+SEARCH = web("web_search", "open source edr")
+
+
+def test_a_trusted_participant_reads_the_web_unasked() -> None:
+    for call in (FETCH, SEARCH):
+        for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):
+            policy = TRUSTS_VLAD.with_mode(mode)
+            assert evaluate(policy, call, VLAD).action is PolicyAction.ALLOW, mode
+            assert evaluate(policy, call, BEK).action is PolicyAction.ASK, mode
+            assert evaluate(policy, call, merge(VLAD, BEK)).action is PolicyAction.ASK, mode
+            item = from_inbox("p_vlad", Role.PARTICIPANT)
+            assert evaluate(policy, call, item).action is PolicyAction.ASK, mode
+        boxed = TRUSTS_VLAD.with_mode(PermissionMode.SANDBOX)
+        assert evaluate(boxed, call, VLAD).action is PolicyAction.ASK

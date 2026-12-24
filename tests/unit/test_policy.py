@@ -241,3 +241,52 @@ def test_connecting_a_server_asks_the_host_in_every_mode_and_is_never_a_guests(
     refused = evaluate(policy, add, GUEST)
     assert refused.action is PolicyAction.DENY
     assert MCP_ADD in HOST_ONLY
+
+
+def fetch(url: str) -> ToolInvocation:
+    return ToolInvocation(name="web_fetch", risk=ToolRisk.READ, subject=url)
+
+
+def test_auto_mode_reads_the_web_for_the_host_and_asks_for_a_guest() -> None:
+    page = fetch("https://github.com/a/b")
+    expected = {
+        PermissionMode.DEFAULT: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.ACCEPT_EDITS: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.SANDBOX: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.AUTO: (PolicyAction.ALLOW, PolicyAction.ASK),
+        PermissionMode.DANGER: (PolicyAction.ALLOW, PolicyAction.ALLOW),
+    }
+    for mode, (host, guest) in expected.items():
+        policy = Policy(mode=mode)
+        assert evaluate(policy, page, HOST).action is host, mode
+        assert evaluate(policy, page, GUEST).action is guest, mode
+    blocked = RuleSet.from_mapping({"web_fetch": {"https://github.com/*": "deny"}})
+    policy = Policy(mode=PermissionMode.AUTO).with_session(blocked)
+    assert evaluate(policy, page, HOST).action is PolicyAction.DENY
+
+
+def test_a_page_allowed_for_the_session_allows_its_site_and_no_other() -> None:
+    asked = evaluate(Policy(), fetch("https://github.com/a/b?c=[d]"), GUEST)
+    assert asked.suggested_patterns == ("https://github.com/*",)
+    rules = tuple(
+        Rule(tool="web_fetch", pattern=p, action=PolicyAction.ALLOW)
+        for p in asked.suggested_patterns
+    )
+    policy = Policy().with_session(RuleSet(rules=rules))
+    assert evaluate(policy, fetch("https://github.com/other"), GUEST).action is PolicyAction.ALLOW
+    for url in (
+        "https://github.com.evil.example/a",
+        "https://evil.example/https://github.com/a",
+        "https://github.com@evil.example/a",
+        "http://github.com/a",
+    ):
+        assert evaluate(policy, fetch(url), GUEST).action is PolicyAction.ASK, url
+
+
+def test_an_address_that_is_not_a_plain_site_is_remembered_as_it_is() -> None:
+    def remembered(url: str) -> tuple[str, ...]:
+        return evaluate(Policy(), fetch(url), HOST).suggested_patterns
+
+    assert remembered("https://a.dev") == ("https://a.dev", "https://a.dev/*")
+    for url in ("https://*.dev/a", "https://me@a.dev/b", "https://[::1]/a"):
+        assert remembered(url) == (url,)

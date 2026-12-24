@@ -98,6 +98,28 @@ def test_an_approver_cannot_approve_their_own_prompt() -> None:
         answer(state, BEK, ApprovalDecision.ONCE)
 
 
+def test_an_approver_the_host_also_trusts_answers_their_own_run() -> None:
+    asking = approval(BEK)
+
+    def trusting(view: ApprovalView) -> SessionState:
+        return room(BEK.id, asking=view).model_copy(update={"trusted": (BEK.id,)})
+
+    answer(trusting(asking), BEK, ApprovalDecision.ONCE)
+    with pytest.raises(Forbidden, match="rules"):
+        answer(trusting(asking), BEK, ApprovalDecision.ALWAYS)
+    host_only = asking.model_copy(update={"host_only": True})
+    with pytest.raises(Forbidden, match="cannot be undone"):
+        answer(trusting(host_only), BEK, ApprovalDecision.ONCE)
+    for change in ({"mixed": True}, {"origin": Origin.INBOX}):
+        view = asking.model_copy(update={"provenance": asking.provenance.model_copy(update=change)})
+        with pytest.raises(Forbidden):
+            answer(trusting(view), BEK, ApprovalDecision.ONCE)
+    # Trust alone names nobody an approver.
+    trusted_only = room(asking=asking).model_copy(update={"trusted": (BEK.id,)})
+    with pytest.raises(Forbidden):
+        answer(trusted_only, BEK, ApprovalDecision.ONCE)
+
+
 def test_an_approver_does_not_answer_a_run_another_guest_joined() -> None:
     asking = approval(ALIA)
     asking = asking.model_copy(

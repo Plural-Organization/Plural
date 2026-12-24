@@ -23,7 +23,10 @@ The host can name an **approver**: a participant who may answer tool-call approv
   decides who may answer which approval:
   - the host answers everything, as before;
   - an approver answers a tool call with `once` or `reject` only;
-  - an approver never answers an approval that their own prompt started, so nobody approves their own run;
+  - an approver never answers an approval that their own prompt started, so nobody approves their own run.
+    Since the release after 0.4.15 there is one exception: a person the host also trusts (`trusted.set`).
+    Their runs already edit and run commands unasked, so the few calls that still ask are theirs to
+    answer too, except an inbox item, a run another guest joined and what is the host's below;
   - `always` and `block` make a rule, and rules are changed only by the host;
   - a folder outside the session is answered by the host, who is asked every time;
   - a command that cannot be undone (`git reset --hard`, `git push --force`) is answered by the host, since 0.4.13:
