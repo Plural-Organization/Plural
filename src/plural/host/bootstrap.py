@@ -613,7 +613,9 @@ async def _assemble(
     )
     tools.register(TaskAttachTool(team_tasks, redactor.redact), exposure=Exposure.DEFERRED)
     # Said in a word, "give this to Aliya", in the session that works on it.
-    has_task = signed_in and await _task_of(store) is not None
+    # The room is made before its first prompt, so the worktree says whether it is a task's.
+    held = await asyncio.to_thread(worktrees.of, state_dir, workspace.root)
+    has_task = signed_in and held is not None and held.task != ""
     tools.register(
         TaskHandOverTool(team_tasks, redactor.redact),
         exposure=Exposure.CORE if has_task else Exposure.DEFERRED,
