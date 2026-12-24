@@ -141,18 +141,20 @@ const loaded = new Map<string, Promise<string>>();
 // What may stand at an address of the app: a page or a drawing opened there would run its scripts as the app.
 const HARMLESS = /^(image\/(png|jpeg|gif|webp)|audio\/[a-z0-9.+-]+)$/i;
 
-/** A local address for an attachment's bytes, fetched once per window. */
-function addressOf(id: string): Promise<string> {
-  let found = loaded.get(id);
+/** A local address for an attachment's bytes, fetched once per window; with `latest`, of the last version of its file,
+ * fetched again when that number changes. */
+function addressOf(id: string, latest?: number): Promise<string> {
+  const known = latest === undefined ? id : `${id}?${latest}`;
+  let found = loaded.get(known);
   if (found === undefined) {
     found = hub()
-      .attachment(id)
+      .attachment(id, latest !== undefined)
       .then(({ mime, data }) => {
         const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
         return URL.createObjectURL(new Blob([bytes], { type: HARMLESS.test(mime) ? mime : "application/octet-stream" }));
       });
-    found.catch(() => loaded.delete(id));
-    loaded.set(id, found);
+    found.catch(() => loaded.delete(known));
+    loaded.set(known, found);
   }
   return found;
 }
@@ -169,18 +171,18 @@ export async function saveAttachment(id: string, name: string): Promise<void> {
   link.click();
 }
 
-export function useAttachment(id: string): { url: string | null; error: boolean } {
+export function useAttachment(id: string, latest?: number): { url: string | null; error: boolean } {
   const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
   useEffect(() => {
     let alive = true;
-    addressOf(id).then(
+    addressOf(id, latest).then(
       (url) => alive && setState({ url, error: false }),
       () => alive && setState({ url: null, error: true }),
     );
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, latest]);
   return state;
 }
 

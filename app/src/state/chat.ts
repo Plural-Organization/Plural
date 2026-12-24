@@ -29,6 +29,10 @@ export interface ChatSnapshot {
   contextAt: number;
   /** Counts changed tasks, so an open list of them asks again (ADR 0057). */
   tasksAt: number;
+  /** Changes when a file of a channel, or where one is used, may have. */
+  filesAt: number;
+  /** Changes only with a file itself: a version, a note, or it is gone. */
+  versionsAt: number;
   /** Counts inbox events, so the inbox is asked again at once. */
   inboxAt: number;
   /** Asks into private rooms not answered yet: into this person's rooms, and their own. */
@@ -49,7 +53,7 @@ export interface Ping {
   direct: boolean;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, tasksAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], failed: {}, live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, tasksAt: 0, filesAt: 0, versionsAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], failed: {}, live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -170,14 +174,14 @@ export class OrgChat {
   private async reload(): Promise<void> {
     this.peopleDue = true;
     const threads = Object.keys(this.state.threads);
-    this.set({ threads: {}, tasksAt: this.state.tasksAt + 1 });
+    this.set({ threads: {}, tasksAt: this.state.tasksAt + 1, filesAt: this.state.filesAt + 1, versionsAt: this.state.versionsAt + 1 });
     await Promise.all(threads.map((key) => this.open(key)));
     await Promise.all(Object.keys(this.state.topics).map((channel) => this.loadTopics(channel).catch(() => undefined)));
     this.onRoster();
   }
 
   private apply(page: HubEventPage): void {
-    let { threads, topics, typing, profiles, me, unread, contextAt, tasksAt, inboxAt, entries, conversations, consents } = this.state;
+    let { threads, topics, typing, profiles, me, unread, contextAt, tasksAt, filesAt, versionsAt, inboxAt, entries, conversations, consents } = this.state;
     let roster = false;
     const pings: Ping[] = [];
     for (const event of page.items) {
@@ -193,6 +197,7 @@ export class OrgChat {
           const hidden = typeof document !== "undefined" && document.hidden;
           if ((direct || mentioned) && (hidden || !this.looking.has(key))) pings.push({ message: event.message, direct });
         }
+        if ((event.message.attachments?.length ?? 0) > 0 || event.message.deleted_at != null) filesAt += 1;
         // A message ends its author's typing.
         const typers = typing[key];
         if (typers?.[event.message.author_account_id] !== undefined) {
@@ -212,6 +217,7 @@ export class OrgChat {
         if (event.profile.account_id === me?.account_id) me = { ...event.profile, presence: me.presence };
       } else if (event.kind === "context") {
         contextAt += 1;
+        filesAt += 1;
       } else if (event.kind === "inbox") {
         inboxAt += 1;
       } else if (event.kind === "connector_consent") {
@@ -225,7 +231,13 @@ export class OrgChat {
         // What the reader may do with the room changed.
         roster = true;
       } else if (event.kind === "removed") {
-        if (event.what === "context") contextAt += 1;
+        if (event.what === "file") {
+          filesAt += 1;
+          versionsAt += 1;
+        } else if (event.what === "context") {
+          contextAt += 1;
+          filesAt += 1;
+        }
         else {
           const channel = event.channel_id ?? "";
           const list = topics[channel];
@@ -235,11 +247,15 @@ export class OrgChat {
         }
       } else if (event.kind === "task") {
         tasksAt += 1;
+        filesAt += 1;
+      } else if (event.kind === "file") {
+        filesAt += 1;
+        versionsAt += 1;
       } else {
         roster = true;
       }
     }
-    this.set({ threads, topics, typing, profiles, me, unread, contextAt, tasksAt, inboxAt, entries, conversations, consents });
+    this.set({ threads, topics, typing, profiles, me, unread, contextAt, tasksAt, filesAt, versionsAt, inboxAt, entries, conversations, consents });
     if (this.onPing !== null) for (const ping of pings) this.onPing(ping);
     if (roster) this.onRoster();
   }

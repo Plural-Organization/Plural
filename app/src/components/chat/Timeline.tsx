@@ -31,6 +31,8 @@ import { Markdown } from "./Markdown";
 import { useSmoothText } from "./smoothText";
 import { DocCard, OpenDoc } from "./DocCard";
 import { AddedTaskList } from "../hub/tasks/AgentTasks";
+import { SentFile } from "../hub/files/parts";
+import { namedFiles, SEND_FILE } from "~/lib/files";
 import { addedTasks, CREATE_TASKS } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
@@ -942,6 +944,15 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
           <div key={item.id} className="flex flex-col gap-1.5">
             <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
             {added.length > 0 ? <AddedTaskList tasks={added} /> : null}
+          </div>
+        );
+      }
+      if (item.call.name === SEND_FILE) {
+        const [sent] = item.status === "ok" ? namedFiles(item.output) : [];
+        return (
+          <div key={item.id} className="flex flex-col gap-1.5">
+            <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
+            {sent !== undefined ? <SentFile file={sent} /> : null}
           </div>
         );
       }

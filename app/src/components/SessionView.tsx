@@ -27,7 +27,7 @@ import {
   lastReply,
 } from "@plural/client";
 import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
@@ -52,6 +52,10 @@ import { onScreen } from "~/lib/onScreen";
 import { useKeepShown } from "~/session/shownRequest";
 import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
+import { againPrompt } from "~/lib/files";
+import { useFileList } from "~/state/files";
+import { NewerFileBanners, useNewerFiles } from "./hub/files/SessionFiles";
+import { TeamFilesContext } from "./hub/files/parts";
 import { useAttachments } from "~/session/useAttachments";
 import { readBudget } from "~/lib/pricing";
 import { DropZone } from "./chat/DropZone";
@@ -155,6 +159,8 @@ function fileProblem(path: string, error: unknown): string {
 // Loads with the first terminal opened; pointing at its button starts that.
 const loadTerminal = () => import("./terminal/TerminalCard");
 const TerminalCard = lazy(loadTerminal);
+// The same object each time, so the list is not asked for again.
+const NO_FILE_QUERY = {};
 
 /** How long the link to watch a session lets people in. */
 const WATCHING_S = 86_400;
@@ -411,6 +417,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       void take(task.id, task.task, true, false);
     }
   }, [tasks.map((task) => `${task.id}:${task.status}`).join(), lending?.answers]);
+  const newerFiles = useNewerFiles(feed.items, active && hosted !== null);
+  // What can be named after "@" here besides people: the files of the channel the session is shown in.
+  const teamFiles = use(TeamFilesContext);
+  const channelFiles = useFileList(active ? (teamFiles?.channelOf(room) ?? null) : null, NO_FILE_QUERY, teamFiles?.at ?? 0);
   const taskBanners =
     tasks.length > 0 ? (
       <>
@@ -907,7 +917,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           quote={quote}
           reply={reply}
           restore={restore}
-          banner={<Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
+          files={channelFiles.items ?? undefined}
+          banner={<OpenFile value={openFile}><Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<NewerFileBanners newer={newerFiles} onAgain={isHost && connection === "online" ? ({ file, latest }) => submit(againPrompt(file.id, file.name, latest)) : null} /><SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} /></OpenFile>}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />

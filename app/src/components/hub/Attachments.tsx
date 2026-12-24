@@ -1,11 +1,12 @@
 // How attachments look: pictures in a grid that opens full size, a voice message with its waveform,
 // a file as a card to save; and, before sending, the tray of what goes with the message.
 import { DownloadIcon, FileIcon, FileTextIcon, MicIcon, PauseIcon, PlayIcon, SendHorizontalIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import type { Attachment } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { clock, sizeOf, squeeze, useAttachment, type Pending, type Recording } from "~/state/attachments";
+import { TeamFilesContext } from "./files/parts";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -96,6 +97,7 @@ function Picture({ item, single, onOpen }: { item: Attachment; single: boolean; 
 }
 
 function FileCard({ item }: { item: Attachment }) {
+  const files = use(TeamFilesContext);
   const { url } = useAttachment(item.id);
   const text = item.mime.startsWith("text/") || item.mime === "application/json" || item.mime === "application/pdf";
   const Icon = text ? FileTextIcon : FileIcon;
@@ -103,7 +105,9 @@ function FileCard({ item }: { item: Attachment }) {
     <div className="flex w-[22rem] max-w-full items-center gap-3 rounded-xl border bg-muted/40 px-3 py-2.5">
       <Icon className="size-8 shrink-0 text-primary" strokeWidth={1.5} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-primary">{item.name}</span>
+        {files === null ? <span className="block truncate text-sm font-medium text-primary">{item.name}</span> : (
+          <button type="button" title={t("Open {name}", { name: item.name })} onClick={() => files.open(item.id)} className="block max-w-full truncate rounded-sm text-start text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{item.name}</button>
+        )}
         <span className="block text-2xs text-muted-foreground">{sizeOf(item.size)}</span>
       </span>
       {url ? (

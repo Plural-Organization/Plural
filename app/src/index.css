@@ -1971,3 +1971,11 @@ body {
   .guide-ring, .guide-card { animation: none; transition: none; }
   .guide-ring::after, .update-dot { animation: none; }
 }
+
+/* The words the team's notes on a file are about (components/hub/files/FileView.tsx). */
+::highlight(file-note) {
+  background-color: color-mix(in srgb, var(--warning) 28%, transparent);
+}
+::highlight(file-note-chosen) {
+  background-color: color-mix(in srgb, var(--warning) 55%, transparent);
+}

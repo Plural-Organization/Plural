@@ -1,28 +1,20 @@
 // The files of a task (ADR 0057): what people attached and what agents made, opened here without leaving it.
 // They come from other people and their agents, so a page among them runs in a frame with no way into the app.
 import type { TeamTask, TeamTaskFile } from "@plural/client";
-import { BotIcon, DownloadIcon, FileCodeIcon, FileIcon, FileTextIcon, ImageIcon, MicIcon, PaperclipIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BotIcon, DownloadIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
-import { frameDocument, MAX_TASK_FILES, viewOf, type FileView } from "~/lib/taskFiles";
-import { SITE_SANDBOX } from "~/lib/siteSandbox";
+import { MAX_TASK_FILES, viewOf } from "~/lib/taskFiles";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
-import { attachmentBytes, prepare, saveAttachment, sizeOf, useAttachment, type Pending } from "~/state/attachments";
+import { prepare, saveAttachment, sizeOf, useAttachment, type Pending } from "~/state/attachments";
 import { hub } from "~/state/hub";
-import { Markdown } from "../../chat/Markdown";
 import { Button } from "../../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Spinner } from "../../ui/spinner";
 import type { ChatPeople } from "../ChannelChat";
+import { FileBody, ICONS, Thumbnail } from "../files/FileBody";
 import { personName, taskProblem, Words } from "./parts";
-
-const ICONS: Record<FileView, typeof FileIcon> = { image: ImageIcon, page: FileCodeIcon, markdown: FileTextIcon, text: FileTextIcon, audio: MicIcon, none: FileIcon };
-
-function Thumbnail({ id }: { id: string }) {
-  const { url } = useAttachment(id);
-  return url === null ? <ImageIcon className="size-4 text-muted-foreground" /> : <img src={url} alt="" className="size-full object-cover" />;
-}
 
 /** One file in a list: what it is, its name with nothing in it hidden, and what can be done with it. */
 function FileRow({ icon, name, note, onOpen, children }: { icon: ReactNode; name: string; note: ReactNode; onOpen?: (() => void) | undefined; children?: ReactNode }) {
@@ -205,39 +197,9 @@ export function TaskFiles({ task, people, editable, onChange }: { task: TeamTask
   );
 }
 
-const SHOWN_CHARS = 200_000;
-
-/** A page somebody's agent made. Its scripts run, apart from the app and with the network closed to them. */
-function Page({ name, html }: { name: string; html: string }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    const listen = (event: MessageEvent) => {
-      if (event.source === null || event.source !== frame.current?.contentWindow) return;
-      if ((event.data as { from?: unknown } | null)?.from === "plural-frame-ready") frame.current.contentWindow?.postMessage({ from: "plural-frame-page", html: frameDocument(html) }, "*");
-    };
-    window.addEventListener("message", listen);
-    return () => window.removeEventListener("message", listen);
-  }, [html]);
-  return <iframe ref={frame} title={name} sandbox={SITE_SANDBOX} src="./assets/canvas-frame.html" className="size-full border-0 bg-white" />;
-}
-
 function FileViewer({ held, onClose }: { held: TeamTaskFile; onClose: () => void }) {
   const { file } = held;
-  const view = viewOf(file.name, file.mime);
-  const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const picture = file.kind === "image";
-  useEffect(() => {
-    if (picture || view === "audio") return;
-    let alive = true;
-    void attachmentBytes(file.id).then(
-      (bytes) => alive && setText(new TextDecoder().decode(bytes)),
-      () => alive && setFailed(true),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [file.id, picture, view]);
   return (
     <Dialog open onOpenChange={(shown) => !shown && onClose()}>
       <DialogPopup className="h-[85vh] max-w-5xl">
@@ -247,29 +209,9 @@ function FileViewer({ held, onClose }: { held: TeamTaskFile; onClose: () => void
             <DownloadIcon /> {t("Download")}
           </Button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
-          {failed ? <p role="alert" className="p-6 text-sm text-muted-foreground">{t("Could not load")}</p>
-          : picture ? <Picture id={file.id} name={file.name} />
-          : view === "audio" ? <Sound id={file.id} />
-          : text === null ? <Spinner className="m-6" />
-          : view === "page" ? <Page name={file.name} html={text} />
-          : view === "markdown" ? <Markdown text={text.slice(0, SHOWN_CHARS)} className="mx-auto max-w-3xl px-6 py-5" />
-          : <pre className="p-4 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">{text.slice(0, SHOWN_CHARS)}</pre>}
-          {text !== null && view !== "page" && text.length > SHOWN_CHARS ? <p className="px-6 pb-5 text-xs text-muted-foreground">{t("Only the start is shown. Download the file for the rest.")}</p> : null}
-        </div>
-        {view === "page" ? <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("This page runs apart from Plural and cannot reach your data.")}</p> : null}
+        {failed ? <p role="alert" className="border-b px-4 py-2 text-xs text-destructive-foreground">{t("Could not load")}</p> : null}
+        <FileBody file={file} />
       </DialogPopup>
     </Dialog>
   );
-}
-
-function Picture({ id, name }: { id: string; name: string }) {
-  const { url, error } = useAttachment(id);
-  if (error) return <p role="alert" className="p-6 text-sm text-muted-foreground">{t("Could not load")}</p>;
-  return url === null ? <Spinner className="m-6" /> : <img src={url} alt={name} className="mx-auto h-full object-contain" />;
-}
-
-function Sound({ id }: { id: string }) {
-  const { url } = useAttachment(id);
-  return url === null ? <Spinner className="m-6" /> : <audio controls src={url} className="m-6" />;
 }

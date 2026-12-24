@@ -3,16 +3,19 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
+import { askedFile } from "~/lib/files";
 import { askedTasks } from "~/lib/taskCalls";
 import { cn } from "~/lib/utils";
 import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
+import { AskedFileCard } from "../hub/files/parts";
 import { AskedTaskList } from "../hub/tasks/AgentTasks";
+import { OpenFile } from "./FileLink";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
 // Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
@@ -56,6 +59,7 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
 
 function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
+  const openFile = useContext(OpenFile);
   const folder = approval.folder;
   const guest = approvalAskedBy(state, approval);
   const warnings = warningsOf(approval).map((warning) => (
@@ -131,6 +135,34 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       >
         {before !== "" ? <p className="text-xs break-words text-muted-foreground line-through">{before}</p> : null}
         {note !== "" ? <p className="text-sm break-words">{note}</p> : null}
+      </Card>
+    );
+  }
+  const file = askedFile(call);
+  if (file !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    return (
+      <Card
+        icon={<SendIcon />}
+        title={
+          file.file !== null ? t("Send this as a new version of the team's file?")
+          : file.channel === null ? t("Send this file to this session's channel?")
+          : tx("Send this file to {channel}?", { channel: <b>#{file.channel}</b> })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization will see it as yours"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {file.file !== null ? t("Send the version") : t("Send the file")}
+            </Button>
+          </>
+        }
+      >
+        <AskedFileCard asked={file} onLook={openFile === null ? null : () => openFile(file.path, null)} />
+        {warnings}
       </Card>
     );
   }
