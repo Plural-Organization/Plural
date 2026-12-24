@@ -35,7 +35,9 @@ PLACES: Final[dict[AppPlace, str]] = {
     AppPlace.TASKS: "a channel's tasks",
     AppPlace.TEAM_FILE: "a file of a channel; `target` is its id, 'att_…'",
     AppPlace.TEAM_FILES: "a channel's files",
-    AppPlace.CONTEXT: "a channel's pages",
+    AppPlace.CONTEXT: (
+        "a channel's pages, its shared context; the way to them when there is no `context_search`"
+    ),
     AppPlace.CHAT: "a channel's chat",
     AppPlace.INBOX: "the person's inbox",
     AppPlace.SETTINGS: "the settings",
@@ -90,7 +92,9 @@ class OpenInPluralTool(TypedTool[OpenArgs]):
             "`task_attach`, `file_list`, `file_save`, `file_note`, `channel_send`, "
             "`ask_colleague`, `inbox_list`, `inbox_answer`, `board_draw` and `mcp_add`. Look for "
             "one before you say that you cannot. What has no tool you open for them with "
-            "`open_in_plural`, and say what is theirs to press.",
+            "`open_in_plural`, and say what is theirs to press. When they say open or show, they mean "
+            "on their screen: a file of the workspace too, and reading it out here is not that. "
+            "A colleague who is not in this session is asked with `ask_colleague`.",
         ),
     )
 

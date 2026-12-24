@@ -195,7 +195,8 @@ class AskUserTool:
             raise ToolError(f"more than one person here is called {wanted}; in the room: {here}")
         raise ToolError(
             f"{wanted} is not in the room now; in the room: {here}. Leave `to` out to ask the "
-            "person you are working for"
+            "person you are working for. A colleague who is not here gets the question in their "
+            "inbox with `ask_colleague`: find it with `tool_search`"
         )
 
 
