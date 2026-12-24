@@ -21,6 +21,9 @@ DEFAULT_MCP_URL = "https://mcp.plrl.host"
 # Where a computer is linked to an account.
 DEFAULT_ACCOUNTS_URL = "https://accounts.plrl.host"
 
+# What the scripted agent is called. The daemon's rooms start on it, then get the chosen one.
+DEMO_AGENT = "demo agent (scripted)"
+
 
 class HostSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PLURAL_", extra="ignore")
@@ -79,6 +82,8 @@ class HostSettings(BaseSettings):
     dump_requests: bool = False
     # Ask models.dev what models there are and how much each takes in.
     model_registry: bool = True
+    # Have the model name a session in a few words after its first prompt.
+    name_sessions: bool = True
     approval_timeout_s: float = Field(default=120, gt=0)
     token_ttl_s: int = Field(default=86_400, gt=0, le=86_400)
     invite_ttl_s: int = Field(default=3600, gt=0, le=86_400)
@@ -158,7 +163,7 @@ class HostSettings(BaseSettings):
             return self.with_effort(f"{entry.label} · {self.model or 'default'}")
         provider = self.resolved_provider(environ)
         if provider == "fake":
-            return "demo agent (scripted)"
+            return DEMO_AGENT
         cli = CLI_PROVIDERS.get(provider)
         if cli is not None:
             model = self.model or next(iter(cli.models), "default")

@@ -53,7 +53,7 @@ from plural.agent.loop.messages import (
 from plural.agent.loop.models import Models
 from plural.agent.loop.repeats import CIRCLING, Repeats
 from plural.agent.loop.tool_runner import ToolRunner
-from plural.agent.prompts import prompt
+from plural.agent.prompts import prompt, tag
 from plural.agent.providers.base import (
     ContextOverflow,
     LlmMessage,
@@ -106,6 +106,8 @@ CUT_SHORT = (
     "Your last answer was cut off at the output limit. Go on from where it stopped, without "
     "repeating what you wrote."
 )
+# How a session is named after its first prompt.
+TITLE_SYSTEM = prompt("title")
 # What a run out of turns is asked for, so that it ends on words and not between two calls.
 WRAP_UP = (
     "This run has used all the steps it is allowed, so no more tool calls will run. Give your "
@@ -995,6 +997,14 @@ class AgentLoop:
             tools=self._tools.schemas(),
         )
         return await self._models.answer(request, cancel, main=main)
+
+    async def title(self, asked: str) -> str:
+        """A name for a session that began with `asked`; empty when the model gave none."""
+        request = LlmRequest(
+            system=TITLE_SYSTEM,
+            messages=(LlmMessage(role="user", content=tag("first_prompt", asked)),),
+        )
+        return await self._models.title(request, asyncio.Event())
 
     def _count(self, usage: Usage) -> None:
         self._usage = self._usage + usage

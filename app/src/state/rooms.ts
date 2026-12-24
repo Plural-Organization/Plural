@@ -82,6 +82,7 @@ function toSession(row: Row): SavedSession {
   return {
     room: row.room,
     title: row.title,
+    ...(row.asked ? { asked: row.asked } : {}),
     // The daemon's own name for the folder (symlinks resolved) when it is there, so a session and a room in it agree.
     // A page is told no path (ADR 0022): there the folder's name stands for it, as in a room it hosts.
     workspace: row.project?.path ?? row.workspace ?? row.project?.name ?? null,

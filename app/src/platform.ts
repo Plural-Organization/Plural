@@ -26,6 +26,8 @@ export interface Worktree {
 export interface SavedSession {
   room: string;
   title: string;
+  /** The first prompt in one line; an older engine does not say. */
+  asked?: string;
   workspace: string | null;
   host_name: string | null;
   created_at: string;

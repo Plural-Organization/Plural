@@ -366,6 +366,13 @@ async def test_a_room_started_without_a_title_is_named_by_its_first_prompt(tmp_p
     assert isinstance(named, SharedRoomUpdate)
     assert named.title == "fix the login bug"
 
+    # The agent named it since: the channel follows.
+    presence.named("Login bug")
+    assert await presence.step() is None
+    renamed = hub.bodies[-1]
+    assert isinstance(renamed, SharedRoomUpdate)
+    assert renamed.title == "Login bug"
+
 
 def test_a_fork_of_a_shared_room_is_private(tmp_path: Path) -> None:
     source = session_path(tmp_path, ROOM)

@@ -222,6 +222,8 @@ export interface ForeignSession {
 export interface SavedSession {
   room: string;
   title: string;
+  /** The first prompt in one line, which the title may say shorter; an older daemon leaves it out. */
+  asked?: string;
   /** The folder's name only; the whole path is in `workspace` for the app on this computer. */
   folder: string | null;
   /** False when the folder it worked in is gone, so it cannot be continued here. */
