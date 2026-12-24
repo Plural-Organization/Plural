@@ -232,8 +232,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const [checking, setChecking] = useState(true);
   const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 352, 280, 560);
   const { projection, feed, connection, invite, send } = session;
-  // The tools of the panel want more width than its pages.
-  const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 560, 360, 1100);
+  // The tools of the panel want more width than its pages: here the longest line of `git status` fits in the terminal.
+  const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 600, 360, 1100);
   // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
   // The ones with changes not saved yet are open again after a reload.
   const [files, setFiles] = useState<CanvasDoc[]>(() => (hosted === null ? [] : unsavedFiles(room).map(({ path, text }) => fileDoc(path, text))));

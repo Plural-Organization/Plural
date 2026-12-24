@@ -1,7 +1,8 @@
 /* The space is on xterm's own element: on its parent it would be counted as room for columns and rows. */
 [data-terminal] .xterm {
-  padding-block: 4px 12px;
-  padding-inline: 16px 4px;
+  padding-block: 6px 12px;
+  /* In line with the name on the tab above. */
+  padding-inline: 20px 4px;
 }
 /* The card's own background shows through, and the scrollbar is as thin as the app's. */
 [data-terminal] .xterm .xterm-viewport {
