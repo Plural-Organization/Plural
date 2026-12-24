@@ -302,7 +302,7 @@ The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_ed
 ## Code mode
 
 
-Code mode is always on and cannot be turned off. The agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
+Code mode is always on and cannot be turned off. The agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. A picture or PDF the snippet reads is shown to the agent beside the result, up to 20 in one step. `bash` stays a tool of its own and can also be called from the snippet.
 
 The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. The sandbox ships with the host; nothing extra needs installing.
 

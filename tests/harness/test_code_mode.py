@@ -1,3 +1,4 @@
+import base64
 import json
 import subprocess
 import sys
@@ -12,8 +13,9 @@ from tests.loop_support import StubGate, collect, turn
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import ToolEnd, ToolOutput
 from plural.agent.loop.loop import AgentLoop
+from plural.agent.media import SHOWN
 from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest, ToolSchema
-from plural.agent.providers.code_mode import FOLDED, CodeMode
+from plural.agent.providers.code_mode import FOLDED, MAX_PICTURES, CodeMode
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import PreparedCall, Tool, ToolCtx, ToolResult
@@ -247,3 +249,52 @@ async def test_run_code_calls_of_one_step_take_turns_in_the_sandbox(tmp_path: Pa
         await code_mode.close()
     ends = [event for event in events if isinstance(event, ToolEnd)]
     assert [end.result.content for end in ends] == ["true"] * 3
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+async def shown_by(tmp_path: Path, code: str) -> tuple[ToolResult, FakeProvider]:
+    provider = FakeProvider([use_tool("run_code", code=code), reply("done")])
+    loop, code_mode = await folded_loop(tmp_path, provider, StubGate())
+    try:
+        events = await collect(loop, turn("go"))
+    finally:
+        await code_mode.close()
+    [end] = [event for event in events if isinstance(event, ToolEnd)]
+    return end.result, provider
+
+
+async def test_the_model_sees_the_pictures_and_pdfs_the_code_reads(tmp_path: Path) -> None:
+    pdf = b"%PDF-1.7 x"
+    (tmp_path / "shot.png").write_bytes(PNG)
+    (tmp_path / "a.pdf").write_bytes(pdf)
+    # Whether or not the code returns what the calls gave it.
+    code = 'await read(path="shot.png")\nawait read(path="a.pdf")\n"ok"'
+    result, provider = await shown_by(tmp_path, code)
+    assert result.content == f"ok\n[{SHOWN}, in this order: shot.png, a.pdf]"
+    assert [(image.media_type, base64.b64decode(image.data)) for image in result.images] == [
+        ("image/png", PNG),
+        ("application/pdf", pdf),
+    ]
+    # This model takes no PDFs: it is sent the picture, and told of the other.
+    [answered] = [message for message in provider.requests[-1].messages if message.role == "tool"]
+    assert [image.media_type for image in answered.images] == ["image/png"]
+    assert "1 PDF(s) left out" in answered.content
+
+
+async def test_code_that_reads_a_folder_of_pictures_shows_only_so_many(tmp_path: Path) -> None:
+    for number in range(MAX_PICTURES + 1):
+        (tmp_path / f"{number}.png").write_bytes(PNG)
+    code = f'for n in range({MAX_PICTURES + 1}):\n    await read(path=f"{{n}}.png")\n"ok"'
+    result, _ = await shown_by(tmp_path, code)
+    assert len(result.images) == MAX_PICTURES
+    assert f"not shown: {MAX_PICTURES}.png. Read fewer" in result.content
+
+
+async def test_code_that_fails_shows_no_picture_and_says_so(tmp_path: Path) -> None:
+    (tmp_path / "shot.png").write_bytes(PNG)
+    result, _ = await shown_by(tmp_path, 'await read(path="shot.png")\n1 / 0')
+    assert result.is_error
+    assert result.images == ()
+    assert "because the code failed" in result.content
