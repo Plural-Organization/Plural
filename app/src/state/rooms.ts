@@ -157,8 +157,8 @@ async function folderId(folder: string): Promise<string> {
 }
 
 /** Takes a team's task as it was read, and starts its room in a worktree of the clone in `folder` (ADR 0057, 0058). */
-export async function takeTaskIn(folder: string, task: TeamTask): Promise<{ room: Hosted; task: TeamTask }> {
-  const taken = await daemon().takeTask(task.id, { folder: await folderId(folder), textVersion: task.text_version, relayOnRequest: true });
+export async function takeTaskIn(folder: string, task: TeamTask, over = false): Promise<{ room: Hosted; task: TeamTask }> {
+  const taken = await daemon().takeTask(task.id, { folder: await folderId(folder), textVersion: task.text_version, relayOnRequest: true, over });
   return { room: toHosted(taken, folder), task: taken.task };
 }
 

@@ -2,7 +2,7 @@
 import { FileIcon, ListTodoIcon } from "lucide-react";
 import { createContext, use } from "react";
 import { t } from "~/i18n";
-import type { AddedTask, AskedFiles, AskedTasks } from "~/lib/taskCalls";
+import type { AddedTask, AskedFiles, AskedHandover, AskedTasks } from "~/lib/taskCalls";
 import { Words } from "./parts";
 
 /** Opens a task in its channel; null where there is no channel to show. */
@@ -33,7 +33,7 @@ export function AskedTaskList({ asked }: { asked: AskedTasks }) {
 }
 
 /** The path of each file that goes out, whole: its name alone would not say which one it is. */
-export function AskedFileList({ asked }: { asked: AskedFiles }) {
+export function AskedFileList({ asked }: { asked: Pick<AskedFiles, "files"> }) {
   return (
     <ul tabIndex={0} aria-label={t("Files")} className="max-h-48 divide-y divide-foreground/[0.08] overflow-y-auto rounded-lg border border-foreground/[0.08] bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {asked.files.map((path, index) => (
@@ -43,6 +43,21 @@ export function AskedFileList({ asked }: { asked: AskedFiles }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The whole note, and the files that go with the work: the channel reads the one and the branch gets the others. */
+export function AskedHandoverCard({ asked }: { asked: AskedHandover }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p tabIndex={0} aria-label={t("Note with the work")} className="max-h-72 overflow-y-auto rounded-lg border border-foreground/[0.08] bg-background/60 px-3 py-2.5 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring"><Words text={asked.note} /></p>
+      {asked.files.length > 0 ? (
+        <>
+          <p className="text-xs text-muted-foreground">{t("Not committed yet, will be committed and sent")}</p>
+          <AskedFileList asked={asked} />
+        </>
+      ) : null}
+    </div>
   );
 }
 

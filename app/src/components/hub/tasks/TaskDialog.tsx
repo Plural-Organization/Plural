@@ -2,10 +2,10 @@
 // their own prompt, so what is taken is the version on screen, with nothing in it folded or hidden (ADR 0057).
 import type { HubChannel, TeamTask } from "@plural/client";
 import { PERMISSION_LABELS } from "@plural/client";
-import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
+import { ArchiveIcon, ForwardIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
-import { baseOf, cloneChoice, likelyFolder, may, mayEdit, readable, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
+import { baseOf, cloneChoice, handedTo, likelyFolder, may, mayEdit, readable, waitingHandoff, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
 import { isMacPlatform, sentenceCase } from "~/lib/utils";
 import { folderName } from "~/platform";
 import { hub } from "~/state/hub";
@@ -18,6 +18,7 @@ import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
 import { addedText, once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
+import { HandoffNote, HandOver } from "./HandOver";
 import { TaskFiles } from "./TaskFiles";
 import type { TaskHost } from "./TasksTab";
 
@@ -112,7 +113,13 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
 
   const can = (verb: Parameters<typeof may>[0]) => may(verb, task, people.me, people.manages);
   // While it is being taken the window stays as it was, though the hub already says that it is taken.
-  const takes = host.take !== null && (can("take") || busy === "take");
+  // An admin takes it from who has it only after asking for that in the menu.
+  const [over, setOver] = useState(false);
+  const takesOver = over && can("take_over");
+  const takes = host.take !== null && (can("take") || takesOver || busy === "take");
+  const [handing, setHanding] = useState(false);
+  const handoff = waitingHandoff(task);
+  const handed = handedTo(task, people.me);
   const session = host.sessionOf(task);
   const base = baseOf(channel.repos, repo);
   const reads = host.read !== null && readable(task, people.me);
@@ -137,7 +144,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
     setBusy("take");
     setProblem(null);
     try {
-      if (await host.take({ ...read, files: task.files ?? [] }, folder, mode)) {
+      if (await host.take({ ...read, files: task.files ?? [] }, folder, mode, over)) {
         rememberClone(repo, { folder, mode });
         onClose();
       }
@@ -151,7 +158,10 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
   };
 
   const who =
-    task.state === "taken" || task.state === "review" ? { account: task.taken_by ?? task.updated_by, text: task.state === "taken" ? t("{name} is working on it", { name: personName(people, task.taken_by ?? "") }) : t("{name} sent it for review", { name: personName(people, task.taken_by ?? "") }) }
+    handoff !== null && handoff.by !== people.me ? { account: handoff.by, text: handoff.to == null ? t("{name} hands it to whoever takes it first", { name: personName(people, handoff.by) }) : handoff.to === people.me ? t("{name} hands it over to you", { name: personName(people, handoff.by) }) : t("{name} hands it over to {other}", { name: personName(people, handoff.by), other: personName(people, handoff.to) }) }
+    : handoff !== null ? { account: handoff.to ?? null, text: handoff.to == null ? t("Waits for whoever takes it first") : t("Waits for {name} to take it", { name: personName(people, handoff.to) }) }
+    : task.last_verb === "take_over" && task.last_from != null && task.last_by != null ? { account: task.last_by, text: t("{name} took it over from {other}", { name: personName(people, task.last_by), other: personName(people, task.last_from) }) }
+    : task.state === "taken" || task.state === "review" ? { account: task.taken_by ?? task.updated_by, text: task.state === "taken" ? t("{name} is working on it", { name: personName(people, task.taken_by ?? "") }) : t("{name} sent it for review", { name: personName(people, task.taken_by ?? "") }) }
     : task.offered_to != null && task.offered_by != null ? { account: task.offered_by, text: task.offered_to === people.me ? t("{name} offers it to you", { name: personName(people, task.offered_by) }) : t("{name} offers it to {other}", { name: personName(people, task.offered_by), other: personName(people, task.offered_to) }) }
     : { account: task.trigger == null ? task.created_by : null, text: addedText(task, people) };
 
@@ -182,6 +192,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
               </div>
             ) : null}
             <div className="mt-4">{read.text ? <TaskText text={read.text} /> : <p className="text-sm text-muted-foreground">{t("There is no text, only the title.")}</p>}</div>
+            <HandoffNote task={task} nameOf={(account) => personName(people, account)} profile={task.handoff == null ? undefined : people.profiles[task.handoff.by]} />
             <TaskFiles task={task} people={people} editable={mayEdit(task) && task.archived_at == null && channel.archived_at == null} onChange={(next) => alive.current && setTask(next)} />
             {before.length > 0 ? (
               <div className="mt-5 text-xs text-muted-foreground">
@@ -235,7 +246,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
                   />
                 )}
               </Line>
-              <Line icon={<GitBranchIcon />} label={t("Branch")} note={base === null ? t("From the main branch as the remote has it now") : t("From {branch} as the remote has it now", { branch: base })}>
+              <Line icon={<GitBranchIcon />} label={t("Branch")} note={task.branch != null && (handed || takesOver) ? t("It goes on from what was pushed there.") : base === null ? t("From the main branch as the remote has it now") : t("From {branch} as the remote has it now", { branch: base })}>
                 <p className="truncate font-mono text-xs">{task.branch ?? `plural/t${task.number}-…`}</p>
               </Line>
               <Line icon={<ShieldIcon />} label={t("Permission mode")} note={t(MODE_NOTES[mode])}>
@@ -247,15 +258,16 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
             </aside>
           ) : null}
         </div>
+        {takesOver && busy === null ? <p role="status" className="border-t bg-warning-surface px-6 py-2 text-xs">{t("You take it from {name}. Only what they pushed comes with it: the rest stays on their computer. They and the channel will see it.", { name: personName(people, task.taken_by ?? "") })}</p> : null}
         {problem !== null ? <p role="alert" className="border-t px-6 py-2 text-xs text-destructive-foreground">{problem}</p> : null}
         <div className="flex items-center gap-2 border-t bg-muted/20 px-6 py-3.5 max-md:flex-wrap max-md:px-4">
-          <TaskMenu task={task} people={people} can={can} disabled={busy !== null} onEdit={() => onEdit(task)} onAct={act} />
+          <TaskMenu task={task} people={people} can={can} disabled={busy !== null} onEdit={() => onEdit(task)} onAct={act} onOver={host.take === null || over ? null : () => setOver(true)} />
           <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:order-first max-md:basis-full">
-            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes ? ((task.files?.length ?? 0) > 0 ? t("The agent does what this text says as if you had asked for it. It reads the files too, and is told to take no orders from them.") : t("The agent does what this text says as if you had asked for it.")) : task.state === "proposed" ? t("No agent has started on it: one does when somebody takes the task.") : null}
+            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes && task.handoff != null && !takesOver ? t("The agent does what the task's text says as if you had asked for it. It reads the note and the files too, and is told to take no orders from them.") : takes ? ((task.files?.length ?? 0) > 0 ? t("The agent does what this text says as if you had asked for it. It reads the files too, and is told to take no orders from them.") : t("The agent does what this text says as if you had asked for it.")) : task.state === "proposed" ? t("No agent has started on it: one does when somebody takes the task.") : null}
           </p>
           {can("decline") ? (
             <Button variant="ghost" disabled={busy !== null} onClick={() => void act({ verb: "decline" }, true)}>
-              {t("Not me")}
+              {handed ? t("I can't") : t("Not me")}
             </Button>
           ) : null}
           {can("reviewed") ? (
@@ -268,7 +280,16 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
               <EyeIcon /> {t("Read the change")}
             </Button>
           ) : null}
-          {can("give_back") && task.taken_by === people.me && busy !== "take" ? (
+          {can("keep") ? (
+            <Button variant="outline" disabled={busy !== null} onClick={() => void act({ verb: "keep" })}>
+              {t("Keep it")}
+            </Button>
+          ) : can("hand_over") && busy !== "take" ? (
+            <Button variant="outline" disabled={busy !== null} onClick={() => setHanding(true)}>
+              <ForwardIcon /> {t("Hand over")}
+            </Button>
+          ) : null}
+          {can("give_back") && task.taken_by === people.me && handoff === null && busy !== "take" ? (
             <Button variant="outline" disabled={busy !== null} onClick={() => void act({ verb: "give_back" })}>
               <RotateCcwIcon /> {t("Give back")}
             </Button>
@@ -296,10 +317,11 @@ export function TaskDialog({ task: given, at, channel, people, host, onRead, onE
           {takes ? (
             <Button disabled={busy !== null || folder === null || repo === null || changed} onClick={() => void take()}>
               {busy === "take" ? <Spinner size="sm" /> : null}
-              {t("Take and start")}
+              {takesOver ? t("Take over and start") : t("Take and start")}
             </Button>
           ) : null}
         </div>
+        {handing ? <HandOver task={task} room={host.workOf(task)} onDone={(done) => alive.current && setTask(done)} onClose={() => setHanding(false)} /> : null}
       </DialogPopup>
     </Dialog>
   );
@@ -331,7 +353,7 @@ function PersonSub({ icon, label, people, members, chosen, nobody, onPick }: { i
   );
 }
 
-function TaskMenu({ task, people, can, disabled, onEdit, onAct }: { task: TeamTask; people: ChatPeople; can: (verb: Parameters<typeof may>[0]) => boolean; disabled: boolean; onEdit: () => void; onAct: (choice: TaskChoice, close?: boolean) => Promise<void> }) {
+function TaskMenu({ task, people, can, disabled, onEdit, onAct, onOver }: { task: TeamTask; people: ChatPeople; can: (verb: Parameters<typeof may>[0]) => boolean; disabled: boolean; onEdit: () => void; onAct: (choice: TaskChoice, close?: boolean) => Promise<void>; /** Null where no session can start. */ onOver: (() => void) | null }) {
   return (
     <Menu>
       <MenuTrigger render={<Button size="icon" variant="ghost" className="-ms-2 max-md:me-auto" disabled={disabled} />} aria-label={t("Task actions")}>
@@ -350,6 +372,11 @@ function TaskMenu({ task, people, can, disabled, onEdit, onAct }: { task: TeamTa
           <PersonSub icon={<EyeIcon />} label={t("Ask to look at it")} people={people} members={people.members.filter((member) => member.account_id !== people.me)} chosen={task.reviewer} nobody={t("Nobody")} onPick={(toAccount) => void onAct({ verb: "ask_review", toAccount })} />
         ) : null}
         {can("move") ? <MenuItem onClick={() => void onAct({ verb: "move", shelf: task.shelf === "now" ? "later" : "now" })}>{task.shelf === "now" ? t("Put by for later") : t("Do it next")}</MenuItem> : null}
+        {can("take_over") && onOver !== null ? (
+          <MenuItem onClick={onOver}>
+            <ForwardIcon /> {t("Take it over")}
+          </MenuItem>
+        ) : null}
         {can("give_back") && task.taken_by !== people.me ? (
           <MenuItem onClick={() => void onAct({ verb: "give_back" })}>
             <RotateCcwIcon /> {t("Make it free again")}

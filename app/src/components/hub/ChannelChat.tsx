@@ -37,7 +37,9 @@ import { useTaskList } from "~/state/tasks";
 import { TaskReading } from "./tasks/TaskReading";
 import { FilesTab, type FilesHost } from "./files/FilesTab";
 import { FileLinkButton } from "./files/parts";
+import { FreeWork } from "./tasks/FreeWork";
 import { TasksTab, type TaskHost } from "./tasks/TasksTab";
+import { handedTo, waitingHandoff } from "~/lib/tasks";
 import { Segmented } from "../ui/segmented";
 
 // Messages of one author closer than this read as one group.
@@ -1004,6 +1006,9 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const filesShown = hasFiles && files.shown && topic === null;
   const [creatingTask, setCreatingTask] = useState(false);
   const [reading, setReading] = useState<TeamTask | null>(null);
+  // Work anybody may go on with is said in the chat too, until somebody takes it (ADR 0063).
+  const free = tasks === undefined ? [] : (list.items ?? []).filter((task) => waitingHandoff(task)?.to == null && handedTo(task, people.me));
+  const [asked, setAsked] = useState<string | undefined>();
   const membersShown = members && topic === null && !tasksShown && !filesShown;
   const toggleMembers = () => {
     if (topic !== null) {
@@ -1102,10 +1107,12 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
         </div>
       </header>
       {tasksShown ? (
-        <TasksTab key={channel.id} channel={channel} people={people} host={tasks} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} onRead={setReading} />
+        <TasksTab key={channel.id} channel={channel} people={people} host={asked === undefined ? tasks : { ...tasks, open: asked, onOpened: () => setAsked(undefined) }} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} onRead={setReading} />
       ) : filesShown ? (
         <FilesTab key={channel.id} channel={channel} people={people} host={files} at={state.filesAt} contextAt={state.contextAt} writable={archived === null} />
       ) : (
+      <>
+      {free.length > 0 && topic === null ? <FreeWork tasks={free} people={people} onOpen={(id) => { setAsked(id); tasks?.onShow(true); }} /> : null}
       <div className="relative flex min-h-0 flex-1">
         <ChatPane
           chat={chat}
@@ -1206,6 +1213,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           <MemberList people={people} sessions={direct ? undefined : rooms} />
         ) : null}
       </div>
+      </>
       )}
       {starting !== null ? (
         <NewTopicDialog

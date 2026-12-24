@@ -1,8 +1,8 @@
 // A session that works in a git worktree of its own (ADR 0044): which branch it is on, how far that
 // is from the branch it was cut from, and the two ways its work ends: merged into that branch, or
 // thrown away with the worktree. Discarding always asks first.
-import { DaemonError, type WorktreeStanding } from "@plural/client";
-import { BookOpenIcon, GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
+import { DaemonError, type TeamTask, type WorktreeStanding } from "@plural/client";
+import { BookOpenIcon, ForwardIcon, GitBranchPlusIcon, GitMergeIcon, GitPullRequestIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
@@ -11,6 +11,10 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "../ui/spinner";
 import { Notice } from "./ChangesTab";
 import { usePulls } from "~/state/useTaskFollow";
+import { hub } from "~/state/hub";
+import { HandOver } from "../hub/tasks/HandOver";
+import { taskProblem } from "../hub/tasks/parts";
+import { waitingHandoff } from "~/lib/tasks";
 import { PullBar } from "./PullBar";
 import { SendForReview } from "./SendForReview";
 
@@ -47,6 +51,9 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
   const [busy, setBusy] = useState<"merge" | "discard" | null>(null);
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
+  const [handing, setHanding] = useState(false);
+  const [task, setTask] = useState<TeamTask | null>(null);
+  const [heir, setHeir] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
   const plain = standing === null;
@@ -81,6 +88,28 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
     };
   }, [room, seen, plain, head]);
 
+  // Whether it is being handed over, by whichever way that was asked for: the agent does it too.
+  const taskId = standing?.task;
+  useEffect(() => {
+    if (taskId === undefined) return;
+    let current = true;
+    hub().task(taskId).then((found) => current && setTask(found), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [taskId, seen, running]);
+  const handoff = task === null ? null : waitingHandoff(task);
+  const to = handoff?.to ?? null;
+  const organization = task?.organization_id;
+  useEffect(() => {
+    if (to === null || organization === undefined) return;
+    let current = true;
+    hub().members(organization).then((found) => current && setHeir(found.find((member) => member.account_id === to)?.name ?? null), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [to, organization]);
+
   // Sending goes on being offered until there is a pull request: a push may have gone through and the rest not.
   const allSent = pull !== undefined && standing?.sent === true;
   if (standing === undefined || standing === null) return null;
@@ -98,6 +127,15 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
       setProblem(t(reason(error)));
     } finally {
       setBusy(null);
+    }
+  };
+  const keep = async () => {
+    if (task === null) return;
+    setProblem(null);
+    try {
+      setTask(await hub().actOnTask(task.id, { verb: "keep" }, crypto.randomUUID()));
+    } catch (error) {
+      setProblem(taskProblem(error));
     }
   };
   const discard = async () => {
@@ -139,7 +177,18 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
             <GitPullRequestIcon /> {t("Send for review")}
           </Button>
         )}
+        {standing.task === undefined || handoff !== null ? null : (
+          <Button size="xs" variant="outline" className="flex-[1_0_auto]" disabled={standing.gone || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setHanding(true)}>
+            <ForwardIcon /> {t("Hand over")}
+          </Button>
+        )}
       </div>
+      {handoff === null ? null : (
+        <div role="status" className="mt-2 flex items-center gap-2 rounded-lg bg-warning-surface px-2 py-1.5 text-2xs">
+          <span className="min-w-0 flex-1">{to === null || heir === null ? t("Waits for whoever takes it first") : t("Waits for {name} to take it", { name: heir })}</span>
+          <Button size="xs" variant="outline" onClick={() => void keep()}>{t("Keep it")}</Button>
+        </div>
+      )}
       {/* The files below are only what is not committed: this is the way to all of the work once it is. */}
       {standing.gone || settled(standing) ? null : (
         <Button size="xs" variant="ghost-muted" className="mt-1 -ms-1.5" onClick={onStory}>
@@ -147,6 +196,7 @@ export function WorktreeBar({ room, seen, running, said, onStory, onAsk, onRefre
         </Button>
       )}
       {standing.task === undefined ? null : <PullBar room={room} running={running} onAsk={onAsk} />}
+      {handing ? <HandOver task={null} room={room} onDone={(done) => { setTask(done); void onRefresh(); daemon().worktree(room).then(read, () => undefined); }} onClose={() => setHanding(false)} /> : null}
       {sending ? <SendForReview room={room} said={said} onAsk={onAsk} onSent={() => {
         void onRefresh();
         // Git shows nothing new after a push of what was committed, so the bar asks for itself.

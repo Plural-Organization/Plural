@@ -15,8 +15,8 @@ import { useInboxRules } from "~/state/inboxRules";
 import { usePulls } from "~/state/useTaskFollow";
 import { waitingItems } from "~/state/missionBridge";
 import { PersonAvatar } from "./hub/people";
-import { newsText, pullName } from "~/lib/tasks";
-import { taskProblem } from "./hub/tasks/parts";
+import { newsText, pullName, waitingHandoff } from "~/lib/tasks";
+import { taskProblem, Words } from "./hub/tasks/parts";
 import { Button } from "./ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
@@ -259,7 +259,7 @@ interface TaskRowProps {
 }
 
 /** A task that waits for this person's answer: who it is from, where, and what they can do. */
-function WaitingRow({ task, by, inbox, title, detail, answer, onChanged, children }: Omit<TaskRowProps, "onOpen"> & { by: string; title: string; detail?: string | null; answer: { label: string; verb: "decline" | "reviewed" }; children: (busy: boolean) => ReactNode }) {
+function WaitingRow({ task, by, inbox, title, detail, note, answer, onChanged, children }: Omit<TaskRowProps, "onOpen"> & { by: string; title: string; detail?: string | null; /** A colleague's words about the work. */ note?: string | null; answer: { label: string; verb: "decline" | "reviewed" }; children: (busy: boolean) => ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const from = nameIn(inbox, task, by);
@@ -284,6 +284,7 @@ function WaitingRow({ task, by, inbox, title, detail, answer, onChanged, childre
           <time className="shrink-0 text-2xs text-muted-foreground" dateTime={task.updated_at}>{ago(task.updated_at)}</time>
         </p>
         <p className="mt-0.5 truncate text-muted-foreground">{[from, channel === undefined ? null : `#${channel}`, detail].filter(Boolean).join(", ")}</p>
+        {note ? <p className="mt-1 line-clamp-3 break-words whitespace-pre-line text-foreground/85"><Words text={note} /></p> : null}
         {problem !== null ? <p role="alert" className="mt-1 text-destructive-foreground">{problem}</p> : null}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {children(busy)}
@@ -297,6 +298,15 @@ function WaitingRow({ task, by, inbox, title, detail, answer, onChanged, childre
 /** A task a colleague offered. It is taken in its own window, after the text was read; "Not now" gives it back to the channel. */
 export function OfferRow({ onOpen, ...rest }: TaskRowProps) {
   const { task } = rest;
+  const handoff = waitingHandoff(task);
+  if (handoff !== null) {
+    const files = handoff.files ?? 0;
+    return (
+      <WaitingRow {...rest} by={handoff.by} title={t("Handed over to you: {title}", { title: task.title })} detail={files > 0 ? t("{count} {count:file|files} changed", { count: files }) : null} note={handoff.note ?? null} answer={{ label: t("I can't"), verb: "decline" }}>
+        {(busy) => <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>}
+      </WaitingRow>
+    );
+  }
   return (
     <WaitingRow {...rest} by={task.offered_by ?? task.created_by} title={t("New task for you: {title}", { title: task.title })} answer={{ label: t("Not now"), verb: "decline" }}>
       {(busy) => <Button size="xs" disabled={busy} onClick={onOpen}>{t("Look and take")}</Button>}

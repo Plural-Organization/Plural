@@ -5,7 +5,7 @@ import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, ListTodoIcon, Pape
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { RoomState } from "~/lib/roomState";
-import { may, repoName, sectionsOf, type TaskMode } from "~/lib/tasks";
+import { asksMe, may, repoName, sectionsOf, waitingHandoff, type TaskMode } from "~/lib/tasks";
 import { cn } from "~/lib/utils";
 import { hub } from "~/state/hub";
 import type { ReadTask } from "~/state/taskReading";
@@ -27,7 +27,7 @@ import { TaskForm } from "./TaskForm";
 /** What the app around the list does with a task on this computer. */
 export interface TaskHost {
   /** Takes it as it was read and starts its session; false when the person changed their mind. Null where no session can start. */
-  take: ((task: TeamTask, folder: string, mode: TaskMode) => Promise<boolean>) | null;
+  take: ((task: TeamTask, folder: string, mode: TaskMode, over?: boolean) => Promise<boolean>) | null;
   /** Lets this person's agent write a task from a line. Null where no session can start. */
   prepare: PrepareHost | null;
   /** Fetches what a colleague sent for review into a clone, to read it here. Null where no code is read. */
@@ -36,6 +36,8 @@ export interface TaskHost {
   pickFolder: () => Promise<string | null>;
   /** The session it is worked on in, when this person can open it. */
   sessionOf: (task: TeamTask) => { open: () => void; state: RoomState } | null;
+  /** The session of this computer whose work would go with it to a colleague; null when there is none here. */
+  workOf: (task: TeamTask) => string | null;
   /** The channel's goal or repositories were changed. */
   onProject: () => void;
   /** A task to open with the tab, by its id: one an agent has just added. */
@@ -64,6 +66,13 @@ export interface RowProps {
 /** What to say under a task's title: the one thing that matters for it now. */
 function noteOf({ task, people, host, titleOf }: RowProps): string {
   const repo = task.repo ? repoName(task.repo) : null;
+  const handoff = waitingHandoff(task);
+  if (handoff !== null) {
+    const name = personName(people, handoff.by);
+    if (handoff.by !== people.me) return handoff.to == null ? t("{name} hands it to whoever takes it first", { name }) : handoff.to === people.me ? t("{name} hands it over to you", { name }) : t("{name} hands it over to {other}", { name, other: personName(people, handoff.to) });
+    return handoff.to == null ? t("Waits for whoever takes it first") : t("Waits for {name} to take it", { name: personName(people, handoff.to) });
+  }
+  if (task.last_verb === "take_over" && task.last_from != null && task.last_by != null) return t("{name} took it over from {other}", { name: personName(people, task.last_by), other: personName(people, task.last_from) });
   if (task.state === "taken") {
     const session = task.taken_by === people.me ? host.sessionOf(task) : null;
     if (session?.state === "waiting") return t("Your agent is waiting for you");
@@ -87,7 +96,7 @@ export function TaskRow(props: RowProps) {
   const { task, people, host, onOpen, onNext, onAnswer } = props;
   const session = host.sessionOf(task);
   const takes = host.take !== null && may("take", task, people.me, people.manages);
-  const mine = task.offered_to === people.me && task.state === "open";
+  const mine = asksMe(task, people.me);
   // Two buttons leave no room for the title beside them on a phone.
   const answers = onAnswer !== undefined && task.state === "proposed";
   return (

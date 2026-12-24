@@ -78,7 +78,7 @@ import { sendOnce } from "./state/inboxRun";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, readTaskIn, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
-import { sendTaskStart } from "./state/taskRun";
+import { handoverNote, sendTaskStart } from "./state/taskRun";
 import { OpenTask } from "./components/hub/tasks/AgentTasks";
 import { taskProblem } from "./components/hub/tasks/parts";
 import type { TaskMode } from "./lib/tasks";
@@ -505,17 +505,17 @@ export function App() {
 
   // Takes a team's task as it was read and starts its session (ADR 0057). The task's own window says how it goes
   // and stays until the session is there: fetching the base can take a while. False when the person kept what runs.
-  const takeTask = async (task: TeamTask, folder: string, mode: TaskMode): Promise<boolean> => {
+  const takeTask = async (task: TeamTask, folder: string, mode: TaskMode, over = false): Promise<boolean> => {
     if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
     startingNow.current = { folder, room: null };
     try {
       let chosen = folder;
       const now = listed ? hosted : await listHosted();
-      const made = await startMakingRoom(now, null, askToEnd, () => withFolder(folder, (at) => takeTaskIn((chosen = at), task)));
+      const made = await startMakingRoom(now, null, askToEnd, () => withFolder(folder, (at) => takeTaskIn((chosen = at), task, over)));
       if (made === null) return false;
       let said: string | null = null;
       try {
-        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()), task.files);
+        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()), task.files, handoverNote(made.task, memberName));
         if (ran.mode !== mode) said = t("This computer cannot keep commands in a sandbox, so the agent asks before each one.");
         else if (ran.left.length > 0) said = t("The agent did not get these files of the task: {names}.", { names: ran.left.join(", ") });
       } catch (error) {
@@ -1057,9 +1057,11 @@ export function App() {
     return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room], visits.finished[room]), go };
   };
   // Where a task is worked on: this person's own session for it, or a colleague's that they can enter.
+  // The session here whose worktree was made for it.
+  const ownRoomOf = (task: TeamTask): string | undefined => hosted.find((entry) => entry.worktree?.task === task.id)?.room ?? sessions.find((entry) => entry.worktree?.task === task.id)?.room;
   const sessionOfTask = (task: TeamTask) => {
     if (task.state !== "taken" && task.state !== "review") return null;
-    const own = hosted.find((entry) => entry.worktree?.task === task.id)?.room ?? sessions.find((entry) => entry.worktree?.task === task.id)?.room;
+    const own = ownRoomOf(task);
     const room = task.taken_by === view?.me.account_id ? (own ?? task.room_id) : task.room_id;
     const target = room == null ? null : roomTarget(room);
     return target === null ? null : { open: target.go, state: target.state };
@@ -1668,6 +1670,7 @@ export function App() {
                           folders: folders.slice(0, 12),
                           pickFolder,
                           sessionOf: sessionOfTask,
+                          workOf: (task) => ownRoomOf(task) ?? null,
                           onProject: organization.refresh,
                           open: chatAt.task,
                           onOpened: () => setChatAt((at) => (at === null ? null : { channel: at.channel, topic: at.topic, ...(at.tasks ? { tasks: true as const } : {}) })),
