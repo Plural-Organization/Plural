@@ -68,7 +68,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     items: [
       { id: "connectors", label: "Connectors", icon: CableIcon, words: "mcp servers tools" },
       { id: "messengers", label: "Chat apps", icon: SendIcon, words: "telegram discord bot messenger мессенджер телеграм notifications phone pair owner" },
-      { id: "computers", label: "Computers", icon: MonitorIcon, words: "remote pair pairing phone device control another computer browser" },
+      { id: "computers", label: "Devices", icon: MonitorIcon, words: "remote pair pairing phone device control another computer computers browser" },
     ],
   },
   {

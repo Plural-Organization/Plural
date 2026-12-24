@@ -269,7 +269,7 @@ Settings opens over the app (the sliders icon in the sidebar footer). `/` search
 | Usage and budget | What your sessions spent |
 | Connectors | Tools the agent can use (MCP) |
 | Chat apps | Telegram and Discord, see [the chat bridge](../../docs/chat-bridge.md) |
-| Computers | Controlling this computer from your other devices |
+| Devices | Controlling this computer from your other devices |
 | Account, Plans | Your Plural account and your organizations' plans |
 | Privacy | Whether the app counts what is used |
 | About | The version and updates, the setup again, reporting a problem |

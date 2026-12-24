@@ -26,7 +26,7 @@ export function remoteMessage(error: unknown): string {
 /** The settings page: this computer first, then the computers this browser is paired with. */
 export function Computers({ setup, onOpen }: { setup: Setup; onOpen: (link: JoinLink) => void }) {
   return (
-    <Page title="Computers" note="Control a computer of yours from this browser, or let another device control this one. A stolen sign-in alone reaches nothing: pairing is confirmed on the computer.">
+    <Page title="Devices" note="Control a computer of yours from this browser, or let another device control this one. A stolen sign-in alone reaches nothing: pairing is confirmed on the computer.">
       {setup.account?.linked !== true ? <Outcome tone="muted">{t("Sign in to Plural first, under Account.")}</Outcome> : <Signed setup={setup} onOpen={onOpen} />}
     </Page>
   );
@@ -233,7 +233,7 @@ function PairedComputers({ onOpen }: { onOpen: (link: JoinLink) => void }) {
           </Button>
         </Row>
       )}
-      {computers.length === 0 && pairing === null ? <Row title="No computer is paired with this browser." note="On the computer, open Plural, turn remote access on under Computers and choose “Pair a device”." /> : null}
+      {computers.length === 0 && pairing === null ? <Row title="No computer is paired with this browser." note="On the computer, open Plural, turn remote access on under Devices and choose “Pair a device”." /> : null}
       {computers.map((item) => (
         <Row key={item.machine} media={<MonitorIcon className="size-4 text-muted-foreground" />} title={item.name} badge={item.machine === selected ? <span className="rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{t("open")}</span> : null}>
           {item.machine === selected ? null : (
@@ -377,7 +377,7 @@ function RemoteComputer({ computer, onOpen }: { computer: PairedComputer; onOpen
             </Row>
           ))}
           {found.projects.length === 0 ? (
-            <Row title="Start a session" note={t("Share a folder on {name} first, under Computers.", { name: computer.name })} />
+            <Row title="Start a session" note={t("Share a folder on {name} first, under Devices.", { name: computer.name })} />
           ) : chosen === null ? (
             <Row title="Start a session" note={t("No agent is ready on {name}. Set one up there.", { name: computer.name })} />
           ) : (
