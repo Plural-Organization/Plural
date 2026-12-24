@@ -16,6 +16,7 @@ from typing import Annotated, Final, Protocol
 from pydantic import Field
 
 from plural.agent.media import image_type, text_encoding
+from plural.agent.sandbox.base import PathOutsideWorkspace
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.protocol.hub import (
     ATTACHMENT_MAX_BYTES,
@@ -166,7 +167,10 @@ def _kept(text: str) -> str:
 async def read_file(raw: str, ctx: ToolCtx, redact: Redact) -> AttachmentUpload:
     """A file of the workspace, ready to be sent. What the file tools would not open is not sent
     either, nor a text with a secret in it: the person sees the names of the files, not the text."""
-    path = ctx.workspace.resolve(raw)
+    try:
+        path = ctx.workspace.resolve(raw)
+    except PathOutsideWorkspace:
+        raise ToolError(f"{raw} is outside the workspace: copy it in, then name the copy") from None
     name = ctx.workspace.relative(path)
     if not path.is_file():
         raise ToolError(f"{name} is not a file")
@@ -228,6 +232,11 @@ class TaskCreateTool(TypedTool[CreateArgs]):
         where = f"#{args.channel.lstrip('#')}" if args.channel else "this session's channel"
         return f"{where}: {'; '.join(' '.join(task.title.split()) for task in args.tasks)}"
 
+    async def check(self, args: CreateArgs, ctx: ToolCtx) -> None:
+        for task in args.tasks:
+            for path in task.files:
+                await read_file(path, ctx, self._redact)
+
     async def run(self, args: CreateArgs, ctx: ToolCtx) -> ToolResult:
         # All of them are read before the first task is made, so a wrong path adds nothing.
         files = [[await read_file(p, ctx, self._redact) for p in t.files] for t in args.tasks]
@@ -288,6 +297,10 @@ class TaskAttachTool(TypedTool[AttachArgs]):
 
     def subject(self, args: AttachArgs) -> str:
         return f"{args.task or 'the task of this session'}: {', '.join(args.files)}"
+
+    async def check(self, args: AttachArgs, ctx: ToolCtx) -> None:
+        for path in args.files:
+            await read_file(path, ctx, self._redact)
 
     async def run(self, args: AttachArgs, ctx: ToolCtx) -> ToolResult:
         files = [await read_file(path, ctx, self._redact) for path in args.files]

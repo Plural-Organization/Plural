@@ -6,10 +6,13 @@ from typing import Any
 
 import pytest
 from pydantic import JsonValue, ValidationError
+from tests.doubles import FakeProvider, reply, use_tool
 from tests.integration.test_fake_hub_chat import org_with_two
 from tests.integration.test_fake_hub_orgs import Hub
 from tests.integration.test_fake_hub_tasks import WEB, page, with_repo
+from tests.loop_support import StubGate, collect, make_loop, turn
 
+from plural.agent.loop.events import ToolEnd
 from plural.agent.sandbox.base import SandboxError, Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError, ToolResult
@@ -269,3 +272,28 @@ async def test_what_is_not_sent(tmp_path: Path, name: str, data: bytes, said: st
     with pytest.raises((ToolError, SandboxError), match=said):
         await call.execute(on(root))
     assert session.later() == []
+
+
+async def test_nobody_is_asked_to_approve_a_file_that_cannot_be_sent(tmp_path: Path) -> None:
+    root = tmp_path / "work"
+    root.mkdir()
+    (tmp_path / "report.md").write_text("made elsewhere")
+    (root / "report.md").write_text("# Report")
+    session = Session()
+    await session.create()
+
+    async def attach(path: str) -> tuple[StubGate, str]:
+        gate = StubGate()
+        provider = FakeProvider([use_tool("task_attach", files=[path], task="t1"), reply("done")])
+        loop = make_loop(root, provider, gate, extra=[TaskAttachTool(session.desk)])
+        ends = [e for e in await collect(loop, turn("attach it")) if isinstance(e, ToolEnd)]
+        return gate, ends[0].result.content
+
+    gate, said = await attach(str(tmp_path / "report.md"))
+    assert gate.seen == []
+    assert "copy it in" in said
+    gate, _ = await attach("missing.md")
+    assert gate.seen == []
+    gate, said = await attach("report.md")
+    assert len(gate.seen) == 1
+    assert "files: report.md" in said

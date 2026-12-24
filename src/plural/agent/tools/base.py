@@ -183,6 +183,8 @@ class PreparedCall:
     subject: str
     execute: Callable[[ToolCtx], Awaitable[ToolResult]]
     reach: Reach | None = None
+    # Raises when the call cannot work, before the host is asked to approve it.
+    check: Callable[[ToolCtx], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,11 +232,17 @@ class TypedTool[A: ToolArgs](ABC):
             subject=self.subject(args),
             execute=lambda ctx: self.run(args, ctx),
             reach=self.reach(args),
+            check=lambda ctx: self.check(args, ctx),
         )
 
     def reach(self, args: A) -> Reach | None:
         """The path the tool touches: a path outside the workspace has to be opened by the host."""
         return None
+
+    async def check(self, args: A, ctx: ToolCtx) -> None:
+        """Raises what `run` would for a call that cannot work, so that nobody is asked to approve
+        it. It changes nothing."""
+        return
 
     @abstractmethod
     def subject(self, args: A) -> str: ...
