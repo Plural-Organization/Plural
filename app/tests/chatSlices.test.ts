@@ -17,3 +17,13 @@ test("a typing mark changes the typing part and nothing else", () => {
   expect(after.typing).not.toBe(before.typing);
   for (const part of ["profiles", "topics", "unread", "entries", "consents", "conversations", "threads"] as const) expect(after[part]).toBe(before[part]);
 });
+
+test("a changed task asks an open list again, not the roster", () => {
+  const roster = vi.fn();
+  const chat = new OrgChat("org_1", roster);
+  const before = chat.snapshot();
+  (chat as unknown as { apply: (page: HubEventPage) => void }).apply(page([{ kind: "task", id: "tk_1", channel_id: "ch_1" }]));
+  expect(chat.snapshot().tasksAt).toBe(before.tasksAt + 1);
+  expect(chat.snapshot().unread).toBe(before.unread);
+  expect(roster).not.toHaveBeenCalled();
+});

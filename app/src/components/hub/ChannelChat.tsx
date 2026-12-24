@@ -32,6 +32,9 @@ import { nameOf, PersonAvatar, PersonPopover } from "./people";
 import { roomState } from "~/lib/roomState";
 import { useMission } from "~/state/mission";
 import { useVisits } from "~/state/roomVisits";
+import { useTaskList } from "~/state/tasks";
+import { TasksTab, type TaskHost } from "./tasks/TasksTab";
+import { Segmented } from "../ui/segmented";
 
 // Messages of one author closer than this read as one group.
 const GROUP_MS = 7 * 60_000;
@@ -952,7 +955,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms, tasks }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -967,6 +970,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   /** A channel's sessions, shown beside its chat with their people in place of the member list (ADR 0040). */
   /** A channel's sessions, counted by person beside its chat (ADR 0040). */
   rooms?: ChannelSessions;
+  /** The channel's tasks, beside its chat (ADR 0057); not for direct messages. */
+  tasks?: TaskHost & { shown: boolean; onShow: (shown: boolean) => void };
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
@@ -979,7 +984,13 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const [removing, setRemoving] = useState<Topic | null>(null);
   const topics = state.topics[channel.id];
   // The topic and the member list share the column beside the chat: the list is seen only while no topic is open.
-  const membersShown = members && topic === null;
+  // Asked for with the chat on screen too: what waits for this person is counted on the tab.
+  const list = useTaskList(tasks === undefined ? null : channel.id, { list: "now" }, state.tasksAt, 100);
+  // A hub without tasks shows no tab for them.
+  const tabs = tasks !== undefined && !list.missing && (list.counts !== null || tasks.shown);
+  const tasksShown = tabs && tasks.shown && topic === null;
+  const [creatingTask, setCreatingTask] = useState(false);
+  const membersShown = members && topic === null && !tasksShown;
   const toggleMembers = () => {
     if (topic !== null) {
       onTopic(null);
@@ -1014,9 +1025,32 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
             <p className="min-w-0 truncate text-xs text-muted-foreground phone:hidden">{channel.description}</p>
           </>
         ) : null}
+        {tabs ? (
+          <div className="no-drag relative shrink-0 [&_button]:flex-none [&_button]:px-3">
+            <Segmented
+              label={t("What of the channel is shown")}
+              value={tasksShown ? "tasks" : "chat"}
+              options={[{ id: "chat", label: t("Chat") }, { id: "tasks", label: t("Tasks") }]}
+              onChange={(id) => {
+                if (topic !== null) onTopic(null);
+                tasks.onShow(id === "tasks");
+              }}
+            />
+            {(list.counts?.waiting_for_me ?? 0) > 0 ? (
+              <span className="pointer-events-none absolute -end-1.5 -top-1.5 rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast tabular-nums" title={t("Tasks offered to you")}>
+                {list.counts!.waiting_for_me}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
+          {tasksShown && archived === null ? (
+            <Button size="sm" className="me-1.5" onClick={() => setCreatingTask(true)}>
+              <PlusIcon /> <span className="phone:sr-only">{t("New task")}</span>
+            </Button>
+          ) : null}
           {direct ? null : (
             <Button size="icon-sm" variant="ghost" title={t("Channel pages")} aria-label={t("Channel pages")} onClick={() => onContext(null)}>
               <BookOpenIcon />
@@ -1045,11 +1079,16 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
-          <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
-            <UsersIcon />
-          </Button>
+          {tasksShown ? null : (
+            <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
+              <UsersIcon />
+            </Button>
+          )}
         </div>
       </header>
+      {tasksShown ? (
+        <TasksTab key={channel.id} channel={channel} people={people} host={tasks} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} />
+      ) : (
       <div className="relative flex min-h-0 flex-1">
         <ChatPane
           chat={chat}
@@ -1150,6 +1189,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           <MemberList people={people} sessions={direct ? undefined : rooms} />
         ) : null}
       </div>
+      )}
       {starting !== null ? (
         <NewTopicDialog
           from={starting.from}

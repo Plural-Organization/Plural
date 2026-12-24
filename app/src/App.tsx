@@ -52,7 +52,7 @@ import { pendingPairing } from "./shell/computers";
 import { openReport } from "./state/bugReport";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
+import { DaemonError, parseLink, taskStart, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
@@ -73,7 +73,9 @@ import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
+import { sendTaskStart } from "./state/taskRun";
+import type { TaskMode } from "./lib/tasks";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -477,6 +479,41 @@ export function App() {
     return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
   };
 
+  // Takes a team's task as it was read and starts its session (ADR 0057). The task's own window says how it goes
+  // and stays until the session is there: fetching the base can take a while. False when the person kept what runs.
+  const takeTask = async (task: TeamTask, folder: string, mode: TaskMode): Promise<boolean> => {
+    if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
+    startingNow.current = { folder, room: null };
+    try {
+      let chosen = folder;
+      const now = listed ? hosted : await listHosted();
+      const made = await startMakingRoom(now, null, askToEnd, () => withFolder(folder, (at) => takeTaskIn((chosen = at), task)));
+      if (made === null) return false;
+      let said: string | null = null;
+      try {
+        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()));
+        if (ran !== mode) said = t("This computer cannot keep commands in a sandbox, so the agent asks before each one.");
+      } catch (error) {
+        // The task is this person's and its session is there: only the first words are missing.
+        said = t("The session is ready, but the task's text did not reach it: {reason}. Copy it from the task and send it.", { reason: reason(error) });
+      }
+      rememberFolder(chosen);
+      setFolders(savedFolders());
+      setHosted(await listHosted());
+      setChatAt(null);
+      setActive(made.room.room);
+      setProblem(said);
+      void refresh();
+      return true;
+    } catch (error) {
+      // Room may have been made for it before it failed.
+      setHosted(await listHosted().catch(() => hosted));
+      throw error;
+    } finally {
+      startingNow.current = null;
+    }
+  };
+
   // A folder the engine named with an id, picked or cloned; the path is for showing and remembering.
   const takePicked = (picked: { folder: string; path: string }): string => {
     rememberFolderId(picked.path, picked.folder);
@@ -554,7 +591,7 @@ export function App() {
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
-  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
@@ -919,6 +956,14 @@ export function App() {
     const title = listed?.item.title ?? (guest ? joinedTitle(guest) : titleOf(room));
     return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room], visits.finished[room]), go };
   };
+  // Where a task is worked on: this person's own session for it, or a colleague's that they can enter.
+  const sessionOfTask = (task: TeamTask) => {
+    if (task.state !== "taken" && task.state !== "review") return null;
+    const own = hosted.find((entry) => entry.worktree?.task === task.id)?.room ?? sessions.find((entry) => entry.worktree?.task === task.id)?.room;
+    const room = task.taken_by === view?.me.account_id ? (own ?? task.room_id) : task.room_id;
+    const target = room == null ? null : roomTarget(room);
+    return target === null ? null : { open: target.go, state: target.state };
+  };
   const [switching, setSwitching] = useState<{ rooms: (SwitchRoom & { go: () => void })[]; picked: number } | null>(null);
   const switchingNow = useRef(switching);
   switchingNow.current = switching;
@@ -1021,7 +1066,7 @@ export function App() {
     setProblem(null);
     setSettings(place.kind === "settings" ? place.section : null);
     setMission(place.kind === "mission");
-    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic } : null);
+    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic, ...(place.tasks ? { tasks: true as const } : {}) } : null);
     if (place.kind === "session") setActive(place.room);
     else if (place.kind === "home") setActive(null);
   });
@@ -1502,6 +1547,20 @@ export function App() {
                             setMissionChannel(chatAt.channel);
                             setMission(true);
                           },
+                        }
+                      : undefined
+                  }
+                  tasks={
+                    chatDirect === undefined
+                      ? {
+                          shown: chatAt.tasks === true,
+                          onShow: (shown) => setChatAt({ channel: chatAt.channel, topic: null, ...(shown ? { tasks: true as const } : {}) }),
+                          // Its session reaches a remote with this person's own sign-in: only the app on their computer starts one.
+                          take: shell().kind === "desktop" && !engineMissing ? takeTask : null,
+                          folders: folders.slice(0, 12),
+                          pickFolder,
+                          sessionOf: sessionOfTask,
+                          onProject: organization.refresh,
                         }
                       : undefined
                   }

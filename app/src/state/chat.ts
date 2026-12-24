@@ -27,6 +27,8 @@ export interface ChatSnapshot {
   unread: Record<string, true>;
   /** Counts the context changes seen in the stream, so an open context page asks again. */
   contextAt: number;
+  /** Counts changed tasks, so an open list of them asks again (ADR 0057). */
+  tasksAt: number;
   /** Counts inbox events, so the inbox is asked again at once. */
   inboxAt: number;
   /** Asks into private rooms not answered yet: into this person's rooms, and their own. */
@@ -47,7 +49,7 @@ export interface Ping {
   direct: boolean;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], failed: {}, live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, tasksAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], failed: {}, live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -168,14 +170,14 @@ export class OrgChat {
   private async reload(): Promise<void> {
     this.peopleDue = true;
     const threads = Object.keys(this.state.threads);
-    this.set({ threads: {} });
+    this.set({ threads: {}, tasksAt: this.state.tasksAt + 1 });
     await Promise.all(threads.map((key) => this.open(key)));
     await Promise.all(Object.keys(this.state.topics).map((channel) => this.loadTopics(channel).catch(() => undefined)));
     this.onRoster();
   }
 
   private apply(page: HubEventPage): void {
-    let { threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents } = this.state;
+    let { threads, topics, typing, profiles, me, unread, contextAt, tasksAt, inboxAt, entries, conversations, consents } = this.state;
     let roster = false;
     const pings: Ping[] = [];
     for (const event of page.items) {
@@ -231,12 +233,13 @@ export class OrgChat {
           const { [threadOf(channel, event.id)]: _, ...rest } = threads;
           threads = rest;
         }
-      } else if (event.kind !== "task") {
-        // Nothing here shows tasks yet (ADR 0057), and they change nobody's roster.
+      } else if (event.kind === "task") {
+        tasksAt += 1;
+      } else {
         roster = true;
       }
     }
-    this.set({ threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents });
+    this.set({ threads, topics, typing, profiles, me, unread, contextAt, tasksAt, inboxAt, entries, conversations, consents });
     if (this.onPing !== null) for (const ping of pings) this.onPing(ping);
     if (roster) this.onRoster();
   }

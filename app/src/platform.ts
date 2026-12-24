@@ -18,6 +18,8 @@ export interface Worktree {
   base: string;
   /** The repository folder it was cut from: the session is listed there, not under its own folder. */
   repo: string;
+  /** The team's task it was made for (ADR 0058). */
+  task?: string;
 }
 
 export interface SavedSession {

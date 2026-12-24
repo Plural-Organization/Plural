@@ -6,16 +6,16 @@ import type { Section } from "~/components/setup/Settings";
 export type Place = { org: string | null } & (
   | { kind: "home" }
   | { kind: "session"; room: string }
-  | { kind: "chat"; channel: string; topic: string | null }
+  | { kind: "chat"; channel: string; topic: string | null; tasks?: true }
   | { kind: "mission" }
   | { kind: "settings"; section: Section }
 );
 
 /** What is on screen: settings cover mission control, which covers a chat, which covers a session. */
-export function placeOf({ org, settings, mission, chat, session }: { org: string | null; settings: Section | null; mission: boolean; chat: { channel: string; topic: string | null } | null; session: string | null }): Place {
+export function placeOf({ org, settings, mission, chat, session }: { org: string | null; settings: Section | null; mission: boolean; chat: { channel: string; topic: string | null; tasks?: true } | null; session: string | null }): Place {
   if (settings !== null) return { org, kind: "settings", section: settings };
   if (mission) return { org, kind: "mission" };
-  if (chat !== null) return { org, kind: "chat", channel: chat.channel, topic: chat.topic };
+  if (chat !== null) return { org, kind: "chat", channel: chat.channel, topic: chat.topic, ...(chat.tasks ? { tasks: true } : {}) };
   return session === null ? { org, kind: "home" } : { org, kind: "session", room: session };
 }
 
