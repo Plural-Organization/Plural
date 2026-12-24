@@ -32,7 +32,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_IDLE_COMPACT_AT` | `200000` | Tokens from which a quiet room's conversation is summarized shortly before the model's prompt cache lapses, so whoever comes back does not write it all to the cache again; only for a cache that lasts at least half an hour (Claude Code); `0` turns it off |
 | `PLURAL_COMPACT_KEEP` | `48000` | Tokens of the newest conversation a compaction keeps as they are, at most half of the size it compacts at; the rest is summarized |
 | `PLURAL_DUMP_REQUESTS` | `false` | Save every request sent to the model as JSON in `~/.plural/logs/requests/<room>/`, images left out. For reading back what the agent saw; the files hold the whole conversation, so they stay on the host's machine |
-| `PLURAL_FAST_MODEL` | picked from your credentials | The cheaper model for work that does not need the main one, today the conversation summary. By default `claude-haiku-5-5` with Anthropic (API key or OAuth, and not another service that speaks its API), `gpt-5.4-mini` with OpenAI, `gemini-3.8-flash` with Gemini, and with Claude Code or Codex whichever of `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. None when the main model is already a small one or nothing cheaper is reachable; then the main model does it. A summary the fast model fails at is retried on the main one |
+| `PLURAL_FAST_MODEL` | picked from your credentials | The cheaper model for work that does not need the main one, today the conversation summary. By default `claude-haiku-5-5` with an Anthropic API key (not with another service that speaks its API), `gpt-5.4-mini` with OpenAI, `gemini-3.8-flash` with Gemini, and with Claude Code or Codex whichever of `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. None when the main model is already a small one or nothing cheaper is reachable; then the main model does it. A summary the fast model fails at is retried on the main one |
 | `PLURAL_FAST_PROVIDER` | the main provider | Provider for `PLURAL_FAST_MODEL`, for example `openai` to run it on `OPENAI_API_KEY` while the main model is Claude. It shares `PLURAL_BASE_URL` with the main model |
 | `PLURAL_APPROVAL_TIMEOUT_S` | `120` | Seconds before an approval expires |
 | `PLURAL_REJECTION_LIMIT` | `2` | Rejections of one kind of action per run before the agent stops asking the host |
@@ -52,6 +52,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_WEB_SEARCH_ALLOWED_DOMAINS` / `PLURAL_WEB_SEARCH_BLOCKED_DOMAINS` | none | JSON lists such as `["docs.python.org"]`; only one of the two at a time on Anthropic |
 | `PLURAL_WEB_SEARCH_CITY` / `_REGION` / `_COUNTRY` / `_TIMEZONE` | none | Location the results are localized for, for example `Almaty`, `KZ`, `Asia/Almaty` |
 | `PLURAL_BROWSER` | `launch` | The browser the agent drives through Playwright MCP. `launch` opens a Chrome window of its own on first use; its profile lives in `~/.plural/browser`, so a login there is kept. A CDP endpoint attaches instead: `chrome` is the host's running Chrome once remote debugging is on in `chrome://inspect`. `off` turns the browser off |
+| `PLURAL_DIAGNOSTICS` | `true` | On a Mac, tell the agent of the errors its edit brought, see [Problems named right after an edit](usage.md#problems-named-right-after-an-edit). `false` turns it off |
 
 ## Models
 

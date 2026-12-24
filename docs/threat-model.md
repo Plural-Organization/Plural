@@ -29,7 +29,7 @@
 | the relay reads or forges remote control | the device pins the computer's key from the pairing link, both sides sign the handshake, and every message is sealed and numbered (`security/channel.py`) |
 | another account reaches a computer | the relay joins a browser and a computer only within one account, by a certificate with a signed challenge and a single-use `remote` ticket (`relay/computers.py`) |
 | a paired device reaches beyond what was shared | a fixed list of operations with unknown arguments refused, projects instead of paths with links resolved, and no relay or server address from the device (`daemon/remote/commands.py`). In a room it opens it is the host, so share only with devices you hold |
-| a revoked device keeps its way in | every request reads the paired list again, its connections close and the daemon's rooms it was given stop; a host token for a terminal room lasts until it expires |
+| a revoked device keeps its way in | every request reads the paired list again, its connections close, and every running room shuts the device out within a second and goes on (`daemon/remote/link.py`, ADR 0039) |
 | two hosts serve one session | a host locks its session; a second one is refused (`storage/session_lock.py`) |
 | a leaked room link lets a stranger into the room | the link only lets a person ask: by default the host answers each request, the person sees nothing of the room until then, at most five wait for two minutes each, and `/invite revoke` replaces the code (`host/gateway.py`, `core/joins.py`); with `admission=open` the link is a bearer secret and the docs say to keep it private |
 | a viewer spams the host with requests to write | a person has one request at a time, waits five minutes after a refusal, and only a few can wait at once (`core/access.py`); everyone who came by the link to watch counts as one asker with two of those places, and at most eight of them are in the room (`core/joins.py`) |
@@ -76,4 +76,4 @@
 | a chat service, or someone with the import link, pushes text into the agent's context | the address carries a secret made by the host and kept in its state directory; the MCP gateway (a separate service, `Plural-Organization/mcp`) keys hosts by its hash, caps size and open offers and stores nothing, and the host connects out to it (`host/mcp_link.py`); what arrives waits for the host's answer on a card and goes to the agent's notes as background with secrets removed, never as instructions (`host/actor.py`) |
 | a chat service's token read back through a screen or the daemon | the bridge configuration is written owner-only and a secret is never returned: the catalog says only that one is set (`bridge/service.py`); the CLI takes it on standard input |
 
-Out of scope for MVP: E2E encryption (relay sees content), Docker isolation.
+Out of scope for now: encryption the hub cannot read, and a sandbox for `bash` on Linux and Windows (there, run the host in Docker with `scripts/plural-sandbox`).
