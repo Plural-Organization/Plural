@@ -9,7 +9,7 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 - [Who the agent answers](#who-the-agent-answers)
 - [The agent's questions](#the-agents-questions)
 - [Mission control, quick prompt and the menu bar](#mission-control-quick-prompt-and-the-menu-bar)
-- [Teams](#teams)
+- [Organizations](#organizations)
 - [Sub-agents and the Crew tab](#sub-agents-and-the-crew-tab)
 - [Teammates lending agents](#teammates-lending-agents)
 - [Sessions asking sessions](#sessions-asking-sessions)
@@ -25,12 +25,11 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 
 ## First run
 
-The first time it opens, the app walks through four steps. Each can be done later from Settings, except the first, since nothing runs without it.
+The first time it opens, the app asks one thing in one window: **Who will do the work?** An agent app you already pay for and are signed in to (Claude Code, Codex and others), an API key, or a model on this computer. Switch any time in Settings, AI provider, or per session from the model menu under the message box.
 
-1. **The Plural engine.** The app drives `plural`, which runs sessions and the agent. If it is missing, the app opens Terminal with the install command so you can watch it run.
-2. **Your Plural account.** Sign in to share sessions through the Plural relay and to join a team. The app shows a code, the browser opens Plural's sign-in, you confirm the code there, and the app hears back on its own.
-3. **The AI.** An agent app you already pay for and are signed in to (Claude Code, Codex), an API key, or a model on this computer. Switch any time in Settings, AI provider, or per session from the model menu under the message box.
-4. **A project.** Open a folder and start the first session.
+If Plural's engine is missing, the app offers to install it first, in a Terminal window you can watch. After the agent is chosen it lists the folders Claude Code and Codex worked in, to open as projects; nothing is copied until you open a session.
+
+"Set up later" skips all of it. Short lessons are in Settings, Learning. Sign in to your Plural account in Settings, Account, to share sessions and join an organization.
 
 ![The welcome screen](images/welcome.png)
 
@@ -40,13 +39,13 @@ A session is one conversation with an agent in one project folder. Open a folder
 
 ![A session with a conversation and a diff](images/session.png)
 
-- **Prompting.** Type in the message box and press Enter (or `⌘Enter`, as set in Settings, Chat). `/` lists commands and skills, `@` mentions people and the agent. While the agent works, new prompts queue.
+- **Prompting.** Type in the message box and press Enter (or `⌘Enter`, as set in Settings, Chat). `/` lists commands and skills, `@` mentions people and the agent. A message sent while the agent works reaches it after its current step.
 - **The timeline.** Your prompts on the right, the agent's answers as prose, and tool calls as compact rows (`read`, `edit`, `bash`). An edit opens as a diff with line numbers. Long runs fold their older steps behind one toggle so the answer stays in view.
 - **Stopping.** The host can stop a run with the stop button in the message box.
-- **Header.** The title, the folder (click to show it in Finder), who else is here, Invite, and toggles for the preview (`⌘⇧P`), the board (`⌘⇧B`) and session details (`⌘I`). The more menu has room and sharing options, the trace, skills, plugins, MCP servers and forking.
-- **Invites.** Invite copies a link. Every session goes through the Plural relay, so invites work from anywhere.
+- **Header.** The title, the folder (click to show it in Finder), who else is here, Copy link with more ways to invite beside it, and toggles for the preview (`⌘⇧P`), the board (`⌘⇧B`) and session details (`⌘I`). The more menu has room and sharing options, the trace, skills, plugins, MCP servers and forking.
+- **Invites.** A new session is only on this computer. Copy link opens it to others through the Plural relay: whoever has the link can watch for 24 hours and ask to write. The arrow beside it has a one-use invite to write, the permanent room link, and resetting or closing them.
 - **Stopping and deleting.** Stopping ends the host process; the session stays in the sidebar and resumes when opened. Deleting ends it for everyone and removes its history from this computer, after a confirmation (turn the confirmation off in Settings, General).
-- **Limits.** The relay allows five rooms per computer. The app keeps at most four running and stops the one you looked at least recently to make room.
+- **Limits.** A computer runs up to 30 sessions at once; after that the app asks which one to end. The relay carries up to 20 shared sessions for an account.
 
 ## Joining a session
 
@@ -67,7 +66,7 @@ The agent asks before it does something the session's permission mode does not a
 
 ![An approval waiting above the message box](images/approval.png)
 
-Guests see that the agent is waiting on the host. The permission mode, under the message box, sets how much the agent does without asking: ask before changes, accept edits, plan mode, auto mode, or danger mode. Only the host can change it.
+Guests see that the agent is waiting on the host. The permission mode, under the message box, sets how much the agent does without asking: ask before changes, accept edits, sandboxed commands (Mac), plan mode, or auto mode. The danger zone is turned on with `/danger on`. Only the host can change it.
 
 The host can also gate people: "Ask me before letting someone in" makes each new guest knock, and "Guests' prompts: Wait for my review" holds a guest's prompt until the host sends it on.
 
@@ -92,7 +91,7 @@ When the agent needs a decision, it stops and asks with a card above the message
 
 ![Mission control](images/mission-control.png)
 
-**Quick prompt** (`⌥Space` anywhere on the Mac, even with the window in the background) is a small box over everything: type a prompt, pick the session with `↑` and `↓` (the most recent first, and the one on screen preselected), press Enter. Set `PLURAL_QUICK_SHORTCUT` to use another accelerator, or `off`.
+**Quick prompt** (`⌥Space` anywhere on the Mac, even with the window in the background) is a small box over everything: type a prompt, pick the session with `↑` and `↓` (the most recent first, and the one on screen preselected), press Enter. Set `PLURAL_QUICK_SHORTCUT` to use another accelerator, or `off`. Settings, Shortcuts changes the keys too.
 
 ![The quick prompt](images/quick-prompt.png)
 
@@ -100,17 +99,9 @@ When the agent needs a decision, it stops and asks with a card above the message
 
 **Notifications.** Settings, General, Alerts chooses when the app sends a system alert that the agent finished, failed or waits for your approval: always, in the background (only when the window is not in front), or off.
 
-## Teams
+## Organizations
 
-A team lets teammates see each other's sessions, join them, and let their agents ask each other for help. The footer of the sidebar shows the current team, or "Work with a team" when this computer is in none.
-
-![The team dialog](images/team.png)
-
-- **Join with a code.** Paste the invite code a teammate sent, or the whole `plural team join …` line, and choose your name in the team.
-- **Create a team.** Name it; you become its owner and get the first invite code.
-- **In a team**, the same dialog lists the members, makes a reusable invite code (and the line to run in a terminal), switches between teams, and leaves.
-
-Teams need a Plural account. Only sessions started after a switch show to the new team.
+An organization lets teammates share sessions in channels, join them, chat, and let their agents ask each other for help. Create one, or join with an invite link or code, from the rail on the left of the app. See [the docs](https://plrl.host/docs/workspaces). Organizations need a Plural account.
 
 ## Sub-agents and the Crew tab
 
@@ -120,6 +111,7 @@ While sub-agents work, a crew of pixel figures above the message box shows each 
 
 - lists the sub-agents with their model (fast or main) and whether they only read, with a switch to turn each off for this session;
 - adds one from a template (reviewer, test runner, docs writer), saved to `.agents/agents` in the project;
+- lists the commands and sub-agents running in the background, with a button to stop each;
 - sets the policy for teammates' agents and the team's other sessions: ask me, allow, or off.
 
 ![The Crew tab while explore works](images/crew.png)
@@ -134,7 +126,7 @@ The host chooses in the more menu whose agent answers guests ("Mine, on this com
 
 ## Sessions asking sessions
 
-In a team, the agent can ask another running session of the team a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off in the Crew tab, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
+In a session shown in a channel, the agent can ask another running session of the organization a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off in the Crew tab, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
 
 ## Changes
 
@@ -219,7 +211,7 @@ The board is dark in the dark theme and paper in the light one; marks keep their
 
 ## Attachments
 
-Drop files or screenshots on the session, paste them, or use the paperclip. They ride along with the next prompt. Pictures go to the model as images (up to 2.5 MB each); other files go as text if they read as text (up to 1 MB). Each file is checked before it is sent, and the tray above the message box shows its progress.
+Drop files or screenshots on the session, paste them, or use the paperclip. They ride along with the next prompt. Pictures go to the model as images (up to 3.75 MB each; a bigger one is shrunk to fit), PDFs go as they are (up to 20 MB), and other files go as text if they read as text (up to 10 MB). Each file is checked before it is sent, and the tray above the message box shows its progress.
 
 ## Voice
 
@@ -250,7 +242,7 @@ When the context reaches 80% and again at 95%, a notice offers the host a one-cl
 
 | Tab | What it shows |
 | --- | --- |
-| People | Who is here, their role, and who lends an agent |
+| Room | Who is here, their role, who lends an agent, and the room's settings |
 | Changes | Git changes, see [Changes](#changes) |
 | Skills | Skills the agent can use, and which ones it used |
 | Plugins | The session's plugins |
@@ -268,13 +260,18 @@ Settings opens over the app (the sliders icon in the sidebar footer). `/` search
 
 | Section | What is there |
 | --- | --- |
-| General | Interface language, alerts, sessions per project in the sidebar, folded projects, confirm before deleting |
-| Appearance | Light, dark or system; accent colour; wallpaper (Plural's scenes or your own picture), halftone and dim |
+| Learning | Short lessons on the app |
+| General | Interface language, alerts, agent sounds, sessions per project in the sidebar, folded projects, asking before deleting |
+| Appearance | Light, dark or system; accent colour; wallpaper |
 | Chat | Who the agent answers in new sessions, the send key, the crew strip, hold `⌥` to talk, showing agent steps |
-| AI provider | The provider and model new sessions use, API keys, testing a provider |
-| Agent apps | Installing and signing in to command line agents Plural can drive |
+| Shortcuts | Other keys for the main shortcuts |
+| AI provider | The agent and model new sessions use, installing and signing in to agent apps, API keys, testing a provider |
+| Usage and budget | What your sessions spent |
 | Connectors | Tools the agent can use (MCP) |
-| Account | Your Plural account, sign in and out |
-| About | The engine command, running the setup again, credits |
+| Chat apps | Telegram and Discord, see [the chat bridge](../../docs/chat-bridge.md) |
+| Computers | Controlling this computer from your other devices |
+| Account, Plans | Your Plural account and your organizations' plans |
+| Privacy | Whether the app counts what is used |
+| About | The version and updates, the setup again, reporting a problem |
 
 ![A session in the light theme](images/light-session.png)

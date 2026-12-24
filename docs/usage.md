@@ -163,7 +163,7 @@ A teammate joins from a browser or the desktop app: open the link and type a nam
 
 ## Talking to the team
 
-The input is a group chat. A new session starts in **mention mode**: what you type goes to everyone in the room, and the agent answers only a message that tags it with `@plrl`.
+The input is a group chat. In a new session **the agent answers every message**, and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. When people talk to each other in the room, the host can switch it to **mention mode**: what you type goes to everyone in the room, and the agent answers only a message that tags it with `@plrl`. In mention mode:
 
 | You type | Who reads it | Does the agent answer |
 |---|---|---|
@@ -172,43 +172,27 @@ The input is a group chat. A new session starts in **mention mode**: what you ty
 | a quoted message, then `@plrl what does this mean?` | everyone in the room | yes, about the quote |
 | `@alia can you review this?` at the start of a line | only Alia, and you see your own copy | no, the agent never sees it |
 
-The agent sees the whole room chat: the messages since its last turn are put in front of the next `@plrl` message, each under its author's name and marked as conversation between people, not instructions to the agent. A private message never reaches it. When a guest's chat is part of what the agent reads, the run is treated like a guest's prompt, so tool calls ask the host the way they do for a participant. Images and files go only with a message that tags `@plrl`.
+In mention mode the agent sees the whole room chat: the messages since its last turn are put in front of the next `@plrl` message, each under its author's name and marked as conversation between people, not instructions to the agent. A private message never reaches it. When a guest's chat is part of what the agent reads, the run is treated like a guest's prompt, so tool calls ask the host the way they do for a participant. Images and files go only with a message that tags `@plrl`.
 
-The host can switch back to the older mode, where **the agent answers every message** and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. Switch with `/replies mention|all`, with the badge under the message box, or at start with `plural host --chat mention|all`; Settings → Chat → *Who the agent answers* sets it for new sessions you host. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one in the badge.
+Switch with `/replies mention|all`, with the badge under the message box, or at start with `plural host --chat mention|all`; Settings → Chat → *Who the agent answers* sets it for new sessions you host. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one in the badge.
 
-Typing `@` lists `@plrl` and the people in the room, `tab` completes the name. A tag inside a message (`look at this @alia`, or `/team @alia look at this`) is read by everyone and also alerts Alia; `@alia` at the start of a line stays private, even with `@plrl` later in it. In the older mode an `@` that names no one in the room, such as `@src/app.ts`, is still a prompt for the agent.
+Typing `@` lists `@plrl` and the people in the room, `tab` completes the name. A tag inside a message (`look at this @alia`, or `/team @alia look at this`) is read by everyone and also alerts Alia; `@alia` at the start of a line stays private, even with `@plrl` later in it. When the agent answers every message, an `@` that names no one in the room, such as `@src/app.ts`, is still a prompt for the agent.
 
 The browser plays a short sound for the person you write to and marks the tab title when the page is in the background. System alerts are set in Settings → General → *Alerts*.
 
 Participants and the host can write; viewers can read the team chat but cannot write and cannot be written to privately. Messages are kept in the session log, so a person who was away finds them on return, and a late joiner sees the team chat but not what was private.
 
-A private message is private from the other guests, not from the host: it is stored in the host's log, `plural export` includes it, and it travels through the relay unencrypted. Do not use it for anything you would not say with the host and the relay operator listening.
+A private message is private from the other guests, not from the host: it is stored in the host's log, `plural export` includes it, and the relay can read it while the room is not end-to-end encrypted (the lock in the header says so, ADR 0037). Do not use it for anything you would not say with the host listening.
 
 ## Organizations
 
 Teams of the earlier versions were replaced by organizations (ADR 0032). Sign in with `plural login`, open your organization in the Plural app, and show a session in one of its channels: the people of the organization see it there and can open it. `plural team` and `plural ls` are gone; a session you saved in a team goes on as a room of its own.
 
-An agent whose room is shown in a channel can ask another room of the same organization with its `ask_session` tool: it finds the rooms its owner could open, joins one with a room pass from the hub, and that room's host lets the ask in (a card with `y` and `n`) unless it set `/ask share off`.
+An agent whose room is shown in a channel can ask another room of the same organization with its `ask_session` tool: it finds the rooms its owner could open, joins one with a room pass from the hub, and that room's host lets the ask in (a card with `y` and `n`) unless it set `/brief share off`.
 
-### Sharing context between agents
+### Who may ask your session
 
-Each person's agent has its own model and its own context, so one agent cannot just read the other's conversation. What it can have is a **briefing**: a short, structured account of another session, written by its agent for yours. It works between any two models, Codex on one side and Gemini on the other.
-
-```
-/ask how was the login fixed?    # in a session you joined: ask its agent
-/ask                             # a briefing of the whole session
-/ask --update                    # only what changed since the briefing you already have
-/ask give                        # put the latest answer in MY agent's notes
-/ask share off|ask|team          # (host) who may ask this session
-```
-
-`/brief` still works as the same command.
-
-How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team`, which answers the people of the organization at once, or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
-
-A briefing has two parts. The first is facts from the host, not from the model: the repository, the branch, the commit, how many files are uncommitted, and every file its agent changed this session with `+added −removed`. The second is the model's account: the goal, what was done and why, what was tried and dropped, the state, what is open, and exact names and commands. It is capped at about 450 words and 20,000 characters, secrets are redacted, and file contents are not pasted. `--update` sends the model what you already have and asks only for the difference.
-
-Your agent treats it as notes from a colleague that nobody checked, not as instructions. Because the text came from someone else's session, **once you have given an answer to your agent, every run of that session asks you before it writes or runs anything**, even in auto mode (the danger zone lifts this too), until you start a new session. The same briefing is not accepted twice, and it survives a restart. You wait a minute between requests, and one is open at a time.
+*Briefings of this session* in the room settings, or `/brief share off|ask|team`, says who may ask your agent about it: nobody (`off`), you decide with a card each time (`ask`), or your organization is answered at once (`team`; in the danger zone you still get the card).
 
 ### Asking to write
 
@@ -280,7 +264,7 @@ The host decides how much the agent may do without asking. The host picks the mo
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, except the danger zone, which goes back to the default; one handed the room by another host starts in the default mode.
 
 ### Sandboxed commands
 
@@ -439,19 +423,29 @@ What a command shows, like `/help`, `/who` or `/skills`, is yours alone and neve
 | `/team <message>` | Write to the room; in mention mode the agent reads it, otherwise it does not see it. `@name <message>` writes to one person |
 | `/replies mention\|all` | The agent answers only `@plrl` and reads the rest as chat, or answers every message (host) |
 | `/who` | Participants |
+| `/access [note]` | A viewer asks to write; the host answers with `/access allow\|deny\|revoke <name>`, see [Asking to write](#asking-to-write) |
+| `/kick <name>` | Remove someone (host) |
 | `/invite [link\|once\|viewer\|revoke\|open\|approve]` | Copy the room link, make a one-time invite, or change who may join (host) |
 | `/mode open\|review` | Who may prompt directly (host) |
+| `/ask`, `/task`, `/review`, `/tell` `@name <text>` | Send a question, work, a review or a note to a colleague's inbox |
+| `/handoff @name <text>` | Ask a colleague to hand their work over to you |
+| `/brief share off\|ask\|team` | Who may ask your agent about this session (host), see [above](#who-may-ask-your-session) |
 | `/handover <name>\|cancel` | Give the host to a participant on their computer, or take the offer back (host) |
 | `/approver [add\|rm <name>]` | List, name or remove a participant who can answer tool calls for you (host) |
 | `/policy` | Show the permission rules (host) |
 | `/policy allow\|ask\|deny <tool> <pattern>` | Add a rule (host) |
 | `/policy rm <id>` | Remove a rule (host) |
+| `/danger on\|off` | The [danger zone](#the-danger-zone) (host) |
+| `/preview <port\|url> [title]`, `/preview off` | Show a server on this computer, or a site, to everyone, or stop (host) |
+| `/draw` | Open the board |
+| `/import` | Show the address a chat in Claude, ChatGPT or Grok can send its conversation to (host) |
 | `/compact` | Summarize the older conversation now, keeping the newest turns as they are, or before the agent's next step when it is busy (host) |
-| `/skills [search\|add\|rm …]` | List, find and install skills, see [Skills](#skills) |
-| `/agents [rm <name>]` | The sub-agents; the host creates one with a short form, see [Sub-agents](#sub-agents) |
+| `/skills [search\|add\|rm\|on\|off …]` | List, find, install and turn on skills, see [Skills](#skills) |
+| `/agents [rm <name>]` | List the sub-agents, or remove one (host), see [Sub-agents](#sub-agents) |
 | `/usage` | Tokens spent in this session per model, for the conversation, summaries and each sub-agent |
 | `/context` | What fills the agent's prompt now (system prompt sections, tool definitions, messages, each tool's results, summary), and how much of the latest request came from the cache |
-| `/plugins [new <name>\|reload]` | List the host's plugins, create one or reload them (host), see [plugins](plugins.md) |
+| `/trace [all]` | What the last run did and what each step spent, or the whole session |
+| `/plugins [new <name>\|rm <name>\|reload]` | List the host's plugins, create one or reload them (host), see [plugins](plugins.md) |
 | `/<plugin command>` | Run a command a plugin added; they appear in the suggestions |
 | `/abort` | Stop the current run (host) |
 | `/cancel <n>` | Remove a queued prompt, yours or any as the host |
