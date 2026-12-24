@@ -32,7 +32,7 @@ test("the first page found answers for the whole organization", async () => {
 test("a typed key is tried without being saved", async () => {
   const provider = { id: "openai", choices: [], models: [] } as unknown as Parameters<typeof agent.test>[1];
   const catalog = { current: {}, providers: [provider] } as unknown as Parameters<typeof agent.test>[0];
-  const outcome = await agent.test(catalog, provider, null, " sk-typed ");
+  const outcome = await agent.test(catalog, provider, {}, " sk-typed ");
   expect(outcome.ok).toBe(true);
   expect(saved[0]?.[1]).toBe("sk-typed");
 });

@@ -148,9 +148,9 @@ function Agents({ setup, onProject, onAgents, onLessons, onLater }: { setup: Set
     if (catalog.current.preset !== chosen.id) {
       setBusy(true);
       setProblem(null);
-      const model = chosen.saved?.model || chosen.models[0] || null;
-      const tested = await agent.test(catalog, chosen, model);
-      const used = tested.ok ? await agent.use(catalog, chosen, model) : tested;
+      const model = chosen.saved?.model || chosen.models[0] || "";
+      const tested = await agent.test(catalog, chosen, { model });
+      const used = tested.ok ? await agent.use(catalog, chosen, { model }) : tested;
       if (used.ok) await setup.refreshCatalog();
       setBusy(false);
       if (!used.ok) return setProblem(used.message || t("That did not work."));
