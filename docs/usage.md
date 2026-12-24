@@ -263,7 +263,7 @@ From then on they are a participant: their prompts show their name, the agent st
 
 Open Plural in the browser of your phone and work with the sessions of your computer: open one that runs, continue a saved one, start a new one, and send a teammate its room link. The agent runs on the computer, so the computer has to be awake with the daemon running (`plural login` starts it). It needs an account and a relay that serves it.
 
-On the computer, open the web app, then **Settings → Computers**, under *This computer*:
+On the computer, open the web app, then **Settings → Devices**, under *This computer*:
 
 1. **Turn on.** Your computer asks in its own dialog.
 2. **Share a folder.** Your other devices see and start sessions only in shared folders, and you confirm each one.
@@ -531,7 +531,7 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 - **Appearance**: theme and colours.
 - **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
 - **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer. Agent apps are installed and signed in here too.
-- **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Computers** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
+- **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Devices** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
 
