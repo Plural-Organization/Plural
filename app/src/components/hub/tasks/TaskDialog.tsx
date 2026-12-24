@@ -2,7 +2,7 @@
 // their own prompt, so what is taken is the version on screen, with nothing in it folded or hidden (ADR 0057).
 import type { HubChannel, TeamTask } from "@plural/client";
 import { PERMISSION_LABELS } from "@plural/client";
-import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FolderIcon, FolderPlusIcon, GitBranchIcon, GitPullRequestIcon, LockIcon, PencilIcon, RotateCcwIcon, ShieldIcon, SquareTerminalIcon, Trash2Icon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { baseOf, cloneChoice, likelyFolder, may, mayEdit, rememberClone, repoName, TASK_MODES, type TaskMode } from "~/lib/tasks";
@@ -151,7 +151,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
   const who =
     task.state === "taken" || task.state === "review" ? { account: task.taken_by ?? task.updated_by, text: task.state === "taken" ? t("{name} is working on it", { name: personName(people, task.taken_by ?? "") }) : t("{name} sent it for review", { name: personName(people, task.taken_by ?? "") }) }
     : task.offered_to != null && task.offered_by != null ? { account: task.offered_by, text: task.offered_to === people.me ? t("{name} offers it to you", { name: personName(people, task.offered_by) }) : t("{name} offers it to {other}", { name: personName(people, task.offered_by), other: personName(people, task.offered_to) }) }
-    : { account: task.created_by, text: addedText(task, people) };
+    : { account: task.trigger == null ? task.created_by : null, text: addedText(task, people) };
 
   return (
     <Dialog open onOpenChange={(open) => !open && busy !== "take" && onClose()}>
@@ -160,12 +160,17 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
           <div className="min-w-0 flex-1 p-6 max-md:flex-none">
             <div className="flex items-start gap-2 pe-8">
               <StateMark task={task} className="mt-1.5" />
-              <DialogTitle className="min-w-0 flex-1 wrap-anywhere">{read.title}</DialogTitle>
+              <DialogTitle className="min-w-0 flex-1 wrap-anywhere"><Words text={read.title} /></DialogTitle>
             </div>
             <DialogDescription className="mt-2 flex items-center gap-2">
-              <PersonAvatar profile={people.profiles[who.account]} account={who.account} name={personName(people, who.account)} size={20} />
+              {who.account === null ? null : <PersonAvatar profile={people.profiles[who.account]} account={who.account} name={personName(people, who.account)} size={20} />}
               <span className="min-w-0">{who.text}</span>
             </DialogDescription>
+            {task.trigger != null ? (
+              <a href={task.trigger.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
+                <ExternalLinkIcon className="size-4" /> {t("Open on GitHub")}
+              </a>
+            ) : null}
             {changed ? (
               <div role="status" className="mt-4 flex items-center gap-3 rounded-lg bg-warning-surface px-3 py-2 text-xs">
                 <span className="flex-1">{t("{name} changed the text while you were reading.", { name: personName(people, task.text_by) })}</span>
@@ -244,7 +249,7 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
         <div className="flex items-center gap-2 border-t bg-muted/20 px-6 py-3.5 max-md:flex-wrap max-md:px-4">
           <TaskMenu task={task} people={people} can={can} disabled={busy !== null} onEdit={() => onEdit(task)} onAct={act} />
           <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:order-first max-md:basis-full">
-            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes ? ((task.files?.length ?? 0) > 0 ? t("The agent does what this text says as if you had asked for it. It reads the files too, and is told to take no orders from them.") : t("The agent does what this text says as if you had asked for it.")) : null}
+            {busy === "take" ? t("Getting the fresh code and starting the session…") : takes ? ((task.files?.length ?? 0) > 0 ? t("The agent does what this text says as if you had asked for it. It reads the files too, and is told to take no orders from them.") : t("The agent does what this text says as if you had asked for it.")) : task.state === "proposed" ? t("No agent has started on it: one does when somebody takes the task.") : null}
           </p>
           {can("decline") ? (
             <Button variant="ghost" disabled={busy !== null} onClick={() => void act({ verb: "decline" }, true)}>
@@ -259,6 +264,11 @@ export function TaskDialog({ task: given, at, channel, people, host, onEdit, onO
           {can("give_back") && task.taken_by === people.me && busy !== "take" ? (
             <Button variant="outline" disabled={busy !== null} onClick={() => void act({ verb: "give_back" })}>
               <RotateCcwIcon /> {t("Give back")}
+            </Button>
+          ) : null}
+          {task.state === "proposed" && can("drop") ? (
+            <Button variant="ghost" disabled={busy !== null} onClick={() => void act({ verb: "drop" }, true)}>
+              {t("Not needed")}
             </Button>
           ) : null}
           {can("open") ? (
@@ -353,7 +363,7 @@ function TaskMenu({ task, people, can, disabled, onEdit, onAct }: { task: TeamTa
             <ArchiveIcon /> {t("Archive")}
           </MenuItem>
         ) : null}
-        {can("drop") ? (
+        {can("drop") && task.state !== "proposed" ? (
           <>
             <MenuSeparator />
             {/* Not for good: search finds it, and it can be reopened. */}

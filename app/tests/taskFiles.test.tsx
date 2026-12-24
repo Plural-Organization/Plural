@@ -28,6 +28,9 @@ test("a page's policy stands before anything of the page", () => {
   const html = frameDocument("<script>fetch('https://x.example')</script>");
   expect(html.indexOf("default-src 'none'")).toBeGreaterThan(0);
   expect(html.indexOf("default-src 'none'")).toBeLessThan(html.indexOf("fetch("));
+  // It is in a frame of its own under the same policy, so it cannot go to another address, nor close that frame.
+  expect(html).toMatch(/<iframe sandbox="allow-scripts allow-forms" srcdoc="[^"]*"><\/iframe>$/);
+  expect(frameDocument('"></iframe><script>out()</script>')).toContain('&quot;></iframe><script>out()</script>"></iframe>');
 });
 
 test("the agent gets what it can read, within a budget, and the rest is named", () => {

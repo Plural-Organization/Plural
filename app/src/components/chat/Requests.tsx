@@ -3,18 +3,18 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile } from "~/lib/files";
-import { askedTasks } from "~/lib/taskCalls";
+import { askedFiles, askedTasks } from "~/lib/taskCalls";
 import { cn } from "~/lib/utils";
 import { requestKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
 import { AskedFileCard } from "../hub/files/parts";
-import { AskedTaskList } from "../hub/tasks/AgentTasks";
+import { AskedFileList, AskedTaskList } from "../hub/tasks/AgentTasks";
 import { OpenFile } from "./FileLink";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
@@ -192,6 +192,30 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         }
       >
         <AskedTaskList asked={tasks} />
+      </Card>
+    );
+  }
+  const files = askedFiles(call);
+  if (files !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const place = files.channel === null ? files.task : `${files.task ?? ""} #${files.channel}`.trim();
+    return (
+      <Card
+        icon={<PaperclipIcon />}
+        title={place === null ? t("Attach files to this session's task?") : tx("Attach files to {task}?", { task: <b>{place}</b> })}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization can open them"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {t("Attach files")}
+            </Button>
+          </>
+        }
+      >
+        <AskedFileList asked={files} />
       </Card>
     );
   }

@@ -8,6 +8,7 @@ text they read; one that waits for another is not taken; only the taker says whe
 what nobody touches leaves the list by itself.
 """
 
+import secrets
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -28,7 +29,13 @@ from plural.protocol.hub import (
     TaskEvent,
     TaskShelf,
     TaskState,
+    TaskTrigger,
     TaskVerb,
+    TaskWatch,
+    TaskWatchHook,
+    TaskWatchPage,
+    TaskWatchPut,
+    TaskWatchSaved,
     TeamTask,
     TeamTaskAction,
     TeamTaskCounts,
@@ -100,6 +107,16 @@ def _list_of(task: TeamTask) -> str | None:
     return "done" if task.state == TaskState.DONE else None
 
 
+def _suggested(task: TeamTask) -> bool:
+    """An event suggested it and nobody has answered yet."""
+    return task.trigger is not None and task.state == TaskState.PROPOSED
+
+
+def _is_of(task: TeamTask, account: str) -> bool:
+    """Who watches a repository did not write what its events suggest."""
+    return task.created_by == account and task.trigger is None
+
+
 class Tasks:
     """The tasks half of the fake hub; it shares the organizations and channels of `hub`."""
 
@@ -107,6 +124,8 @@ class Tasks:
         self.hub = hub
         self.tasks: dict[str, TeamTask] = {}
         self.numbers: dict[str, int] = {}
+        self.watches: dict[str, TaskWatch] = {}
+        self.secrets: dict[str, str] = {}
 
     # -- helpers ---------------------------------------------------------------------------------
 
@@ -154,7 +173,7 @@ class Tasks:
             if (
                 task.archived_at is None
                 and task.state in UNTAKEN
-                and task.shelf == TaskShelf.LATER
+                and (task.shelf == TaskShelf.LATER or _suggested(task))
                 and task.id not in needed
                 and now - task.updated_at >= timedelta(days=TASK_ARCHIVE_DAYS)
             ):
@@ -232,10 +251,10 @@ class Tasks:
                     return False
             elif _list_of(task) != which:
                 return False
-            if params.get("mine") == "1" and account not in (
-                task.created_by,
-                task.offered_to,
-                task.taken_by,
+            if (
+                params.get("mine") == "1"
+                and account not in (task.offered_to, task.taken_by)
+                and not _is_of(task, account)
             ):
                 return False
             return params.get("repo") in (None, task.repo)
@@ -273,7 +292,7 @@ class Tasks:
             merged = task.last_verb == TaskVerb.DONE and task.pull_request is not None
             if task.last_by == account:
                 return merged and task.taken_by == account
-            return account in (task.created_by, task.taken_by)
+            return task.taken_by == account or _is_of(task, account)
 
         def shown(tasks: Iterable[TeamTask], limit: int) -> tuple[TeamTask, ...]:
             return tuple(self._view(task) for task in list(tasks)[:limit])
@@ -301,7 +320,7 @@ class Tasks:
             self.hub._member(channel.organization_id, asked.offer_to)
         now = self.hub.clock()
         today = sum(
-            task.created_by == account
+            _is_of(task, account)
             and task.organization_id == channel.organization_id
             and task.created_at > now - timedelta(days=1)
             for task in self.tasks.values()
@@ -396,6 +415,96 @@ class Tasks:
         task, channel, member = self._task(str(request.path_params["task"]), account)
         self._writable(channel)
         return self.hub._remember(token, self._keep(self._apply(task, member, asked)), 200)
+
+    # -- watches (ADR 0061) ----------------------------------------------------------------------
+
+    def _manages(self, member: OrgMember) -> None:
+        if member.role not in (OrgRole.OWNER, OrgRole.ADMIN):
+            raise _error(403, "forbidden", "owner or admin role required")
+
+    async def watched(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
+        found = [watch for watch in self.watches.values() if watch.channel_id == channel.id]
+        return self.hub._json(TaskWatchPage(items=tuple(sorted(found, key=lambda w: w.repo))))
+
+    async def watch(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, TaskWatchPut)
+        channel, member = self.hub._channel(str(request.path_params["channel"]), account)
+        self._manages(member)
+        self._writable(channel)
+        self._check_repo(channel, asked.repo)
+        known = next(
+            (
+                w
+                for w in self.watches.values()
+                if (w.channel_id, w.repo) == (channel.id, asked.repo)
+            ),
+            None,
+        )
+        watch = TaskWatch(
+            id=self.hub._id("wat") if known is None else known.id,
+            channel_id=channel.id,
+            created_by=account,
+            created_at=self.hub.clock() if known is None else known.created_at,
+            heard_at=None if known is None else known.heard_at,
+            **asked.model_dump(),
+        )
+        self.watches[watch.id] = watch
+        hook = TaskWatchHook(
+            url=f"http://hub.test/webhooks/github/{watch.id}",
+            secret=self.secrets.setdefault(watch.id, secrets.token_hex(32)),
+            events=("issues", "workflow_run"),
+        )
+        return self.hub._json(TaskWatchSaved(watch=watch, hook=hook))
+
+    async def unwatch(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        watch = self.watches.get(str(request.path_params["watch"]))
+        if watch is None:
+            raise _error(404, "not_found", "watch not found")
+        _, member = self.hub._channel(watch.channel_id, account)
+        self._manages(member)
+        del self.watches[watch.id]
+        self.secrets.pop(watch.id, None)
+        return Response(status_code=204)
+
+    def suggest(self, watch_id: str, title: str, text: str, trigger: TaskTrigger) -> TeamTask:
+        """What the real hub makes of an event. The fake is told of none by GitHub itself."""
+        watch, now = self.watches[watch_id], self.hub.clock()
+        self.watches[watch_id] = watch.model_copy(update={"heard_at": now})
+        organization_id = self.hub.channels[watch.channel_id].organization_id
+        number = self.numbers.get(organization_id, 0) + 1
+        self.numbers[organization_id] = number
+        return self._keep(
+            TeamTask(
+                id=self.hub._id("tsk"),
+                organization_id=organization_id,
+                channel_id=watch.channel_id,
+                number=number,
+                title=title,
+                text=text,
+                text_version=1,
+                repo=watch.repo,
+                state=TaskState.PROPOSED,
+                shelf=TaskShelf.NOW,
+                created_by=watch.created_by,
+                written_by="agent",
+                text_by=watch.created_by,
+                trigger=trigger,
+                created_at=now,
+                updated_by=watch.created_by,
+                updated_at=now,
+            )
+        )
+
+    def channel_changed(self, channel: Channel) -> None:
+        """A repository taken off the channel is watched no more."""
+        repos = {repo.id for repo in channel.repos}
+        for watch in list(self.watches.values()):
+            if watch.channel_id == channel.id and watch.repo not in repos:
+                del self.watches[watch.id]
 
     # -- rules -----------------------------------------------------------------------------------
 
@@ -511,7 +620,8 @@ class Tasks:
             raise _error(403, "forbidden", "only who took a task does that")
         if verb == TaskVerb.GIVE_BACK and task.taken_by != account and not admin:
             raise _error(403, "forbidden", "only who took a task or an admin gives it back")
-        if verb == TaskVerb.DROP and account not in (task.created_by, task.taken_by) and not admin:
+        may_drop = admin or _suggested(task) or account in (task.created_by, task.taken_by)
+        if verb == TaskVerb.DROP and not may_drop:
             raise _error(403, "forbidden", "only its author, who took it or an admin drops a task")
 
     # -- files -----------------------------------------------------------------------------------
@@ -602,6 +712,9 @@ class Tasks:
         for task in [t for t in self.tasks.values() if t.organization_id == organization_id]:
             del self.tasks[task.id]
         self.numbers.pop(organization_id, None)
+        for watch in list(self.watches.values()):
+            if self.hub.channels[watch.channel_id].organization_id == organization_id:
+                del self.watches[watch.id]
 
     def routes(self) -> list[Route]:
         return [
@@ -614,4 +727,7 @@ class Tasks:
             Route("/v1/tasks/{task}/actions", self.act, methods=["POST"]),
             Route("/v1/tasks/{task}/files", self.add_file, methods=["POST"]),
             Route("/v1/tasks/{task}/files/{file}", self.remove_file, methods=["DELETE"]),
+            Route("/v1/channels/{channel}/watches", self.watched, methods=["GET"]),
+            Route("/v1/channels/{channel}/watches", self.watch, methods=["PUT"]),
+            Route("/v1/watches/{watch}", self.unwatch, methods=["DELETE"]),
         ]

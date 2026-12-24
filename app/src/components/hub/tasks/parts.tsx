@@ -1,9 +1,9 @@
 // What the task screens share: the mark of a state, who is named how, what a refusal means, and a choice from a list.
-import { DaemonError, HubError, type TeamTask } from "@plural/client";
+import { DaemonError, HubError, type TaskTrigger, type TeamTask } from "@plural/client";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "~/i18n";
-import { shownText } from "~/lib/tasks";
+import { lengthOf, shownText } from "~/lib/tasks";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { Button } from "../../ui/button";
@@ -16,8 +16,15 @@ export const once = (): string => crypto.randomUUID();
 
 export const personName = (people: ChatPeople, account: string): string => nameOf(account, people.members, people.profiles);
 
+/** What happened on GitHub that a task was suggested for (ADR 0061). */
+export function eventText(trigger: TaskTrigger, at: string): string {
+  if (trigger.kind === "check") return t("The check “{name}” failed {time}", { name: trigger.label, time: ago(at) });
+  return trigger.by == null ? t("Issue {number}, {time}", { number: trigger.label, time: ago(at) }) : t("Issue {number} by {name}, {time}", { number: trigger.label, name: trigger.by, time: ago(at) });
+}
+
 /** Who added a task and how: by hand, with their agent, or from an assistant outside Plural. */
 export function addedText(task: TeamTask, people: ChatPeople): string {
+  if (task.trigger != null) return eventText(task.trigger, task.created_at);
   const said = { name: personName(people, task.created_by), time: ago(task.created_at) };
   if (task.via != null) return t("{name} added it from {app} {time}", { ...said, app: task.via });
   return task.written_by === "agent" ? t("{name} added it with an agent {time}", said) : t("{name} added it {time}", said);
@@ -43,6 +50,8 @@ export function StateMark({ task, waiting = false, className }: { task: TeamTask
     : task.state === "review" ? [t("In review"), "text-info", <circle key="i" cx="8" cy="8" r="2.4" fill="currentColor" stroke="none" />]
     : task.state === "taken" && waiting ? [t("Waiting for you"), "text-warning", <path key="i" d="M8 4.8v3.7M8 11v.1" strokeWidth="1.8" />]
     : task.state === "taken" ? [t("In progress"), "text-success", <path key="i" d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none" />]
+    : task.state === "proposed" && task.trigger?.kind === "check" ? [t("Suggested: a check failed"), "text-destructive-foreground", <path key="i" d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4" />]
+    : task.state === "proposed" && task.trigger?.kind === "issue" ? [t("Suggested: a new issue"), "text-success", <circle key="i" cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />]
     : task.state === "proposed" ? [t("Suggested by an agent"), "text-muted-foreground", <path key="i" d="M8 5.4v5.2M5.4 8h5.2" />]
     : blocked ? [t("Waits for another task"), "text-muted-foreground", null]
     : [t("Free to take"), "text-muted-foreground", null];
@@ -52,6 +61,18 @@ export function StateMark({ task, waiting = false, className }: { task: TeamTask
       <circle cx="8" cy="8" r="6.2" strokeDasharray={blocked && task.state === "open" ? "2.4 2.4" : undefined} />
       {inside}
     </svg>
+  );
+}
+
+/** How much of a field is used, once it is nearly full; past the limit, by how much. A field that cut what was pasted would lose words silently. */
+export function Room({ id, text, limit }: { id: string; text: string; limit: number }) {
+  const used = lengthOf(text);
+  if (used <= limit * 0.9) return null;
+  const over = used - limit;
+  return (
+    <span id={id} role={over > 0 ? "alert" : undefined} className={cn("font-normal tabular-nums", over > 0 ? "text-destructive-foreground" : "text-muted-foreground")}>
+      {over > 0 ? t("Too long by {count} {count:character|characters}", { count: over }) : t("{used} of {limit}", { used, limit })}
+    </span>
   );
 }
 

@@ -1,5 +1,6 @@
 // The files of a task: how each is shown, and which of them a session gets when the task is taken (ADR 0057).
 import { ATTACH_LIMITS, attachKind, attachProblem } from "@plural/client";
+import { SITE_SANDBOX } from "~/lib/siteSandbox";
 
 export const MAX_TASK_FILES = 10;
 
@@ -19,8 +20,15 @@ export function viewOf(name: string, mime: string): FileView {
 // Nothing is fetched or sent from the page: its styles, scripts and pictures are in the file itself.
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 
-/** A page as its frame writes it. The policy comes first, so it holds for all that follows. */
-export const frameDocument = (html: string): string => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}">${html}`;
+const HEAD = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+const attribute = (text: string): string => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+
+/**
+ * A page as its frame writes it. The policy comes first, so it holds for all that follows. A page's own policy
+ * does not keep it from going to another address, its parent's does: so it is in a second frame inside the first.
+ */
+export const frameDocument = (html: string): string =>
+  `${HEAD}<style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style><iframe sandbox="${SITE_SANDBOX}" srcdoc="${attribute(HEAD + html)}"></iframe>`;
 
 /** How much text all the files of a task put in front of the agent: the host cuts one file here, and ten would fill its window. */
 export const TEXT_BUDGET = 256_000;

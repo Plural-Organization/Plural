@@ -33,7 +33,7 @@ import { DocCard, OpenDoc } from "./DocCard";
 import { AddedTaskList } from "../hub/tasks/AgentTasks";
 import { SentFile } from "../hub/files/parts";
 import { namedFiles, SEND_FILE } from "~/lib/files";
-import { addedTasks, CREATE_TASKS } from "~/lib/taskCalls";
+import { addedTasks, ATTACH_FILES, CREATE_TASKS } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
@@ -842,7 +842,7 @@ function isTeammate(item: FeedItem): boolean {
 /** Calls that stand on their own line instead of folding into a block of work: someone else's
  * agent, a sub-agent, the agent's question to a person, or tasks it added for the team. */
 function breaksWork(item: FeedItem): boolean {
-  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || item.call.name === CREATE_TASKS));
+  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES || item.call.name === SEND_FILE));
 }
 
 /** A sub-agent on this computer: its critter, what it was asked, its steps while it works, and
@@ -938,7 +938,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />;
-      if (item.call.name === CREATE_TASKS) {
+      if (item.call.name === CREATE_TASKS || item.call.name === ATTACH_FILES) {
         const added = item.status === "running" ? [] : addedTasks(item.output);
         return (
           <div key={item.id} className="flex flex-col gap-1.5">

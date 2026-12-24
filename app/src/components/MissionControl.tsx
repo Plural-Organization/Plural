@@ -9,9 +9,9 @@ import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
 import { warningsOf } from "~/lib/approvals";
 import { askedFile } from "~/lib/files";
-import { askedTasks } from "~/lib/taskCalls";
+import { askedFiles, askedTasks } from "~/lib/taskCalls";
 import { AskedFileCard } from "./hub/files/parts";
-import { AskedTaskList } from "./hub/tasks/AgentTasks";
+import { AskedFileList, AskedTaskList } from "./hub/tasks/AgentTasks";
 import { cn } from "~/lib/utils";
 import { useStrayClicks } from "~/session/shownRequest";
 import { useShortcutKeys } from "~/state/shortcuts";
@@ -454,6 +454,7 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
   // The whole command, never a clipped line: this is what the person allows.
   const tasks = askedTasks(approval.call);
   const file = askedFile(approval.call);
+  const files = askedFiles(approval.call);
   const subject = approval.folder ? approval.folder.folder : callText(approval.call).trim();
   return (
     <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
@@ -467,6 +468,8 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
         <AskedTaskList asked={tasks} />
       ) : file !== null ? (
         <AskedFileCard asked={file} onLook={null} />
+      ) : files !== null ? (
+        <AskedFileList asked={files} />
       ) : subject ? (
         <pre tabIndex={0} aria-label={t("Full command")} className="max-h-40 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-2xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 outline-none ring-1 ring-foreground/8 focus-visible:ring-2 focus-visible:ring-ring">{subject}</pre>
       ) : null}

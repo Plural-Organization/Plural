@@ -606,6 +606,7 @@ class FakeHub:
         )
         self.channels[channel.id] = changed
         self.chat.channel_changed(changed)
+        self.tasks.channel_changed(changed)
         return self._json(changed)
 
     async def archive_channel(self, request: Request) -> Response:

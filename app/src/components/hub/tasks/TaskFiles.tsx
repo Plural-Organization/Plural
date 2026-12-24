@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { prepare, saveAttachment, sizeOf, useAttachment, type Pending } from "~/state/attachments";
 import { hub } from "~/state/hub";
+import { ConfirmDelete } from "../../ConfirmDelete";
 import { Button } from "../../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Spinner } from "../../ui/spinner";
@@ -141,6 +142,7 @@ export function TaskFiles({ task, people, editable, onChange }: { task: TeamTask
   const [open, setOpen] = useState<TeamTaskFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<TeamTaskFile | null>(null);
   const add = async (picked: File[]) => {
     if (busy || picked.length === 0) return;
     setBusy(true);
@@ -181,7 +183,7 @@ export function TaskFiles({ task, people, editable, onChange }: { task: TeamTask
                   <DownloadIcon />
                 </Button>
                 {mayRemove(held) ? (
-                  <Button size="icon-sm" variant="ghost" title={t("Remove")} aria-label={t("Remove {name}", { name: file.name })} onClick={() => void act(async () => onChange(await hub().removeTaskFile(task.id, file.id)))}>
+                  <Button size="icon-sm" variant="ghost" title={t("Remove")} aria-label={t("Remove {name}", { name: file.name })} onClick={() => setRemoving(held)}>
                     <XIcon />
                   </Button>
                 ) : null}
@@ -193,6 +195,16 @@ export function TaskFiles({ task, people, editable, onChange }: { task: TeamTask
       {editable ? <PickFiles busy={busy} disabled={files.length >= MAX_TASK_FILES} onFiles={(picked) => void add(picked)} /> : null}
       {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
       {open !== null ? <FileViewer held={open} onClose={() => setOpen(null)} /> : null}
+      <ConfirmDelete
+        open={removing !== null}
+        title={t("Remove {name}?", { name: removing?.file.name ?? "" })}
+        description={t("It goes from the task for everyone. This cannot be undone.")}
+        action={t("Remove")}
+        onConfirm={async () => {
+          if (removing !== null) onChange(await hub().removeTaskFile(task.id, removing.file.id));
+        }}
+        onClose={() => setRemoving(null)}
+      />
     </section>
   );
 }

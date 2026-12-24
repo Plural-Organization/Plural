@@ -255,6 +255,9 @@ export interface HubSchema {
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  task_watch_page: TaskWatchPage;
+  task_watch_put: TaskWatchPut;
+  task_watch_saved: TaskWatchSaved;
   team_task: TeamTask;
   team_task_action: TeamTaskAction;
   team_task_create: TeamTaskCreate;
@@ -2214,6 +2217,7 @@ export interface TeamTask {
   text_by: string;
   text_version: number;
   title: string;
+  trigger: TaskTrigger | null;
   updated_at: string;
   updated_by: string;
   via: string | null;
@@ -2232,6 +2236,19 @@ export interface TeamTaskFile {
   added_by: string;
   file: Attachment;
   made_by: "person" | "agent";
+}
+/**
+ * What happened on GitHub that a task was suggested for (ADR 0061).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskTrigger".
+ */
+export interface TaskTrigger {
+  by: string | null;
+  kind: "check" | "issue";
+  label: string;
+  outside: boolean;
+  url: string;
 }
 /**
  * A file of a channel added, with a new version, or with other notes (ADR 0062). A file that
@@ -2931,6 +2948,80 @@ export interface SharedRoomUpdate {
   title?: string | null;
   url?: string | null;
   visibility?: RoomVisibility | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskWatchPage".
+ */
+export interface TaskWatchPage {
+  /**
+   * @maxItems 100
+   */
+  items: TaskWatch[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskWatch".
+ */
+export interface TaskWatch {
+  channel_id: string;
+  checks: boolean;
+  created_at: string;
+  created_by: string;
+  heard_at: string | null;
+  id: string;
+  issues: boolean;
+  label: string | null;
+  language: "en" | "ru" | "kk" | "zh";
+  repo: string;
+}
+/**
+ * Which events of one of the channel's repositories suggest tasks in it. One per repository:
+ * sent again it replaces what was asked before.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskWatchPut".
+ */
+export interface TaskWatchPut {
+  checks?: boolean;
+  issues?: boolean;
+  label?: string | null;
+  language?: "en" | "ru" | "kk" | "zh";
+  repo: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskWatchSaved".
+ */
+export interface TaskWatchSaved {
+  hook: TaskWatchHook;
+  watch: TaskWatch;
+}
+/**
+ * What GitHub is told: where to send events, and the secret it signs them with. Shown only to
+ * who sets a watch up.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskWatchHook".
+ */
+export interface TaskWatchHook {
+  /**
+   * @maxItems 10
+   */
+  events:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
+  secret: string;
+  url: string;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

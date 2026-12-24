@@ -11,6 +11,7 @@ import { folderName } from "~/platform";
 import { prepare, saveAttachment } from "~/state/attachments";
 import { useFile } from "~/state/files";
 import { hub } from "~/state/hub";
+import { ConfirmDelete } from "../../ConfirmDelete";
 import { Button } from "../../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
@@ -379,20 +380,19 @@ export function FileView({ id, channel, people, host, at, contextAt, writable }:
       </div>
       {asking === "fix" && host.fix !== null ? <FixDialog detail={detail} channel={channel} host={host.fix} onClose={() => setAsking(null)} /> : null}
       {asking === "context" ? <ToContextDialog file={file} channel={channel} at={contextAt} onClose={() => setAsking(null)} /> : null}
-      {asking === "delete" ? (
-        <Dialog open onOpenChange={(now) => !now && setAsking(null)}>
-          <DialogPopup className="max-w-sm">
-            <DialogHeader>
-              <DialogTitle>{t("Delete this file?")}</DialogTitle>
-              <DialogDescription>{t("“{name}” goes for good, with all its versions and notes.", { name: file.file.name })}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="ghost" onClick={() => setAsking(null)}>{t("Cancel")}</Button>
-              <Button variant="destructive" disabled={busy} onClick={() => void act(() => hub().deleteFile(file.id)).then((gone) => (gone ? host.onOpen(null) : setAsking(null)))}>{t("Delete file")}</Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
-      ) : null}
+      <ConfirmDelete
+        open={asking === "delete"}
+        title={t("Delete this file?")}
+        description={t("“{name}” goes for good, with all its versions and notes.", { name: file.file.name })}
+        action={t("Delete file")}
+        onConfirm={async () => {
+          await hub().deleteFile(file.id).catch((failure: unknown) => {
+            throw new Error(fileProblem(failure));
+          });
+          host.onOpen(null);
+        }}
+        onClose={() => setAsking(null)}
+      />
     </div>
   );
 }
