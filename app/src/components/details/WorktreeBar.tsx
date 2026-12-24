@@ -125,15 +125,16 @@ export function WorktreeBar({ room, seen, running, said, onAsk, onRefresh, onDis
           <Trash2Icon />
         </Button>
       </div>
-      <div className="mt-1.5 flex min-w-0 items-center gap-2">
-        <p className="min-w-0 flex-1 text-2xs text-pretty text-muted-foreground" aria-live="polite">
+      {/* Beside each other while the words keep a readable width; else the button takes a line of its own. */}
+      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-[999_1_10rem] text-2xs text-pretty text-muted-foreground" aria-live="polite">
           {merged ?? standingText(standing)}
         </p>
         {/* A team's task goes to the others for review, not into this folder (ADR 0058). */}
-        {standing.task === undefined ? <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
+        {standing.task === undefined ? <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
           {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
         </Button> : (
-          <Button size="xs" className="shrink-0" disabled={standing.gone || settled(standing) || allSent || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
+          <Button size="xs" className="flex-[1_0_auto]" disabled={standing.gone || settled(standing) || allSent || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => setSending(true)}>
             <GitPullRequestIcon /> {t("Send for review")}
           </Button>
         )}
