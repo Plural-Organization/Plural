@@ -675,3 +675,122 @@ async def test_where_gh_cannot_the_person_gets_what_to_do_by_hand(tmp_path: Path
             "PUT", path, origin=WEB, ticket=ticket, body=other
         )
         assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
+def joined(at: Desk, account: str, name: str) -> None:
+    invite = at.on_hub("POST", f"/v1/orgs/{at.hub.org}/invites", {})
+    at.on_hub("POST", f"/v1/invites/{invite['code']}/accept", {"name": name}, who=account)
+
+
+async def hand_over(at: Desk, review: str, to: str | None, note: str = "") -> tuple[int, Any]:
+    """Looks, and hands over what was seen."""
+    _, shown = await at.daemon.local("GET", review)
+    body = {"note": note, "to_account": to, "files": shown.get("files", "")}
+    return await at.daemon.local("POST", review.replace("/review", "/task-handover"), body)
+
+
+async def test_a_task_goes_to_a_colleague_and_back_on_one_branch(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        joined(at, "a_bob", "Bob")
+        task, path, worktree = await at_work(at, tmp_path)
+        # The base has moved on and disagrees: half-done work goes as it is.
+        commit(at.colleague, "refund.py", "another way\n")
+        git(at.colleague, "push", "-q", "origin", "main")
+        note = "Left: the test. My key was sk-ant-api03-" + "a1B2" * 20
+        status, given = await hand_over(at, path, "a_bob", note)
+        assert status == 200, given
+        handoff = given["task"]["handoff"]
+        assert (handoff["to"], handoff["files"], handoff["waits"]) == ("a_bob", 2, True)
+        assert handoff["note"].startswith("Left: the test.")
+        assert "sk-ant" not in handoff["note"]
+        assert (given["task"]["taken_by"], given["task"]["branch"]) == ("a_dev", BRANCH)
+        bare = tmp_path / "bare.git"
+        first = git(worktree, "rev-parse", "HEAD")
+        assert git(bare, "rev-parse", BRANCH) == first
+        assert git(worktree, "log", "-1", "--format=%s") == "Work in progress: Refund button"
+
+        take = {"verb": "take", "text_version": 1}
+        at.on_hub("POST", f"/v1/tasks/{task['id']}/actions", take, who="a_bob")
+        # The old copy cannot push any more.
+        commit(worktree, "late.py", "late\n")
+        status, refused = await hand_over(at, path, None)
+        assert (status, refused["error"]["code"]) == (409, "not_yours")
+        assert git(bare, "rev-parse", BRANCH) == first
+
+        git(at.colleague, "fetch", "-q")
+        git(at.colleague, "checkout", "-qb", "bobs", f"origin/{BRANCH}")
+        theirs = commit(at.colleague, "bob.py", "bob\n")
+        git(at.colleague, "push", "-q", "origin", f"HEAD:{BRANCH}")
+        back = {"verb": "hand_over", "to_account": "a_dev", "note": "Your turn"}
+        at.on_hub("POST", f"/v1/tasks/{task['id']}/actions", back, who="a_bob")
+
+        status, again = await at.take(task)
+        assert (status, again["continued"], again["branch"]) == (201, True, BRANCH), again
+        [second] = [found for found in at.worktrees() if found != worktree]
+        assert git(second, "rev-parse", "HEAD") == theirs
+        # This clone still has the first branch, so the new one has a name of its own here only.
+        assert git(second, "branch", "--show-current") == f"{BRANCH}-2"
+        mine = commit(second, "more.py", "more\n")
+        review = f"/v1/sessions/{again['room']}/review"
+        assert (await at.daemon.local("GET", review))[1]["branch"] == BRANCH
+        status, given = await hand_over(at, review, None)
+        assert (status, given["task"]["branch"]) == (200, BRANCH), given
+        assert pushed(tmp_path).split() == ["main", BRANCH]
+        assert git(bare, "rev-parse", BRANCH) == mine
+
+
+async def test_a_handover_with_no_work_yet_pushes_nothing(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        joined(at, "a_bob", "Bob")
+        _, taken = await at.take(at.add())
+        path = f"/v1/sessions/{taken['room']}/review"
+        status, given = await hand_over(at, path, None, "Only read it")
+        assert (status, given["task"]["handoff"]["files"]) == (200, 0), given
+        assert given["task"]["branch"] is None
+        assert pushed(tmp_path) == "main"
+
+
+async def test_a_handover_commits_only_what_was_seen(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, _ = await at_work(at, tmp_path)
+        body = {"note": "", "to_account": None, "files": "older"}
+        there = path.replace("/review", "/task-handover")
+        status, refused = await at.daemon.local("POST", there, body)
+        assert (status, refused["error"]["code"]) == (409, "files_changed")
+        assert (pushed(tmp_path), at.task(task)["handoff"]) == ("main", None)
+        ticket = at.daemon.ticket()
+        status, refused, _ = await at.daemon.call(
+            "POST", there, origin=WEB, ticket=ticket, body=body
+        )
+        assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
+async def test_a_session_that_does_not_start_leaves_it_with_who_had_it(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        joined(at, "a_bob", "Bob")
+        task = at.add("break_it")
+        path = f"/v1/tasks/{task['id']}/actions"
+        at.on_hub("POST", path, {"verb": "take", "text_version": 1}, who="a_bob")
+        away = {"verb": "hand_over", "to_account": "a_dev", "note": "Stuck on the tests"}
+        at.on_hub("POST", path, away, who="a_bob")
+        status, _ = await at.take(task)
+        assert status == 409
+        found = at.task(task)
+        assert (found["taken_by"], found["state"]) == ("a_bob", "taken")
+        assert (found["handoff"]["note"], found["handoff"]["waits"]) == ("Stuck on the tests", True)
+        assert at.worktrees() == []
+
+
+async def test_an_admin_takes_over_what_was_pushed(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        joined(at, "a_bob", "Bob")
+        task = at.add()
+        path = f"/v1/tasks/{task['id']}/actions"
+        at.on_hub("POST", path, {"verb": "take", "text_version": 1}, who="a_bob")
+        status, refused = await at.take(task)
+        assert (status, refused["error"]["code"]) == (409, "already_taken")
+        status, taken = await at.take(task, over=True)
+        assert status == 201, taken
+        found = at.task(task)
+        assert (found["taken_by"], found["last_from"]) == ("a_dev", "a_bob")
+        assert found["last_verb"] == "take_over"

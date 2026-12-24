@@ -79,6 +79,9 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         # A task goes to a whole channel in the host's name: they read it first (ADR 0057).
         "task_create": {"*": "ask"},
         "task_attach": {"*": "ask"},
+        # Work given away, or refused, in the host's name (ADR 0063).
+        "task_hand_over": {"*": "ask"},
+        "task_decline": {"*": "ask"},
         "task_list": {"*": "allow"},
         # A channel's files, read as its pages are; one goes out in the host's name (ADR 0062).
         "file_list": {"*": "allow"},

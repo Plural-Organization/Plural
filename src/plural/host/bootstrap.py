@@ -51,10 +51,17 @@ from plural.agent.tools.extra.team_files import (
     FileSaveTool,
     FileSendTool,
 )
-from plural.agent.tools.extra.team_tasks import TaskAttachTool, TaskCreateTool, TaskListTool
+from plural.agent.tools.extra.team_tasks import (
+    TaskAttachTool,
+    TaskCreateTool,
+    TaskDeclineTool,
+    TaskHandOverTool,
+    TaskListTool,
+)
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
+from plural.daemon import worktrees
 from plural.daemon.confirm import SystemConfirm
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
@@ -584,7 +591,13 @@ async def _assemble(
         exposure=Exposure.DEFERRED,
     )
     # The tasks of any channel of the account's organizations, from a private room too (ADR 0057).
-    team_tasks = HubTasks(hub_client, lambda: _repo_id(workspace.root), own=lambda: _task_of(store))
+    team_tasks = HubTasks(
+        hub_client,
+        lambda: _repo_id(workspace.root),
+        own=lambda: _task_of(store),
+        worktree=lambda: worktrees.of(state_dir, workspace.root),
+        me=lambda: (hub_client.account or "").partition(" ")[0] or None,
+    )
     # Signed in, the agent sees `task_create` at once: a person names a channel and expects it.
     signed_in = await asyncio.to_thread(lambda: hub_client.account) is not None
     tools.register(
@@ -592,6 +605,13 @@ async def _assemble(
         exposure=Exposure.CORE if signed_in else Exposure.DEFERRED,
     )
     tools.register(TaskAttachTool(team_tasks, redactor.redact), exposure=Exposure.DEFERRED)
+    # Said in a word, "give this to Aliya", in the session that works on it.
+    has_task = signed_in and await _task_of(store) is not None
+    tools.register(
+        TaskHandOverTool(team_tasks, redactor.redact),
+        exposure=Exposure.CORE if has_task else Exposure.DEFERRED,
+    )
+    tools.register(TaskDeclineTool(team_tasks), exposure=Exposure.DEFERRED)
     tools.register(TaskListTool(team_tasks), exposure=Exposure.DEFERRED)
     # ...and their files (ADR 0062): a person points at one as they do at a task.
     team_files = HubFiles(hub_client, room=room)

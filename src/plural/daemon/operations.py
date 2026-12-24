@@ -322,7 +322,11 @@ class Operations:
                 organization=task.organization_id,
                 made=made,
             )
-            branch = {"branch": start.branch, "base": start.base, "continued": start.continued}
+            branch = {
+                "branch": start.sent_as or start.branch,
+                "base": start.base,
+                "continued": start.continued,
+            }
             return {**room, **branch}
 
         return begin

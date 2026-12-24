@@ -6047,6 +6047,64 @@
       ],
       "type": "object"
     },
+    "TaskHandoff": {
+      "description": "The work on a task handed to a colleague (ADR 0063). Until it is taken the task stays with\nwho hands it over. The note is their words and their agent's: data for the next one's agent,\nnever a part of the text that is adopted.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "waits": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by",
+        "to",
+        "note",
+        "files",
+        "at",
+        "waits"
+      ],
+      "type": "object"
+    },
     "TaskShelf": {
       "description": "Whether a task that nobody has taken is among the few to do next, or put by.",
       "enum": [
@@ -6208,6 +6266,10 @@
         "ask_review",
         "reviewed",
         "resume",
+        "hand_over",
+        "keep",
+        "take_over",
+        "untake",
         "done",
         "drop",
         "reopen",
@@ -6470,6 +6532,17 @@
           "maxItems": 10,
           "type": "array"
         },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "id": {
           "maxLength": 64,
           "minLength": 3,
@@ -6489,6 +6562,20 @@
           "default": null
         },
         "last_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_from": {
           "anyOf": [
             {
               "maxLength": 64,
@@ -6720,6 +6807,8 @@
         "last_verb",
         "last_by",
         "last_at",
+        "last_from",
+        "handoff",
         "after",
         "waits_for",
         "files",
@@ -6737,6 +6826,30 @@
     "TeamTaskAction": {
       "additionalProperties": false,
       "properties": {
+        "files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "shelf": {
           "anyOf": [
             {

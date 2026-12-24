@@ -911,7 +911,7 @@ export interface QuoteRef {
  */
 export interface TaskStart {
   /**
-   * @maxItems 10
+   * @maxItems 11
    */
   attachments?:
     | []
@@ -924,7 +924,8 @@ export interface TaskStart {
     | [string, string, string, string, string, string, string]
     | [string, string, string, string, string, string, string, string]
     | [string, string, string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string, string, string];
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string];
   client_request_id?: string | null;
   mode: "default" | "accept_edits" | "sandbox" | "auto";
   task: TaskOrigin;

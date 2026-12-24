@@ -71,6 +71,10 @@ export type TaskVerb =
   | "ask_review"
   | "reviewed"
   | "resume"
+  | "hand_over"
+  | "keep"
+  | "take_over"
+  | "untake"
   | "done"
   | "drop"
   | "reopen"
@@ -2199,9 +2203,11 @@ export interface TeamTask {
         TeamTaskFile,
         TeamTaskFile
       ];
+  handoff: TaskHandoff | null;
   id: string;
   last_at: string | null;
   last_by: string | null;
+  last_from: string | null;
   last_verb: TaskVerb | null;
   number: number;
   offered_by: string | null;
@@ -2237,6 +2243,22 @@ export interface TeamTaskFile {
   added_by: string;
   file: Attachment;
   made_by: "person" | "agent";
+}
+/**
+ * The work on a task handed to a colleague (ADR 0063). Until it is taken the task stays with
+ * who hands it over. The note is their words and their agent's: data for the next one's agent,
+ * never a part of the text that is adopted.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TaskHandoff".
+ */
+export interface TaskHandoff {
+  at: string;
+  by: string;
+  files: number | null;
+  note: string;
+  to: string | null;
+  waits: boolean;
 }
 /**
  * What happened on GitHub that a task was suggested for (ADR 0061).
@@ -3107,6 +3129,8 @@ export interface TaskWatchHook {
  * via the `definition` "TeamTaskAction".
  */
 export interface TeamTaskAction {
+  files?: number | null;
+  note?: string | null;
   shelf?: TaskShelf | null;
   text_version?: number | null;
   to_account?: string | null;

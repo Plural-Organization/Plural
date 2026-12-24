@@ -68,7 +68,7 @@ the public fake only so far:
 
 - A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
   action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,
-  `ask_review`, `reviewed`,
+  `ask_review`, `reviewed`, `hand_over`, `keep`, `take_over`, `untake`,
   `resume`, `done`, `drop`, `reopen`, `move`, `archive`, `restore`. One that does not fit the state is
   `409 bad_state`.
 - `take` names the `text_version` the person read. `409 text_changed` when the title, text or
@@ -83,14 +83,21 @@ the public fake only so far:
   `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
   `counts` are of the whole channel.
 - When a member leaves, what they had taken is open again.
+- `hand_over` (`to_account`, null for whoever takes it first; optional `note` and `files`, how many the work
+  changes) offers a `taken` task or one in `review` with its work (ADR 0063). Only the taker does it, not to
+  themselves (`422 own_work`). `handoff` then holds it with `waits: true` and the task stays theirs. `take` by
+  whom it is for passes the task with its state, branch and pull request; `room_id` is cleared, and `waits`
+  becomes false. `decline`, by the one named, and `keep`, by the taker, end it. `take_over` (`text_version`) is an owner's
+  or an admin's, and clears `handoff`. `untake` undoes one's own `take` or `take_over` when no session came of it:
+  who had it has it again. `last_from` is who the last act took the task from, and null after any other.
 - `ask_review` (`to_account`, null to withdraw) names a colleague as the task's `reviewer`; only the taker
   does it, while the task is in `review`, and not of themselves (`422 own_work`). `reviewed` is that
   colleague's word that they looked; it clears `reviewer`, as leaving `review` does, and approves nothing.
 - `last_verb`, `last_by` and `last_at` say what was last done with a task. An edit, a link and `ask_review`
   change none of them.
 - `GET /v1/tasks/inbox` answers `offered` and `reviews`, at most 100 each, and `news`, at most 20, the latest
-  first, archived channels left out. `offered` waits for the caller's answer and `reviews` for their look.
-  `news` are tasks the caller wrote or took that somebody else took, declined, gave back, sent for review,
+  first, archived channels left out. `offered`, with what is handed to the caller by name, waits for the caller's answer and `reviews` for their look.
+  `news` are tasks the caller wrote or took that somebody else took, took over, declined, gave back, sent for review,
   looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
   that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
   that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
@@ -112,10 +119,10 @@ the public fake only so far:
   channel, or somebody else's), `409 attachment_sent` (already in a message, a page or a task),
   `409 too_many_files`.
 - Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
-  optional `agent`, `relay_on_request`; the apps on this computer only). It fetches the base branch from
+  optional `agent`, `relay_on_request`, `over` to take it over; the apps on this computer only). It fetches the base branch from
   the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and
   starts a private room in it (ADR 0058). Before the hub gave the task nothing is changed; when the room
-  does not start, the task is given back. The answer is the room with `task`, `branch`, `base` and
+  does not start, the task is given back, or goes to who had it. The answer is the room with `task`, `branch`, `base` and
   `continued`. The client then sends `task.start`.
 - Sending its work for review is the daemon's `POST /v1/sessions/{room}/review` (`title`, `text`, `files`;
   the apps on this computer only). `GET` first shows what would go: `commits`, `uncommitted` and `files`,
@@ -124,6 +131,9 @@ the public fake only so far:
   merges the base as the remote has it now, pushes the branch, opens a pull request with `gh` where it is
   signed in, links both to the task and moves it to `review`. `409 conflicts`: nothing was pushed. The
   answer has `task`, `pull_request` and `page`, where one is opened by hand. It may be sent again.
+- Handing it over is the daemon's `POST /v1/sessions/{room}/task-handover` (`note`, `to_account`, `files` as
+  above; the apps on this computer only). It commits and pushes as sending for review does, but does not merge the
+  base, links the branch and sends `hand_over`. The answer has `task`.
 - `GET /v1/sessions/{room}/pull-request` says how that pull request stands, read with the person's `gh`:
   `state`, `head`, `checks` (`none`, `running`, `failed` once none runs, `passed`), `failed`, `remarks`
   (threads and requests for changes that nobody resolved, without those the person answered last), the

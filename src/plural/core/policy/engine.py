@@ -123,6 +123,8 @@ STANDING: Final[Mapping[str, str]] = {
     "skill_install": "later sessions will follow it",
     "task_create": "the whole channel will read it as the host's own",
     "task_attach": "the whole channel will open it as the host's own",
+    "task_hand_over": "the work leaves this computer, and the whole channel will read the note",
+    "task_decline": "the colleague will be told that the host said no",
     "file_send": "the whole channel will open it as the host's own",
 }
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds

@@ -642,3 +642,155 @@ def test_a_suggested_task_is_nobodys_until_somebody_says_yes() -> None:
     task = act(hub, "a_bob", {"id": second.id}, "open").json()
     assert code(act(hub, "a_bob", task, "drop")) == "forbidden"
     assert act(hub, "a_bob", task, "take", text_version=1).json()["taken_by"] == "a_bob"
+
+
+# Handing the work over (ADR 0063)
+
+
+def new(hub: Hub, who: str, channel: str, title: str = "Refunds") -> Any:
+    return add(hub, who, channel, title).json()
+
+
+def did(hub: Hub, who: str, task: Any, verb: str, **extra: object) -> Any:
+    reply = act(hub, who, task, verb, **extra)
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def handed(hub: Hub, channel: str, title: str = "Refunds", *, to: str | None = None) -> Any:
+    """Written by the owner, taken by Bob, pushed, and handed over by him."""
+    task = new(hub, "a_own", channel, title)
+    assert act(hub, "a_bob", task, "take", text_version=1).status_code == 200
+    assert link(hub, "a_bob", task, branch="plural/t1-refunds").status_code == 200
+    return did(
+        hub, "a_bob", task, "hand_over", to_account=to, note="Partial refunds are left", files=2
+    )
+
+
+def test_work_handed_over_stays_with_who_gives_it_until_it_is_taken() -> None:
+    hub, _, channel = org_with_two()
+    task = handed(hub, channel, to="a_own")
+    assert (task["state"], task["taken_by"]) == ("taken", "a_bob")
+    said = {key: task["handoff"][key] for key in ("by", "to", "note", "files", "waits")}
+    assert said == {
+        "by": "a_bob",
+        "to": "a_own",
+        "note": "Partial refunds are left",
+        "files": 2,
+        "waits": True,
+    }
+    assert inbox(hub, "a_own")["offered"] == ["Refunds"]
+    assert page(hub, "a_own", channel)["counts"]["waiting_for_me"] == 1
+    assert link(hub, "a_bob", task, branch="plural/t1-refunds").status_code == 200
+
+    taken = act(hub, "a_own", task, "take", text_version=1).json()
+    assert (taken["state"], taken["taken_by"], taken["last_from"]) == ("taken", "a_own", "a_bob")
+    assert taken["branch"] == "plural/t1-refunds"
+    assert (taken["handoff"]["note"], taken["handoff"]["waits"]) == (
+        "Partial refunds are left",
+        False,
+    )
+    assert link(hub, "a_bob", task, branch="mine").status_code == 403, "one writer"
+    assert inbox(hub, "a_own")["offered"] == []
+    assert inbox(hub, "a_bob")["news"] == ["Refunds"]
+    # The note is about work that was given to her: whoever gets the task free starts without it.
+    assert did(hub, "a_own", task, "give_back")["handoff"] is None
+
+
+def test_who_cannot_take_the_work_leaves_it_where_it_was() -> None:
+    hub, _, channel = org_with_two()
+    task = handed(hub, channel, to="a_own")
+    left = did(hub, "a_own", task, "decline")
+    assert (left["state"], left["taken_by"], left["handoff"]) == ("taken", "a_bob", None)
+    assert inbox(hub, "a_bob")["news"] == ["Refunds"]
+    assert code(act(hub, "a_own", task, "take", text_version=1)) == "already_taken"
+
+    did(hub, "a_bob", task, "hand_over", to_account="a_own")
+    assert did(hub, "a_bob", task, "keep")["handoff"] is None
+    assert code(act(hub, "a_own", task, "take", text_version=1)) == "already_taken"
+    assert code(act(hub, "a_bob", task, "keep")) == "bad_state"
+
+
+def test_work_handed_to_whoever_wants_it_goes_to_the_first() -> None:
+    hub, org, channel = org_with_two()
+    hub.add("a_own", org, "a_cat")
+    task = handed(hub, channel)
+    assert task["handoff"]["to"] is None
+    assert inbox(hub, "a_own")["offered"] == []
+    assert act(hub, "a_own", task, "decline").status_code == 403
+    assert code(act(hub, "a_bob", task, "take", text_version=1)) == "already_taken"
+    replies = [
+        act(hub, "a_own", task, "take", text_version=1),
+        act(hub, "a_cat", task, "take", text_version=1),
+    ]
+    assert sorted(reply.status_code for reply in replies) == [200, 409]
+
+
+def test_work_is_handed_to_a_named_colleague_only() -> None:
+    hub, org, channel = org_with_two()
+    hub.add("a_own", org, "a_cat")
+    task = handed(hub, channel, to="a_own")
+    assert code(act(hub, "a_cat", task, "take", text_version=1)) == "already_taken"
+    assert act(hub, "a_cat", task, "decline").status_code == 403
+    assert act(hub, "a_own", task, "hand_over", to_account=None).status_code == 403
+    assert code(act(hub, "a_bob", task, "hand_over", to_account="a_bob")) == "own_work"
+    assert act(hub, "a_bob", task, "hand_over", to_account="acc_no").status_code == 404
+    assert act(hub, "a_bob", task, "hand_over").status_code == 422, "says to whom"
+    assert act(hub, "a_bob", task, "keep", note="x").status_code == 422
+    edit(hub, "a_own", task, 1, text="Another text")
+    assert code(act(hub, "a_own", task, "take", text_version=1)) == "text_changed"
+
+
+def test_work_in_review_changes_hands_with_its_pull_request() -> None:
+    hub, _, channel = org_with_two()
+    task = in_review(hub, channel)
+    pull = "https://github.com/acme/shop-web/pull/415"
+    link(hub, "a_bob", task, pull_request=pull)
+    did(hub, "a_bob", task, "ask_review", to_account="a_own")
+    did(hub, "a_bob", task, "hand_over", to_account="a_own")
+    taken = act(hub, "a_own", task, "take", text_version=1).json()
+    assert (taken["state"], taken["pull_request"]) == ("review", pull)
+    assert taken["reviewer"] is None, "nobody looks at their own work"
+
+
+def test_an_admin_takes_the_task_of_somebody_who_is_away() -> None:
+    hub, _, channel = org_with_two()
+    task = new(hub, "a_bob", channel)
+    act(hub, "a_bob", task, "take", text_version=1)
+    link(hub, "a_bob", task, branch="plural/t1-refunds")
+    assert act(hub, "a_own", task, "take_over").status_code == 422, "says what was read"
+    taken = did(hub, "a_own", task, "take_over", text_version=1)
+    assert (taken["taken_by"], taken["last_from"]) == ("a_own", "a_bob")
+    assert taken["branch"] == "plural/t1-refunds"
+    assert inbox(hub, "a_bob")["news"] == ["Refunds"]
+    assert code(act(hub, "a_own", task, "take_over", text_version=1)) == "already_taken"
+    assert act(hub, "a_bob", task, "take_over", text_version=1).status_code == 403
+
+
+def test_a_taking_no_session_came_of_is_taken_back() -> None:
+    hub, _, channel = org_with_two()
+    task = handed(hub, channel, to="a_own")
+    act(hub, "a_own", task, "take", text_version=1)
+    assert act(hub, "a_bob", task, "untake").status_code == 403
+    back = did(hub, "a_own", task, "untake")
+    assert (back["taken_by"], back["handoff"]["waits"]) == ("a_bob", True)
+    assert inbox(hub, "a_own")["offered"] == ["Refunds"]
+
+    did(hub, "a_own", task, "take_over", text_version=1)
+    back = did(hub, "a_own", task, "untake")
+    assert (back["taken_by"], back["handoff"]) == ("a_bob", None)
+    assert act(hub, "a_bob", task, "untake").status_code == 409
+
+    free = new(hub, "a_own", channel, "Export")
+    act(hub, "a_own", free, "take", text_version=1)
+    assert did(hub, "a_own", free, "untake")["state"] == "open"
+
+
+def test_who_leaves_is_handed_nothing() -> None:
+    hub, org, channel = org_with_two()
+    task = new(hub, "a_own", channel)
+    act(hub, "a_own", task, "take", text_version=1)
+    did(hub, "a_own", task, "hand_over", to_account="a_bob")
+    assert (hub.remove("a_bob", org, "a_bob")).status_code == 204
+    left = read(hub, "a_own", task)
+    assert (left["taken_by"], left["handoff"]) == ("a_own", None)

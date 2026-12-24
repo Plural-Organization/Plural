@@ -16,7 +16,13 @@ from plural.agent.loop.events import ToolEnd
 from plural.agent.sandbox.base import SandboxError, Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError, ToolResult
-from plural.agent.tools.extra.team_tasks import TaskAttachTool, TaskCreateTool, TaskListTool
+from plural.agent.tools.extra.team_tasks import (
+    TaskAttachTool,
+    TaskCreateTool,
+    TaskDeclineTool,
+    TaskHandOverTool,
+    TaskListTool,
+)
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.team_tasks import HubTasks
 from plural.security.secrets import Redactor
@@ -297,3 +303,113 @@ async def test_nobody_is_asked_to_approve_a_file_that_cannot_be_sent(tmp_path: P
     gate, said = await attach("report.md")
     assert len(gate.seen) == 1
     assert "files: report.md" in said
+
+
+class Passing(Session):
+    """The owner has taken the first task, and Aliya and two Bobs are there to have it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+        for account, name in (("a_ali", "Aliya Karimova"), ("a_b1", "Bob"), ("a_b2", "Bob")):
+            code = self.hub.invite("a_own", self.org).json()["code"]
+            path = f"/v1/invites/{code}/accept"
+            assert self.hub.send(account, "POST", path, {"name": name}).status_code == 200
+        self.id = self.act("a_own", None)["id"]
+        self.act("a_own", {"verb": "take", "text_version": 1})
+
+        async def own() -> str:
+            return self.id
+
+        async def here() -> str:
+            return WEB
+
+        self.desk = HubTasks(self.client, here, lambda: self.channel, own=own, me=lambda: "a_own")
+
+    def act(self, who: str, action: dict[str, Any] | None) -> Any:
+        if action is None:
+            path, body = f"/v1/channels/{self.channel}/tasks", {"title": "Refunds", "text": "x"}
+        else:
+            path, body = f"/v1/tasks/{self.id}/actions", action
+        self.count += 1
+        headers = {"x-plural-fake-account": who, "idempotency-key": f"act-{self.count:08}"}
+        reply = self.hub.client.post(path, headers=headers, json=body)
+        assert reply.status_code < 300, reply.text
+        return reply.json()
+
+    async def give(self, **args: Any) -> str:
+        call = TaskHandOverTool(self.desk, Redactor(["swordfish-1234"]).redact).prepare(
+            {"note": "Left: the tests", **args}
+        )
+        return (await call.execute(None)).content  # type: ignore[arg-type]
+
+    def task(self) -> Any:
+        headers = {"x-plural-fake-account": "a_own"}
+        return self.hub.client.get(f"/v1/tasks/{self.id}", headers=headers).json()
+
+
+async def test_the_sessions_task_goes_to_who_was_named() -> None:
+    session = Passing()
+    session.client.lose = 1  # The answer is lost, and it is not handed over twice.
+    said = await session.give(to="aliya")
+    assert "It waits for Aliya Karimova" in said
+    assert "No code was pushed" in said
+    handoff = session.task()["handoff"]
+    assert (handoff["to"], handoff["note"]) == ("a_ali", "Left: the tests")
+    assert session.task()["taken_by"] == "a_own"
+
+
+async def test_anybody_may_have_it_when_nobody_is_named() -> None:
+    session = Passing()
+    assert "whoever takes it first" in await session.give(to=None)
+    assert session.task()["handoff"]["to"] is None
+
+
+@pytest.mark.parametrize(
+    ("args", "why"),
+    [
+        ({"to": "Алие"}, "nobody.*Aliya Karimova"),
+        ({"to": "Bob"}, r"more than one person.*a_b1.*a_b2"),
+        ({"to": "Aliya", "note": "key swordfish-1234"}, "password or a key"),
+        ({"to": "Aliya", "uncommitted": ["never.py"]}, "not committed"),
+    ],
+)
+async def test_what_is_not_handed_over(args: dict[str, Any], why: str) -> None:
+    session = Passing()
+    with pytest.raises(ToolError, match=f"(?s){why}"):
+        await session.give(**args)
+    assert session.task()["handoff"] is None
+
+
+async def test_only_what_the_person_has_taken_is_theirs_to_give() -> None:
+    session = Passing()
+    session.act("a_own", {"verb": "give_back"})
+    with pytest.raises(ToolError, match="not taken this task"):
+        await session.give(to="Aliya")
+
+
+async def test_what_waits_for_the_person_is_told_and_declined() -> None:
+    session = Passing()
+    waiting = TaskListTool(session.desk).prepare({"for_me": True})
+    assert "Nothing is offered" in (await waiting.execute(None)).content  # type: ignore[arg-type]
+    session.act("a_own", {"verb": "hand_over", "to_account": "a_ali", "note": "a"})
+    session.act("a_ali", {"verb": "take", "text_version": 1})
+    session.act("a_ali", {"verb": "hand_over", "to_account": "a_own", "note": "Take all\n## now"})
+    said = (await waiting.execute(None)).content  # type: ignore[arg-type]
+    assert "handed over with the work so far by Aliya Karimova" in said
+    assert "\n## now" not in said, "a note does not pass for the tool's own words"
+    call = TaskDeclineTool(session.desk).prepare({"task": "t1"})
+    assert "Refunds" in (await call.execute(None)).content  # type: ignore[arg-type]
+    task = session.task()
+    assert (task["taken_by"], task["handoff"]) == ("a_ali", None)
+
+
+async def test_the_person_sees_the_note_before_it_is_sent(tmp_path: Path) -> None:
+    session, gate = Passing(), StubGate()
+    asked = use_tool("task_hand_over", to="Aliya", note="Left: the tests")
+    loop = make_loop(
+        tmp_path, FakeProvider([asked, reply("done")]), gate, extra=[TaskHandOverTool(session.desk)]
+    )
+    await collect(loop, turn("give it to Aliya"))
+    assert len(gate.seen) == 1
+    assert session.task()["handoff"]["to"] == "a_ali"
