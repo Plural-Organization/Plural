@@ -532,3 +532,63 @@ def test_a_link_to_another_repository_is_not_followed() -> None:
 def test_a_log_is_told_without_its_stamps_and_colours() -> None:
     stamped = "2026-12-24T10:00:00.123Z \x1b[31mred\x1b[0m\n2026-12-24T10:00:01Z two\n"
     assert tail(stamped) == "red\ntwo"
+
+
+async def test_events_are_watched_and_github_is_told_with_the_persons_gh(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        path, gh = f"/v1/channels/{at.hub.channel}/watches", at.daemon.git
+        asked = {"repo": REPO, "checks": True}
+        hooks = "repos/acme/shop/hooks"
+        gh.gh = {f"api {hooks}?per_page=100": "[]", "api --method": "{}"}
+        status, saved = await at.daemon.local("PUT", path, asked)
+        assert (status, saved["hook"]) == (200, None), saved
+        watch = saved["watch"]
+        assert (watch["repo"], watch["checks"], watch["issues"]) == (REPO, True, False)
+        assert gh.asked[-1] == ["api", "--method", "POST", hooks, "--input", "-"]
+        made = json.loads(gh.fed[-1])
+        assert (made["name"], made["events"]) == ("web", ["issues", "workflow_run"])
+        secret, url = made["config"]["secret"], made["config"]["url"]
+        assert url.endswith(f"/webhooks/github/{watch['id']}")
+        assert secret not in str(gh.asked), "arguments are read by every program here"
+        assert secret not in str(saved)
+
+        # Asked again it changes the webhook that is there, not one of somebody else's.
+        others = {"id": 1, "config": {"url": "https://ci.example/hook"}}
+        listed = json.dumps([others, {"id": 7, "config": {"url": url}}])
+        gh.gh[f"api {hooks}?per_page=100"] = listed
+        await at.daemon.local("PUT", path, {**asked, "issues": True})
+        assert gh.asked[-1] == ["api", "--method", "PATCH", f"{hooks}/7", "--input", "-"]
+        assert json.loads(gh.fed[-1])["config"]["secret"] == secret
+
+        gone = await at.daemon.local("DELETE", f"{path}/{watch['id']}")
+        assert gone == (200, {"disconnected": True})
+        assert gh.asked[-1] == ["api", "--method", "DELETE", f"{hooks}/7"]
+        assert at.on_hub("GET", path)["items"] == []
+        assert (await at.daemon.local("DELETE", f"{path}/{watch['id']}"))[0] == 404
+
+
+async def test_where_gh_cannot_the_person_gets_what_to_do_by_hand(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        path = f"/v1/channels/{at.hub.channel}/watches"
+        # Not an admin of the repository: GitHub does not even list its webhooks.
+        status, saved = await at.daemon.local("PUT", path, {"repo": REPO, "issues": True})
+        assert status == 200, saved
+        hook = saved["hook"]
+        assert hook["page"] == "https://github.com/acme/shop/settings/hooks/new"
+        assert hook["secret"]
+        assert at.on_hub("GET", path)["items"][0]["id"] == saved["watch"]["id"]
+        gone = await at.daemon.local("DELETE", f"{path}/{saved['watch']['id']}")
+        assert gone == (200, {"disconnected": False})
+
+        # The hub's own refusals come through, and nothing is asked of GitHub.
+        at.daemon.git.asked.clear()
+        other = {"repo": "github.com/acme/other", "checks": True}
+        status, refused = await at.daemon.local("PUT", path, other)
+        assert (status, refused["error"]["code"]) == (422, "unknown_repo")
+        assert at.daemon.git.asked == []
+        assert (await at.daemon.local("PUT", path, {"repo": REPO}))[0] == 400
+        ticket = at.daemon.ticket()
+        status, refused, _ = await at.daemon.call(
+            "PUT", path, origin=WEB, ticket=ticket, body=other
+        )
+        assert (status, refused["error"]["code"]) == (403, "local_only")

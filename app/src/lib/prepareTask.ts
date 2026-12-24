@@ -79,10 +79,10 @@ function taskIn(value: unknown, asked: Pick<Asked, "repo" | "repos">): PreparedT
   return title === "" || text === "" ? null : { title, text, repo };
 }
 
-/** The parts as one task again. An agent that split the work keeps the details in the parts. */
+/** The parts as one task again. An agent that split the work keeps the details in the parts. It may be longer than a task: the form says so. */
 export function joined(task: PreparedTask, parts: readonly PreparedTask[]): PreparedTask {
   const all = parts.map((part, at) => `${at + 1}. ${part.title}${part.repo === task.repo || part.repo === null ? "" : ` (${part.repo})`}\n${part.text}`);
-  return { ...task, text: [task.text, ...all].join("\n\n").slice(0, MAX_TEXT) };
+  return { ...task, text: [task.text, ...all].join("\n\n") };
 }
 
 /** What the agent answered; null when it is not what was asked for. */

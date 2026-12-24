@@ -1,7 +1,7 @@
 // The tasks of a channel (ADR 0057). It opens on what is to do now: offered to this person, at work, next, and in
 // review. What was put by, what is done and the archive are a line each below, and open as lists of their own.
 import type { HubChannel, ProjectRepo, TeamTask } from "@plural/client";
-import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, ListTodoIcon, PlusIcon, SearchIcon, Settings2Icon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, ListTodoIcon, PlusIcon, SearchIcon, Settings2Icon, ZapIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { RoomState } from "~/lib/roomState";
@@ -16,7 +16,8 @@ import { Spinner } from "../../ui/spinner";
 import { ago } from "../ChannelBlock";
 import type { ChatPeople } from "../ChannelChat";
 import { PersonAvatar } from "../people";
-import { addedText, once, personName, Pick, StateMark, taskProblem } from "./parts";
+import { EventsDialog } from "./EventsDialog";
+import { addedText, once, personName, Pick, StateMark, taskProblem, Words } from "./parts";
 import type { PrepareHost } from "./PrepareTask";
 import { ProjectDialog } from "./ProjectDialog";
 import { TaskDialog } from "./TaskDialog";
@@ -48,6 +49,8 @@ export interface RowProps {
   host: TaskHost;
   titleOf: (id: string) => string | undefined;
   onOpen: (task: TeamTask) => void;
+  /** Says yes or no to a suggested one. */
+  onAnswer?: ((task: TeamTask, verb: "open" | "drop") => void) | undefined;
   /** Moves one that was put by to what is next. */
   onNext?: ((task: TeamTask) => void) | undefined;
 }
@@ -75,17 +78,19 @@ function noteOf({ task, people, host, titleOf }: RowProps): string {
 }
 
 export function TaskRow(props: RowProps) {
-  const { task, people, host, onOpen, onNext } = props;
+  const { task, people, host, onOpen, onNext, onAnswer } = props;
   const session = host.sessionOf(task);
   const takes = host.take !== null && may("take", task, people.me, people.manages);
   const mine = task.offered_to === people.me && task.state === "open";
+  // Two buttons leave no room for the title beside them on a phone.
+  const answers = onAnswer !== undefined && task.state === "proposed";
   return (
-    <li className="group/task relative flex items-center gap-3 border-t px-4 py-3 first:border-t-0 hover:bg-muted/40 phone:px-3">
+    <li className={cn("group/task relative flex items-center gap-3 border-t px-4 py-3 first:border-t-0 hover:bg-muted/40 phone:px-3", answers && "phone:flex-wrap phone:gap-y-1")}>
       <StateMark task={task} waiting={task.taken_by === people.me && session?.state === "waiting"} className="mt-0.5 self-start" />
       <div className="min-w-0 flex-1">
         {/* The whole row opens the task; the buttons on it lie above. */}
-        <button type="button" onClick={() => onOpen(task)} className="block max-w-full truncate text-start text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset phone:whitespace-normal">
-          {task.title}
+        <button type="button" onClick={() => onOpen(task)} className="block max-w-full truncate text-start text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset phone:line-clamp-3 phone:whitespace-normal phone:wrap-anywhere">
+          <Words text={task.title} />
         </button>
         <p className="truncate text-xs text-muted-foreground">{noteOf(props)}</p>
       </div>
@@ -100,7 +105,17 @@ export function TaskRow(props: RowProps) {
           <span className="truncate phone:hidden">{task.taken_by === people.me ? t("You") : personName(people, task.taken_by)}</span>
         </span>
       ) : null}
-      <span className="relative z-1 flex shrink-0 items-center justify-end gap-1.5">
+      <span className={cn("relative z-1 flex shrink-0 items-center justify-end gap-1.5", answers && "phone:basis-full")}>
+        {answers && may("drop", task, people.me, people.manages) ? (
+          <Button size="sm" variant="ghost" onClick={() => onAnswer(task, "drop")}>
+            {t("Not needed")}
+          </Button>
+        ) : null}
+        {answers && may("open", task, people.me, people.manages) ? (
+          <Button size="sm" variant="outline" onClick={() => onAnswer(task, "open")}>
+            {t("Accept")}
+          </Button>
+        ) : null}
         {onNext !== undefined && may("move", task, people.me, people.manages) ? (
           <Button size="sm" variant="ghost" className="phone:hidden" onClick={() => onNext(task)}>
             {t("Do it next")}
@@ -140,9 +155,9 @@ export function NowList({ tasks, me, row }: { tasks: readonly TeamTask[]; me: st
       <Section title={t("Offered to you")} tasks={offered} accent row={row} />
       <Section title={t("Waits for your review")} tasks={asked} accent row={row} />
       <Section title={t("In progress")} tasks={working} row={row} />
+      <Section title={t("Suggested")} tasks={proposed} row={row} />
       <Section title={t("Up next")} tasks={next} row={row} />
       <Section title={t("In review")} tasks={review} row={row} />
-      <Section title={t("Suggested by agents")} tasks={proposed} row={row} />
     </>
   );
 }
@@ -237,6 +252,7 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
   const [opened, setOpened] = useState<TeamTask | null>(null);
   const [editing, setEditing] = useState<TeamTask | null>(null);
   const [project, setProject] = useState(false);
+  const [events, setEvents] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // What was just added goes to a list that may be shut: it is said where.
   const [added, setAdded] = useState<TeamTask | null>(null);
@@ -266,7 +282,15 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
     setProblem(null);
     void hub().actOnTask(task.id, { verb: "move", shelf: "now" }, once()).catch((error: unknown) => setProblem(taskProblem(error)));
   };
-  const row = (task: TeamTask, moves = false) => <TaskRow key={task.id} task={task} people={people} host={host} titleOf={titleOf} onOpen={setOpened} onNext={writable && moves && task.shelf === "later" ? next : undefined} />;
+  const [answering, setAnswering] = useState<ReadonlySet<string>>(new Set());
+  const answer = (task: TeamTask, verb: "open" | "drop") => {
+    if (answering.has(task.id)) return;
+    setProblem(null);
+    setAnswering((all) => new Set(all).add(task.id));
+    const settled = () => setAnswering((all) => new Set([...all].filter((id) => id !== task.id)));
+    void hub().actOnTask(task.id, { verb }, once()).catch((error: unknown) => setProblem(taskProblem(error))).finally(settled);
+  };
+  const row = (task: TeamTask, moves = false) => <TaskRow key={task.id} task={task} people={people} host={host} titleOf={titleOf} onOpen={setOpened} onAnswer={writable ? answer : undefined} onNext={writable && moves && task.shelf === "later" ? next : undefined} />;
   const counts = list.counts;
   const none = counts !== null && counts.now + counts.later + counts.done + counts.archived === 0;
   return (
@@ -292,11 +316,16 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
           <ShelfView key={shelf} shelf={shelf} channel={channel.id} at={at} repos={repos} row={row} onBack={() => setShelf(shelf === "archived" ? "later" : null)} onShelf={setShelf} />
         ) : (
           <>
-            <div className="flex items-start gap-3 pb-1">
-              <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-3 pb-1 phone:flex-wrap phone:gap-y-1">
+              <div className="min-w-0 flex-1 phone:basis-full">
                 <h2 className="text-xl font-semibold wrap-anywhere">{channel.goal || t("Tasks")}</h2>
                 <p className="mt-0.5 truncate text-sm text-muted-foreground">{repos.length > 0 ? repos.map((repo) => repoName(repo.id)).join(", ") : people.manages ? t("Name the repositories, so that tasks can be taken.") : t("An admin has not named the repositories yet.")}</p>
               </div>
+              {people.manages && writable && repos.length > 0 ? (
+                <Button size="sm" variant="ghost" className="phone:-ms-2.5" onClick={() => setEvents(true)}>
+                  <ZapIcon /> {t("Events")}
+                </Button>
+              ) : null}
               {people.manages && writable ? (
                 <Button size="sm" variant={repos.length === 0 ? "outline" : "ghost"} onClick={() => setProject(true)}>
                   <Settings2Icon /> {repos.length === 0 ? t("Set up") : t("Goal and repositories")}
@@ -343,6 +372,7 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
       {opened !== null ? <TaskDialog key={opened.id} task={opened} at={at} channel={channel} people={people} host={host} onEdit={(task) => { setOpened(null); setEditing(task); }} onOpenTask={setOpened} onClose={() => setOpened(null)} /> : null}
       {creating ? <TaskForm channel={channel} people={people} task={null} host={host} onSaved={setAdded} onClose={() => onCreating(false)} /> : null}
       {editing !== null ? <TaskForm channel={channel} people={people} task={editing} host={host} onSaved={setOpened} onClose={() => setEditing(null)} /> : null}
+      {events ? <EventsDialog channel={channel} onClose={() => setEvents(false)} /> : null}
       {project ? <ProjectDialog channel={channel} onSaved={host.onProject} onClose={() => setProject(false)} /> : null}
     </div>
   );

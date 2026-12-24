@@ -8,7 +8,7 @@ import { setPreferences, usePreferences } from "~/state/preferences";
 import { remarkPrompt } from "~/state/taskFollow";
 import { usePulls } from "~/state/useTaskFollow";
 import { Button } from "../ui/button";
-import { Switch } from "./CrewTab";
+import { Switch } from "../ui/switch";
 
 export function PullBar({ room, running, onAsk }: { room: string; running: boolean; onAsk: (text: string) => void }) {
   const pull = usePulls()[room];

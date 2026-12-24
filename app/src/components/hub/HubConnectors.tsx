@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
 import { ConfirmDelete } from "../ConfirmDelete";
-import { Switch } from "../details/CrewTab";
+import { Switch } from "../ui/switch";
 import { Mark } from "../details/Mark";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
