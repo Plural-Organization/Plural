@@ -1153,7 +1153,7 @@ class ChannelFileAdd(HubWrite):
 
     attachment: ResourceId
     made_by: Literal["person", "agent"] = "person"
-    # The sender's session it was made in.
+    # The sender's session it was made in; one the hub does not know in this channel is left out.
     room_id: ResourceId | None = None
 
 

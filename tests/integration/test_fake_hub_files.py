@@ -189,9 +189,10 @@ def test_notes_are_closed_by_anyone_and_deleted_by_their_author() -> None:
 def test_a_session_is_named_only_while_it_is_open() -> None:
     hub, _, channel = org_with_two()
     room = f"/v1/channels/{channel}/rooms/r_mine"
-    assert code(add(hub, "a_own", channel, room_id="r_mine")) == "private_room"
     hub.publish("a_own", channel, "r_mine")
-    assert code(add(hub, "a_bob", channel, room_id="r_mine")) == "private_room"
+    made = add(hub, "a_bob", channel, room_id="r_mine").json()["file"]
+    assert made["source"]["kind"] == "added"
+    hub.send("a_bob", "DELETE", f"/v1/files/{made['id']}")
     add(hub, "a_own", channel, room_id="r_mine", made_by="agent")
     (file,) = files(hub, "a_bob", channel)
     assert (file["source"]["kind"], file["source"]["id"]) == ("session", "r_mine")

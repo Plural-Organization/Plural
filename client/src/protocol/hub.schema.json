@@ -475,6 +475,183 @@
       ],
       "type": "object"
     },
+    "ChannelFile": {
+      "description": "A file the whole channel opens. Its id is the id of the attachment it began with, and stays\nwhen a new version comes, so a link to it always leads to the latest.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "open_notes": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "file",
+        "version",
+        "made_by",
+        "source",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at",
+        "open_notes"
+      ],
+      "type": "object"
+    },
+    "ChannelFileAdd": {
+      "additionalProperties": false,
+      "description": "An upload of the sender's to the channel, put nowhere yet.",
+      "properties": {
+        "attachment": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "attachment"
+      ],
+      "type": "object"
+    },
+    "ChannelFileDetail": {
+      "description": "A file with its versions, the latest first, and its notes, the oldest first.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/ChannelFile"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/FileNote"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "versions": {
+          "items": {
+            "$ref": "#/$defs/FileVersion"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file",
+        "versions",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "ChannelFilePage": {
+      "description": "The latest changed first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChannelFile"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
     "ChannelPage": {
       "properties": {
         "items": {
@@ -2315,6 +2492,352 @@
       ],
       "type": "string"
     },
+    "FileEvent": {
+      "description": "A file of a channel added, with a new version, or with other notes (ADR 0062). A file that\ncame with a message, a page or a task is told of by their own events.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/ChannelFile"
+        },
+        "kind": {
+          "const": "file",
+          "default": "file",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "file"
+      ],
+      "type": "object"
+    },
+    "FileNote": {
+      "description": "What somebody says about a file, or about a place in it: the words quoted, or a point.",
+      "properties": {
+        "author": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "body": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotePoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_in": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "body",
+        "quote",
+        "point",
+        "author",
+        "created_at",
+        "resolved_at",
+        "resolved_by",
+        "resolved_in"
+      ],
+      "type": "object"
+    },
+    "FileNoteCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotePoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "body"
+      ],
+      "type": "object"
+    },
+    "FileNoteUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "resolved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "resolved"
+      ],
+      "type": "object"
+    },
+    "FileSource": {
+      "description": "Where a file came from: a message, a task, a page of the context, a session colleagues may\nsee, or somebody who added it to the list.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "chat",
+            "task",
+            "page",
+            "session",
+            "added"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "title",
+        "topic_id"
+      ],
+      "type": "object"
+    },
+    "FileVersion": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "number",
+        "file",
+        "made_by",
+        "by",
+        "at",
+        "room_id"
+      ],
+      "type": "object"
+    },
+    "FileVersionAdd": {
+      "additionalProperties": false,
+      "description": "`base_version` is the version it was made from. The hub refuses it when somebody added\nanother meanwhile, so nobody's version is passed over.",
+      "properties": {
+        "attachment": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "base_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "resolves": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "attachment",
+        "base_version"
+      ],
+      "type": "object"
+    },
     "Ground": {
       "description": "What one of Plural's answers rests on: a message of the chat, a context page, a connector\ncall, or a room or person it asked.",
       "properties": {
@@ -2373,6 +2896,7 @@
                 "connector_consent": "#/$defs/ConnectorConsentEvent",
                 "context": "#/$defs/ContextEvent",
                 "conversation": "#/$defs/ConversationEvent",
+                "file": "#/$defs/FileEvent",
                 "inbox": "#/$defs/InboxEvent",
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
@@ -2421,6 +2945,9 @@
               },
               {
                 "$ref": "#/$defs/TaskEvent"
+              },
+              {
+                "$ref": "#/$defs/FileEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -3380,6 +3907,26 @@
       "required": [
         "items",
         "before"
+      ],
+      "type": "object"
+    },
+    "NotePoint": {
+      "description": "A place in a picture, as parts of its width and height.",
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
       ],
       "type": "object"
     },
@@ -4575,7 +5122,7 @@
       "type": "object"
     },
     "RemovedEvent": {
-      "description": "Something deleted for good: a topic with its messages, or a page of the context.",
+      "description": "Something deleted for good: a topic with its messages, a page of the context, or a file.",
       "properties": {
         "channel_id": {
           "anyOf": [
@@ -4605,7 +5152,8 @@
         "what": {
           "enum": [
             "topic",
-            "context"
+            "context",
+            "file"
           ],
           "type": "string"
         }
@@ -6563,6 +7111,15 @@
     "channel_create": {
       "$ref": "#/$defs/ChannelCreate"
     },
+    "channel_file_add": {
+      "$ref": "#/$defs/ChannelFileAdd"
+    },
+    "channel_file_detail": {
+      "$ref": "#/$defs/ChannelFileDetail"
+    },
+    "channel_file_page": {
+      "$ref": "#/$defs/ChannelFilePage"
+    },
     "channel_page": {
       "$ref": "#/$defs/ChannelPage"
     },
@@ -6640,6 +7197,15 @@
     },
     "conversation_page": {
       "$ref": "#/$defs/ConversationPage"
+    },
+    "file_note_create": {
+      "$ref": "#/$defs/FileNoteCreate"
+    },
+    "file_note_update": {
+      "$ref": "#/$defs/FileNoteUpdate"
+    },
+    "file_version_add": {
+      "$ref": "#/$defs/FileVersionAdd"
     },
     "ground": {
       "$ref": "#/$defs/Ground"
@@ -6931,7 +7497,13 @@
     "team_task_links",
     "team_task_action",
     "team_task_page",
-    "team_task_inbox"
+    "team_task_inbox",
+    "channel_file_page",
+    "channel_file_detail",
+    "channel_file_add",
+    "file_version_add",
+    "file_note_create",
+    "file_note_update"
   ],
   "type": "object"
 }

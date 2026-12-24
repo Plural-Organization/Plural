@@ -203,12 +203,16 @@ class Files:
             raise _error(422, "bad_attachment", "a voice message is not a file")
         if self.hub.chat.opened(asked.attachment):
             raise _error(409, "attachment_sent", "that attachment is used already")
-        if asked.room_id is not None:
-            room = self.hub.rooms.get(asked.room_id)
-            if room is None or room.channel_id != channel.id or room.owner_account_id != account:
-                raise _error(422, "private_room", "name your own session in this channel")
+        room = self.hub.rooms.get(asked.room_id or "")
+        own = (
+            room is not None and room.channel_id == channel.id and room.owner_account_id == account
+        )
         return _Version(
-            asked.attachment, asked.made_by, account, self.hub.clock(), room=asked.room_id
+            asked.attachment,
+            asked.made_by,
+            account,
+            self.hub.clock(),
+            room=asked.room_id if own else None,
         )
 
     # -- routes ----------------------------------------------------------------------------------

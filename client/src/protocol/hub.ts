@@ -172,6 +172,9 @@ export interface HubSchema {
   channel: Channel;
   channel_connectors: ChannelConnectors;
   channel_create: ChannelCreate;
+  channel_file_add: ChannelFileAdd;
+  channel_file_detail: ChannelFileDetail;
+  channel_file_page: ChannelFilePage;
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
   chat_message: ChatMessage;
@@ -198,6 +201,9 @@ export interface HubSchema {
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
+  file_note_create: FileNoteCreate;
+  file_note_update: FileNoteUpdate;
+  file_version_add: FileVersionAdd;
   ground: Ground;
   hub_event_page: HubEventPage;
   hub_skill: HubSkill;
@@ -360,6 +366,121 @@ export interface ChannelConnectors {
 export interface ChannelCreate {
   description?: string | null;
   name: string;
+}
+/**
+ * An upload of the sender's to the channel, put nowhere yet.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelFileAdd".
+ */
+export interface ChannelFileAdd {
+  attachment: string;
+  made_by?: "person" | "agent";
+  room_id?: string | null;
+}
+/**
+ * A file with its versions, the latest first, and its notes, the oldest first.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelFileDetail".
+ */
+export interface ChannelFileDetail {
+  file: ChannelFile;
+  /**
+   * @maxItems 200
+   */
+  notes: FileNote[];
+  /**
+   * @maxItems 100
+   */
+  versions: FileVersion[];
+}
+/**
+ * A file the whole channel opens. Its id is the id of the attachment it began with, and stays
+ * when a new version comes, so a link to it always leads to the latest.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelFile".
+ */
+export interface ChannelFile {
+  channel_id: string;
+  created_at: string;
+  created_by: string;
+  file: Attachment;
+  id: string;
+  made_by: "person" | "agent";
+  open_notes: number;
+  organization_id: string;
+  source: FileSource;
+  updated_at: string;
+  updated_by: string;
+  version: number;
+}
+/**
+ * Where a file came from: a message, a task, a page of the context, a session colleagues may
+ * see, or somebody who added it to the list.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileSource".
+ */
+export interface FileSource {
+  id: string | null;
+  kind: "chat" | "task" | "page" | "session" | "added";
+  title: string | null;
+  topic_id: string | null;
+}
+/**
+ * What somebody says about a file, or about a place in it: the words quoted, or a point.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileNote".
+ */
+export interface FileNote {
+  author: string;
+  body: string;
+  created_at: string;
+  id: string;
+  point: NotePoint | null;
+  quote: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolved_in: number | null;
+  version: number;
+}
+/**
+ * A place in a picture, as parts of its width and height.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "NotePoint".
+ */
+export interface NotePoint {
+  x: number;
+  y: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileVersion".
+ */
+export interface FileVersion {
+  at: string;
+  by: string;
+  file: Attachment;
+  made_by: "person" | "agent";
+  number: number;
+  room_id: string | null;
+}
+/**
+ * The latest changed first.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelFilePage".
+ */
+export interface ChannelFilePage {
+  /**
+   * @maxItems 100
+   */
+  items: ChannelFile[];
+  next_cursor: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1653,6 +1774,40 @@ export interface ConversationPage {
   items: Conversation[];
 }
 /**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileNoteCreate".
+ */
+export interface FileNoteCreate {
+  body: string;
+  point?: NotePoint | null;
+  quote?: string | null;
+  version: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileNoteUpdate".
+ */
+export interface FileNoteUpdate {
+  resolved: boolean;
+}
+/**
+ * `base_version` is the version it was made from. The hub refuses it when somebody added
+ * another meanwhile, so nobody's version is passed over.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileVersionAdd".
+ */
+export interface FileVersionAdd {
+  attachment: string;
+  base_version: number;
+  made_by?: "person" | "agent";
+  /**
+   * @maxItems 200
+   */
+  resolves?: string[];
+  room_id?: string | null;
+}
+/**
  * What happened in an organization after `after`. The hub holds the request open until
  * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
  * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
@@ -1682,6 +1837,7 @@ export interface HubEventPage {
     | ConnectorConsentEvent
     | InboxEvent
     | TaskEvent
+    | FileEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -2078,7 +2234,18 @@ export interface TeamTaskFile {
   made_by: "person" | "agent";
 }
 /**
- * Something deleted for good: a topic with its messages, or a page of the context.
+ * A file of a channel added, with a new version, or with other notes (ADR 0062). A file that
+ * came with a message, a page or a task is told of by their own events.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "FileEvent".
+ */
+export interface FileEvent {
+  file: ChannelFile;
+  kind: "file";
+}
+/**
+ * Something deleted for good: a topic with its messages, a page of the context, or a file.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RemovedEvent".
@@ -2087,7 +2254,7 @@ export interface RemovedEvent {
   channel_id: string | null;
   id: string;
   kind: "removed";
-  what: "topic" | "context";
+  what: "topic" | "context" | "file";
 }
 /**
  * A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,

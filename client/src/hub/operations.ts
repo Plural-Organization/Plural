@@ -1,4 +1,6 @@
 import type {
+  ChannelFileDetail,
+  ChannelFilePage,
   BillingInterval,
   BillingLink,
   BillingRole,
@@ -317,6 +319,32 @@ export interface TaskQuery {
   repo?: string;
   cursor?: string;
   limit?: number;
+}
+
+/** Which files of a channel, the latest changed first. */
+export interface FileQuery {
+  madeBy?: "person" | "agent";
+  /** Words of the name. */
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+/** An upload to the file's channel, put nowhere yet. */
+export interface NewFileVersion {
+  attachment: string;
+  /** The version it was made from; the hub refuses when it is no longer the last. */
+  baseVersion: number;
+  /** The open notes it answers. */
+  resolves?: string[];
+}
+
+/** What to say about a file: about words of it, a point of a picture (0 to 1), or all of it. */
+export interface NewFileNote {
+  version: number;
+  body: string;
+  quote?: string;
+  point?: { x: number; y: number };
 }
 
 /** What a person does with a task. `take` names the version of the text they read. */
@@ -854,8 +882,9 @@ export function createHub(transport: HubTransport) {
       });
     },
 
-    attachment(id: string): Promise<AttachmentData> {
-      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}` });
+    /** `latest` gives the last version of the file it is of (ADR 0062); a message shows what was sent. */
+    attachment(id: string, latest = false): Promise<AttachmentData> {
+      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}${latest ? "?latest=1" : ""}` });
     },
 
     /**
@@ -1092,6 +1121,62 @@ export function createHub(transport: HubTransport) {
         body: taskAction(choice),
         idempotencyKey,
       });
+    },
+
+    // -- Files of a channel (ADR 0062) ----------------------------------------------------------------
+
+    /** What came with messages, tasks and pages, and what was added; null from a hub that has no files. */
+    async files(channel: string, asked: FileQuery = {}): Promise<ChannelFilePage | null> {
+      const params = new URLSearchParams();
+      if (asked.query) params.set("q", asked.query);
+      if (asked.madeBy) params.set("made_by", asked.madeBy);
+      if (asked.cursor) params.set("cursor", asked.cursor);
+      params.set("limit", String(asked.limit ?? 50));
+      try {
+        return await answer<ChannelFilePage>(transport, { method: "GET", path: `/v1/channels/${part(channel)}/files?${params}` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    file(file: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "GET", path: `/v1/files/${part(file)}` });
+    },
+
+    /** Puts an upload among the channel's files. The same one twice is there once. */
+    addFile(channel: string, attachment: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/files`, body: { attachment } });
+    },
+
+    addFileVersion(file: string, version: NewFileVersion): Promise<ChannelFileDetail> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/files/${part(file)}/versions`,
+        body: { attachment: version.attachment, base_version: version.baseVersion, ...(version.resolves?.length ? { resolves: version.resolves } : {}) },
+      });
+    },
+
+    /** For good, with its versions: who added it or an admin, and only when no message, page or task has it. */
+    deleteFile(file: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/files/${part(file)}` });
+    },
+
+    addFileNote(file: string, note: NewFileNote, idempotencyKey: string): Promise<ChannelFileDetail> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/files/${part(file)}/notes`,
+        body: { version: note.version, body: note.body, ...(note.quote ? { quote: note.quote } : {}), ...(note.point ? { point: note.point } : {}) },
+        idempotencyKey,
+      });
+    },
+
+    resolveFileNote(file: string, note: string, resolved: boolean): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "PATCH", path: `/v1/files/${part(file)}/notes/${part(note)}`, body: { resolved } });
+    },
+
+    deleteFileNote(file: string, note: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "DELETE", path: `/v1/files/${part(file)}/notes/${part(note)}` });
     },
   };
 }
