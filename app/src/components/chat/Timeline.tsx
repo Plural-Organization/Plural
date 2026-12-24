@@ -774,7 +774,7 @@ function Diff({ text }: { text: string }) {
 
 const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   const tone = item.tone;
-  const text = heard(item.text);
+  const text = item.code === "cut" ? t("The agent stopped before it finished this answer.") : heard(item.text);
   const Icon = tone === "danger" ? AlertTriangleIcon : tone === "warn" ? AlertTriangleIcon : tone === "ok" ? CheckIcon : InfoIcon;
   const long = text.includes("\n");
   return (

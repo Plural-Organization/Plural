@@ -1,8 +1,9 @@
 // The AI the agent runs on, set up through the daemon the same way the web page does it (ADR 0022). The
 // screens ask for a step and get what they showed before: whether it worked, and a sentence to show.
-import { choiceFor, DaemonError, daemonMessage, type AgentCatalog, type AgentProvider } from "@plural/client";
+import { choiceFor, type AgentCatalog, type AgentProvider } from "@plural/client";
 import { t } from "~/i18n";
 import { heard } from "~/i18n/heard";
+import { serverAddress, type Draft } from "~/lib/ownServer";
 import { daemon, reason, shell, type StepResult } from "~/platform";
 
 async function step(work: () => Promise<string>): Promise<StepResult> {
@@ -13,10 +14,15 @@ async function step(work: () => Promise<string>): Promise<StepResult> {
   }
 }
 
-// The provider's last choice, or what is set now when it is this provider, with the model the person picked.
-function choice(catalog: AgentCatalog, provider: AgentProvider, model: string | null) {
+// The provider's last choice, or what is set now when it is this provider, with what the person picked.
+function choice(catalog: AgentCatalog, provider: AgentProvider, picked: Partial<Draft>) {
   const base = choiceFor(provider, catalog.current);
-  return model === null || model === "" ? base : { ...base, model };
+  return {
+    ...base,
+    ...(picked.model?.trim() ? { model: picked.model.trim() } : null),
+    ...(provider.editableUrl && picked.baseUrl !== undefined ? { baseUrl: serverAddress(picked.baseUrl) } : null),
+    ...(provider.contextWindow && picked.contextWindow !== undefined ? { contextWindow: picked.contextWindow.trim() } : null),
+  };
 }
 
 /** What a terminal runs to sign this agent in, or null when the daemon on that computer cannot:
@@ -34,9 +40,14 @@ export const agent = {
       await daemon().saveKey(provider, key.trim());
       return "";
     }),
-  use: (catalog: AgentCatalog, provider: AgentProvider, model: string | null) =>
+  forgetKey: (provider: string) =>
     step(async () => {
-      const chosen = choice(catalog, provider, model);
+      await daemon().forgetKey(provider);
+      return t("Key removed.");
+    }),
+  use: (catalog: AgentCatalog, provider: AgentProvider, picked: Partial<Draft>) =>
+    step(async () => {
+      const chosen = choice(catalog, provider, picked);
       await daemon().saveAgent(chosen);
       try {
         shell().agentConfigured(provider.id, chosen.model);
@@ -46,7 +57,7 @@ export const agent = {
       return "";
     }),
   /** With `key`, that key is tried without being saved. */
-  test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null, key = "") => step(async () => `${provider.id} ${heard((await daemon().testAgent(choice(catalog, provider, model), key.trim())).message)}`),
+  test: (catalog: AgentCatalog, provider: AgentProvider, picked: Partial<Draft>, key = "") => step(async () => `${provider.id} ${heard((await daemon().testAgent(choice(catalog, provider, picked), key.trim())).message)}`),
   /** A command line agent the daemon lists (`claude`, `gemini`). */
   install: (tool: string) =>
     step(async () => {

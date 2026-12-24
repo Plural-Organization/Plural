@@ -29,3 +29,23 @@ test("after a break an answer in progress is shown as the host has it, and goes 
   feed = hear(feed, { type: "message.delta", message_id: "m_1", text: "and migrate.", thinking: false });
   expect(feed.items).toMatchObject([{ id: "m_1", text: "first drain, then back up, and migrate.", streaming: true }]);
 });
+
+describe("an answer the host did not finish", () => {
+  const entry = (id: string, kind: "prompt" | "assistant", text: string) => ({ id, kind, author_id: null, text, tool: null, ok: null, output: "", via: null, display: null, attachments: [] });
+  const opened = (given: Partial<SessionState>, streaming: Record<string, string> = {}) => {
+    const projection = new Projection();
+    projection.load({ ...emptyState(), ...given }, {}, []);
+    return absorb(emptyFeed(), { type: "session.snapshot", state: projection.state, streaming, typing: [] } as Event, projection).items.filter((item) => item.kind === "notice");
+  };
+  const asked = entry("p_1", "prompt", "explain it");
+
+  test("is said to be cut when the session is opened again", () => {
+    expect(opened({ transcript: [asked] })).toMatchObject([{ code: "cut" }]);
+  });
+
+  test("is not said of one that is there, or still being written", () => {
+    expect(opened({ transcript: [asked, entry("m_1", "assistant", "done")] })).toEqual([]);
+    expect(opened({ transcript: [asked], run: { id: "r_1", prompt_id: "p_1", provenance: {} } as unknown as SessionState["run"] })).toEqual([]);
+    expect(opened({ transcript: [asked] }, { m_1: "half" })).toEqual([]);
+  });
+});

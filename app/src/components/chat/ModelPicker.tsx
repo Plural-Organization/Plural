@@ -4,6 +4,7 @@ import { CheckIcon, ChevronDownIcon, GaugeIcon, Settings2Icon } from "lucide-rea
 import { useState } from "react";
 import { t } from "~/i18n";
 import { EFFORTS, parseAgent } from "~/lib/agentLabel";
+import { draftOf, isComplete } from "~/lib/ownServer";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Tip } from "../ui/tip";
@@ -24,7 +25,7 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
   const setup = useSetupContext();
   const [busy, setBusy] = useState(false);
   const now = parseAgent(agent);
-  const presets = (setup?.catalog?.presets ?? []).filter((preset) => preset.readiness.state === "ready" && preset.id !== "demo");
+  const presets = (setup?.catalog?.presets ?? []).filter((preset) => preset.readiness.state === "ready" && preset.id !== "demo" && isComplete(preset, draftOf(preset)));
   const current = setup?.catalog?.presets.find((preset) => preset.label === now.label) ?? null;
 
   const efforts = current?.efforts ?? [];
