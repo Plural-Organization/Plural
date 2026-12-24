@@ -400,7 +400,7 @@ class PreviewOpened(TransientEvent):
 
 
 class AppAsked(TransientEvent):
-    """The agent asks the host's own app to open a part of itself (ADR 0063), sent only to the
+    """The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the
     host. It is not logged, and changes nothing by itself."""
 
     type: Literal["app.asked"] = "app.asked"

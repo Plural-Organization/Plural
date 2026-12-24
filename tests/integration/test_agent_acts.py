@@ -1,5 +1,5 @@
 """What a person does in a channel and their inbox, done by asking the agent, against the public
-fake hub (ADR 0063)."""
+fake hub (ADR 0064)."""
 
 from pathlib import Path
 from typing import Any

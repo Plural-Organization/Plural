@@ -606,7 +606,7 @@ async def _assemble(
     tools.register(FileSendTool(team_files, redactor.redact), exposure=near)
     tools.register(FileListTool(team_files), exposure=Exposure.DEFERRED)
     tools.register(FileSaveTool(team_files), exposure=Exposure.DEFERRED)
-    # What else a person does in Plural, by asking for it in their own words (ADR 0063).
+    # What else a person does in Plural, by asking for it in their own words (ADR 0064).
     team_acts = HubActs(hub_client, lambda: _repo_id(workspace.root), own=lambda: _task_of(store))
     window = AppWindow(inbox, team_acts, workspace, lambda: _task_of(store))
     tools.register(OpenInPluralTool(window))

@@ -104,7 +104,7 @@ export type BriefingSharing = "off" | "ask" | "team";
  */
 export type DequeueReason = "delivered" | "cancelled" | "dropped";
 /**
- * A part of the app the agent opens for the host (ADR 0063).
+ * A part of the app the agent opens for the host (ADR 0064).
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AppPlace".
@@ -977,7 +977,7 @@ export interface PreviewOpened {
   type: "preview.opened";
 }
 /**
- * The agent asks the host's own app to open a part of itself (ADR 0063), sent only to the
+ * The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the
  * host. It is not logged, and changes nothing by itself.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema

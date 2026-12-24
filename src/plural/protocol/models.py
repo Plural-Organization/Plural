@@ -581,7 +581,7 @@ class BoardView(Model):
 
 
 class AppPlace(StrEnum):
-    """A part of the app the agent opens for the host (ADR 0063)."""
+    """A part of the app the agent opens for the host (ADR 0064)."""
 
     TERMINAL = "terminal"
     PREVIEW = "preview"

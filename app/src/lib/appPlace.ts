@@ -1,4 +1,4 @@
-// What the agent asked this app to open (`open_in_plural`, ADR 0063): which part of the app shows it, and until when.
+// What the agent asked this app to open (`open_in_plural`, ADR 0064): which part of the app shows it, and until when.
 import type { AppAsked } from "@plural/client";
 import type { PanelTab } from "~/lib/panel";
 

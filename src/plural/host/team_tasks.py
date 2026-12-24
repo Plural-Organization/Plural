@@ -170,9 +170,11 @@ class HubTasks(HubChannels):
         )
 
     async def _person(self, place: Place, name: str) -> str:
-        return await self._member(place.channel.organization_id, name, place.organization)
+        return await self._account_named(place.channel.organization_id, name, place.organization)
 
-    async def _member(self, organization: str, name: str, called: str = "the organization") -> str:
+    async def _account_named(
+        self, organization: str, name: str, called: str = "the organization"
+    ) -> str:
         wanted = name.strip().removeprefix("@")
         path = f"/v1/orgs/{organization}/members"
         found = {

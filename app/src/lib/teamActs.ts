@@ -1,5 +1,5 @@
 // What the agent's `task_change`, `file_note`, `channel_send` and `inbox_answer` ask to do in the person's name
-// (ADR 0063), read from the call's arguments. What a number or an id stands for is read from what earlier calls of
+// (ADR 0064), read from the call's arguments. What a number or an id stands for is read from what earlier calls of
 // the session showed (plural/agent/tools/extra/team_tasks.py, team_files.py, own_inbox.py).
 import type { FeedItem, ToolCallView } from "@plural/client";
 import { FILE_SCHEME, namedFiles } from "~/lib/files";

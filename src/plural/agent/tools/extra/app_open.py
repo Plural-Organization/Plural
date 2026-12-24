@@ -1,4 +1,4 @@
-"""`open_in_plural`: the agent opens a part of the app in the host's own window (ADR 0063).
+"""`open_in_plural`: the agent opens a part of the app in the host's own window (ADR 0064).
 
 It only shows. What the person does there, such as taking a task, sending work for review or letting
 somebody in, stays their own click, so it asks nobody. Only a run the host started may use it: a

@@ -1,4 +1,4 @@
-"""The inbox of the signed-in person, for their own agent (ADR 0063)."""
+"""The inbox of the signed-in person, for their own agent (ADR 0064)."""
 
 import uuid
 from collections.abc import Callable, Sequence

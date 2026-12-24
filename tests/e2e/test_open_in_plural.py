@@ -1,4 +1,4 @@
-"""`open_in_plural`: the agent opens a part of the host's app, and only the host's (ADR 0063)."""
+"""`open_in_plural`: the agent opens a part of the host's app, and only the host's (ADR 0064)."""
 
 from pathlib import Path
 

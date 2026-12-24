@@ -14,7 +14,7 @@ import { usePulls } from "~/state/useTaskFollow";
 import { PullBar } from "./PullBar";
 import { SendForReview } from "./SendForReview";
 
-/** The agent was asked to send the work for review (ADR 0063): the window opens as if its button was pressed. */
+/** The agent was asked to send the work for review (ADR 0064): the window opens as if its button was pressed. */
 export const ReviewAsked = createContext<{ asked: boolean; onOpened: () => void }>({ asked: false, onOpened: () => undefined });
 
 /** Nothing in it that the base does not have, as far as git knows. */

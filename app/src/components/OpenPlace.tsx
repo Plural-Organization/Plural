@@ -1,4 +1,4 @@
-// The way from a session to the parts of the app outside it, for what its agent was asked to open (ADR 0063).
+// The way from a session to the parts of the app outside it, for what its agent was asked to open (ADR 0064).
 import { createContext } from "react";
 import type { OutsidePlace } from "~/lib/appPlace";
 

@@ -1,5 +1,5 @@
 """`task_change`, `file_note` and `channel_send`: what a person does in a channel, done by asking
-their agent (ADR 0063).
+their agent (ADR 0064).
 
 Each goes out in their name to everybody in the channel, so they confirm each one, in every mode.
 """

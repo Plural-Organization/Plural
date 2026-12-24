@@ -830,7 +830,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     openDiff(null, null);
     setDiffTarget({ repo: changes?.active?.path ?? "", file: null, commit: null, told: true });
   };
-  // What the agent was asked to open (ADR 0063). It waits until this session is on screen, and not for long.
+  // What the agent was asked to open (ADR 0064). It waits until this session is on screen, and not for long.
   const goTo = useContext(OpenPlace);
   const [inviting, setInviting] = useState(false);
   const [reviewAsked, setReviewAsked] = useState(false);

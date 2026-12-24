@@ -1,4 +1,4 @@
-"""The agent's way to the host's own window (ADR 0063): what it asks to open is looked up here and
+"""The agent's way to the host's own window (ADR 0064): what it asks to open is looked up here and
 sent by the session to the host's apps alone."""
 
 import asyncio

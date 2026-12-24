@@ -796,7 +796,7 @@ export function App() {
     () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null, taskOf: (room) => (hosted.find((entry) => entry.room === room) ?? sessions.find((entry) => entry.room === room))?.worktree?.task ?? null }),
     [who, versionsAt, sharedRooms, hosted, sessions],
   );
-  // What a session's agent was asked to open outside the session (ADR 0063).
+  // What a session's agent was asked to open outside the session (ADR 0064).
   const showOutside = (place: OutsidePlace, target: string | null, organization: string | null) => {
     if (place === "settings") return setSettings("general");
     if (place === "inbox") return openWork();

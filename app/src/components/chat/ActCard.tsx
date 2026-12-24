@@ -1,4 +1,4 @@
-// What an agent is about to do in the person's name in a channel or their inbox (ADR 0063): every word that goes
+// What an agent is about to do in the person's name in a channel or their inbox (ADR 0064): every word that goes
 // out, and whom it goes to.
 import type { FeedItem } from "@plural/client";
 import { InboxIcon, ListTodoIcon, MessageSquareIcon, MessageSquareQuoteIcon } from "lucide-react";

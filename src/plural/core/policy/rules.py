@@ -85,7 +85,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "file_read": {"*": "allow"},
         "file_save": {"*": "ask"},
         "file_send": {"*": "ask"},
-        # What a person does in a channel or their inbox, done by asking the agent (ADR 0063): what
+        # What a person does in a channel or their inbox, done by asking the agent (ADR 0064): what
         # others see is read by the host first; opening a window changes nothing.
         "task_change": {"*": "ask"},
         "file_note": {"*": "ask"},

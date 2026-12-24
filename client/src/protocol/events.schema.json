@@ -239,7 +239,7 @@
       "type": "object"
     },
     "AppAsked": {
-      "description": "The agent asks the host's own app to open a part of itself (ADR 0063), sent only to the\nhost. It is not logged, and changes nothing by itself.",
+      "description": "The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the\nhost. It is not logged, and changes nothing by itself.",
       "properties": {
         "organization": {
           "anyOf": [
@@ -281,7 +281,7 @@
       "type": "object"
     },
     "AppPlace": {
-      "description": "A part of the app the agent opens for the host (ADR 0063).",
+      "description": "A part of the app the agent opens for the host (ADR 0064).",
       "enum": [
         "terminal",
         "preview",

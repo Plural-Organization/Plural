@@ -1,4 +1,4 @@
-"""`inbox_list` and `inbox_answer`: the person's own inbox, by asking their agent (ADR 0063).
+"""`inbox_list` and `inbox_answer`: the person's own inbox, by asking their agent (ADR 0064).
 
 It is theirs alone, and what the agent reads is read by everybody in the session. So only a run the
 host started may use it, and it is not read out while somebody else is in the session.
