@@ -560,6 +560,13 @@ class Operations:
         except SessionBusy as error:
             raise _busy() from error
 
+    async def task_worktree(self, room: str) -> Worktree:
+        """The worktree of a session that was started for a task of a team."""
+        worktree = await self._worktree(room)
+        if not worktree.task:
+            raise Problem(409, "no_task", "this session was not started for a task of the team")
+        return worktree
+
     async def _worktree(self, room: str) -> Worktree:
         worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
         if worktree is None or worktree.discarded:

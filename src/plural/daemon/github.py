@@ -1,4 +1,5 @@
-"""Cloning a GitHub repository onto this computer, to open it as a project.
+"""GitHub as the person's own `gh` and git reach it: cloning a repository onto this computer to
+open it as a project, and opening a pull request for a task that is sent for review.
 
 Only GitHub, only `owner/name`: whatever the person typed is read down to those two names and the
 URL is built here, so nothing they typed reaches git as an argument of its own. The list of their
@@ -13,6 +14,7 @@ import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Final
+from urllib.parse import quote
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -41,6 +43,11 @@ class Repo(BaseModel):
     updatedAt: str = ""  # noqa: N815
 
 
+class _PullRequest(BaseModel):
+    url: str
+
+
+_OPEN: Final = TypeAdapter(list[_PullRequest])
 _LISTED: Final = TypeAdapter(list[Repo])
 Runner = Callable[[list[str], dict[str, str], float], Awaitable[tuple[int, str, str]]]
 
@@ -126,6 +133,31 @@ class GitHub:
                 continue
         newest = sorted(repos.values(), key=lambda repo: repo.updatedAt, reverse=True)
         return {"gh": True, "signed_in": True, "repos": [repo.model_dump() for repo in newest]}
+
+    async def signed_in(self) -> bool:
+        status = await self._gh("auth", "status", "--hostname", "github.com")
+        return status is not None and status[0] == 0
+
+    async def pull_request(
+        self, repo: str, *, branch: str, base: str, title: str, text: str
+    ) -> tuple[str | None, str]:
+        """The open pull request of a branch that was pushed, opened now if there is none, and the
+        page to open one by hand where `gh` cannot."""
+        page = f"https://github.com/{repo}/compare/{quote(base)}...{quote(branch)}?expand=1"
+        there = ("--repo", repo, "--head", branch, "--state", "open", "--json", "url")
+        found = await self._gh("pr", "list", *there, "--base", base)
+        if found is None or found[0] != 0:
+            return None, page
+        try:
+            if already := _OPEN.validate_json(found[1]):
+                return already[0].url, page
+        except ValidationError:
+            return None, page
+        # Each value is joined to its option: a title that begins with a dash is still a title.
+        asked = (f"--title={title}", f"--body={text}", f"--head={branch}", f"--base={base}")
+        made = await self._gh("pr", "create", "--repo", repo, *asked)
+        url = made[1].strip().splitlines()[-1:] if made is not None and made[0] == 0 else []
+        return (url[0] if url and url[0].startswith("https://") else None), page
 
     async def _origin(self, folder: Path) -> str | None:
         """The repository a folder is a clone of; `--file` reads the config and runs nothing."""

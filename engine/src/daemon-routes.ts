@@ -172,6 +172,9 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions/{id}/worktree"),
   route("POST", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),
+  // A team's task: what would be sent for review; sending it fetches, pushes and opens a pull request (ADR 0058).
+  route("GET", "/v1/sessions/{id}/review", 60 * SECONDS),
+  route("POST", "/v1/sessions/{id}/review", 6 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
   // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.

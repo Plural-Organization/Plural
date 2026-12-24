@@ -83,6 +83,10 @@ Its Changes tab shows the branch and how far it is from yours. Merge commits wha
 
 Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
 
+### Sending a task for review
+
+A session you took a task in shows "Send for review" on its Changes tab. The window lists the commits and the files that are not committed yet, with a title and a text you can change. Nothing leaves your computer before you press the button. Plural then commits those files, merges in the newest base, pushes the branch with your own git sign-in and opens the pull request with `gh`; without `gh` it offers the page to open it on. The repository's git hooks are not run, and nothing is pushed by force. When the base conflicts, nothing is pushed and you can ask the agent to resolve it. Later changes go to the same pull request with the same button (ADR 0058).
+
 ## What the agent remembers
 
 Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.

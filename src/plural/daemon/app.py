@@ -117,6 +117,14 @@ class TakeTask(RelayUse):
     agent: Choice | None = None
 
 
+class SendForReview(BaseModel):
+    # The pull request's words, as the person saw them.
+    title: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    text: str = Field(default="", max_length=20_000)
+    # Which list of uncommitted files they saw: those go along, and no others.
+    files: str = Field(max_length=64)
+
+
 class BridgeSave(BaseModel):
     values: dict[str, str] = {}
     enabled: bool | None = None
@@ -203,7 +211,7 @@ class Daemon:
         self._key = key
         self._folders = folders
         self._github = github
-        self._tasks = TaskDesk(accounts, operations)
+        self._tasks = TaskDesk(accounts, operations, github)
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
@@ -591,6 +599,20 @@ class Daemon:
             return Response(status_code=204)
         return JSONResponse(await self._operations.worktree(room))
 
+    async def session_review(self, request: Request) -> Response:
+        """What a session's task would show the others; POST sends it to them. It pushes with the
+        person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        room = str(request.path_params["room"])
+        if request.method == "GET":
+            return JSONResponse(await self._tasks.outgoing(room))
+        body = await _body(request, SendForReview)
+        title = " ".join(body.title.split())
+        sent = await self._tasks.send_for_review(
+            room, files=body.files, title=title, text=body.text
+        )
+        return JSONResponse(sent)
+
     async def session_file(self, request: Request) -> Response:
         """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
         after its host changed it."""
@@ -741,6 +763,11 @@ def create_app(
                 "/v1/sessions/{room}/worktree",
                 _guarded(daemon.session_worktree),
                 methods=["GET", "POST", "DELETE"],
+            ),
+            Route(
+                "/v1/sessions/{room}/review",
+                _guarded(daemon.session_review),
+                methods=["GET", "POST"],
             ),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),

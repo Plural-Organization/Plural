@@ -38,6 +38,31 @@ export interface TakenTask extends StartedRoom {
   continued: boolean;
 }
 
+/** What sending a session's task for review would push. Looking at it sends nothing. */
+export interface OutgoingTask {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The base as git names it in the session's folder, such as `origin/main`. */
+  upstream: string;
+  /** The subjects of the commits, oldest first. */
+  commits: string[];
+  /** Files that are committed first. */
+  uncommitted: string[];
+  /** Names that list; sending says which one was seen, and no other files are committed. */
+  files: string;
+  /** Whether a pull request can be opened from here, or only its page offered. */
+  opens: boolean;
+}
+
+/** A task that was sent for review. */
+export interface SentTask {
+  task: TeamTask;
+  pull_request: string | null;
+  /** The page to open the pull request on by hand; null for a repository that is not on GitHub. */
+  page: string | null;
+}
+
 /** A text file of the folder a session works in. */
 export interface SessionFile {
   path: string;

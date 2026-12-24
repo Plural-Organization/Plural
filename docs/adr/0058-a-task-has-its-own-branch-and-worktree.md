@@ -43,10 +43,10 @@ A session can already work in a worktree of its own (ADR 0044). It was made for 
 
 "Send for review" is the person's click. In order:
 
-1. the base is fetched and merged in; a conflict stops here;
-2. what is not committed is shown and committed on the task's branch, without the repository's hooks, as for a merge today;
+1. what is not committed is shown and committed on the task's branch, without the repository's hooks, as for a merge today; a file that came after the person looked stops here;
+2. the base is fetched and merged in; a conflict stops here, the merge is taken back, and the person may hand it to the agent as a prompt;
 3. the branch is pushed with the person's own git sign-in. Not by the agent, whose sandbox has no network; never with force;
-4. a pull request is opened with the person's `gh` when it is signed in, else the page to open one is offered;
+4. a pull request is opened with the person's `gh` when it is signed in, else the page to open one is offered; a branch that has one keeps it;
 5. the task goes to `review` with the link.
 
 How a reviewer sees the change, with a description of what is different, is ADR 0059.

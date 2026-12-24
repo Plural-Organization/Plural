@@ -260,3 +260,158 @@ async def test_the_app_reaches_a_channels_tasks_and_a_web_page_does_not(tmp_path
             "POST", path, origin=WEB, ticket=ticket, body=body
         )
         assert (status, refused["error"]["code"]) == (403, "local_only")
+
+
+async def at_work(at: Desk, tmp_path: Path) -> tuple[Any, str, Path]:
+    """A task that was taken, with one commit and one file that is not committed yet."""
+    task = at.add()
+    status, taken = await at.take(task)
+    assert status == 201, taken
+    git(at.clone, "config", "user.name", "Dev")
+    git(at.clone, "config", "user.email", "dev@example.com")
+    [worktree] = at.worktrees()
+    commit(worktree, "refund.py", "refund\n")
+    (worktree / "test_refund.py").write_text("test\n")
+    return task, f"/v1/sessions/{taken['room']}/review", worktree
+
+
+BRANCH = "plural/t1-refund-button"
+PULL = "https://github.com/acme/shop/pull/7"
+SEND = {"title": "Refund button", "text": "Adds it."}
+
+
+async def send(at: Desk, path: str) -> tuple[int, Any]:
+    """Looks, and sends what was seen."""
+    _, shown = await at.daemon.local("GET", path)
+    files = shown.get("files", "")
+    return await at.daemon.local("POST", path, {**SEND, "files": files})
+
+
+def pushed(tmp_path: Path) -> str:
+    return git(tmp_path / "bare.git", "for-each-ref", "--format=%(refname:short)", "refs/heads")
+
+
+async def test_a_task_is_sent_for_review_with_the_newest_base_in_it(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, worktree = await at_work(at, tmp_path)
+        gh = at.daemon.git
+        gh.gh = {"auth status": "", "pr list": "[]", "pr create": f"{PULL}\n"}
+        status, shown = await at.daemon.local("GET", path)
+        assert status == 200, shown
+        assert (shown["commits"], shown["uncommitted"]) == (["refund.py"], ["test_refund.py"])
+        assert (shown["opens"], shown["branch"], shown["base"]) == (True, BRANCH, "main")
+        assert pushed(tmp_path) == "main", "looking sends nothing"
+
+        commit(at.colleague, "other.py", "other\n")
+        git(at.colleague, "push", "-q", "origin", "main")
+        # The repository's own hooks are the person's programs, and are not run for them.
+        hook = at.clone / ".git" / "hooks" / "pre-push"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        status, sent = await send(at, path)
+        assert status == 200, sent
+        assert (sent["pull_request"], sent["task"]["state"]) == (PULL, "review")
+        found = at.task(task)
+        assert (found["branch"], found["pull_request"]) == (BRANCH, PULL)
+        bare = tmp_path / "bare.git"
+        files = git(bare, "ls-tree", "--name-only", BRANCH).split()
+        assert files == ["app.py", "other.py", "refund.py", "test_refund.py"]
+        assert git(bare, "rev-parse", BRANCH) == git(worktree, "rev-parse", "HEAD")
+        created = next(argv for argv in gh.asked if argv[:2] == ["pr", "create"])
+        assert created[2:] == [
+            "--repo",
+            "acme/shop",
+            "--title=Refund button",
+            "--body=Adds it.",
+            f"--head={BRANCH}",
+            "--base=main",
+        ]
+
+        # What the reviewers asked for goes to the same pull request.
+        gh.gh["pr list"] = f'[{{"url": "{PULL}"}}]'
+        gh.asked.clear()
+        commit(worktree, "refund.py", "better\n")
+        status, again = await send(at, path)
+        assert (status, again["pull_request"], again["task"]["state"]) == (200, PULL, "review")
+        assert git(bare, "show", f"{BRANCH}:refund.py") == "better"
+        assert not any(argv[:2] == ["pr", "create"] for argv in gh.asked)
+
+
+async def test_without_gh_the_branch_is_pushed_and_the_page_offered(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, _ = await at_work(at, tmp_path)
+        assert (await at.daemon.local("GET", path))[1]["opens"] is False
+        status, sent = await send(at, path)
+        assert (status, sent["pull_request"]) == (200, None), sent
+        assert sent["page"] == f"https://github.com/acme/shop/compare/main...{BRANCH}?expand=1"
+        assert (at.task(task)["state"], at.task(task)["branch"]) == ("review", BRANCH)
+
+
+async def test_a_conflict_with_the_base_sends_nothing(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, worktree = await at_work(at, tmp_path)
+        commit(at.colleague, "refund.py", "another way\n")
+        git(at.colleague, "push", "-q", "origin", "main")
+        status, refused = await send(at, path)
+        assert (status, refused["error"]["code"]) == (409, "conflicts")
+        assert "refund.py" in refused["error"]["message"]
+        assert (pushed(tmp_path), at.task(task)["state"]) == ("main", "taken")
+        assert git(worktree, "status", "--porcelain") == ""
+        assert (worktree / "refund.py").read_text() == "refund\n"
+
+
+async def test_what_the_person_did_not_see_is_not_committed(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        _, path, worktree = await at_work(at, tmp_path)
+        _, shown = await at.daemon.local("GET", path)
+        (worktree / "secrets.txt").write_text("key\n")
+        status, refused = await at.daemon.local("POST", path, {**SEND, "files": shown["files"]})
+        assert (status, refused["error"]["code"]) == (409, "files_changed")
+        assert git(worktree, "status", "--porcelain").split("\n") == [
+            "?? secrets.txt",
+            "?? test_refund.py",
+        ]
+        assert pushed(tmp_path) == "main"
+
+
+@pytest.mark.parametrize("key", ["url", "pushurl"])
+async def test_the_work_goes_to_the_tasks_repository_only(tmp_path: Path, key: str) -> None:
+    async with desk(tmp_path) as at:
+        _, path, _ = await at_work(at, tmp_path)
+        elsewhere = tmp_path / "elsewhere.git"
+        git(tmp_path, "init", "-q", "--bare", str(elsewhere))
+        git(at.clone, "config", f"remote.origin.{key}", str(elsewhere))
+        status, refused = await send(at, path)
+        assert (status, refused["error"]["code"]) == (409, "other_repository")
+        assert git(elsewhere, "for-each-ref") == ""
+
+
+async def test_a_task_that_was_given_back_is_not_sent(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, _ = await at_work(at, tmp_path)
+        at.on_hub("POST", f"/v1/tasks/{task['id']}/actions", {"verb": "give_back"})
+        status, refused = await send(at, path)
+        assert (status, refused["error"]["code"]) == (409, "not_yours")
+        assert pushed(tmp_path) == "main"
+
+
+async def test_a_branch_somebody_else_pushed_to_is_not_written_over(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        task, path, _ = await at_work(at, tmp_path)
+        git(at.colleague, "checkout", "-qb", BRANCH)
+        theirs = commit(at.colleague, "theirs.py", "theirs\n")
+        git(at.colleague, "push", "-q", "origin", BRANCH)
+        status, refused = await send(at, path)
+        assert (status, refused["error"]["code"]) == (409, "remote_failed")
+        assert git(tmp_path / "bare.git", "rev-parse", BRANCH) == theirs
+        assert at.task(task)["state"] == "taken"
+
+
+async def test_a_web_page_sends_nothing_for_review(tmp_path: Path) -> None:
+    async with desk(tmp_path) as at:
+        _, path, _ = await at_work(at, tmp_path)
+        ticket = at.daemon.ticket()
+        status, refused, _ = await at.daemon.call(
+            "POST", path, origin=WEB, ticket=ticket, body={**SEND, "files": ""}
+        )
+        assert (status, refused["error"]["code"]) == (403, "local_only")

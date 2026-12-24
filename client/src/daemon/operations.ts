@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, SessionFile, StartedRoom, TakenTask, TakeOptions, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, OutgoingTask, PickedFolder, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -152,6 +152,13 @@ export function createDaemon(transport: DaemonTransport) {
     mergeWorktree: (id: string) => call<{ merged: number; base: string }>("POST", `${session(id)}/worktree`),
     /** Throws the session's work away with its worktree and branch, and stops it. */
     discardWorktree: (id: string) => call<void>("DELETE", `${session(id)}/worktree`),
+    /** What a session's task would show the others (the app's socket only, like the next one). */
+    outgoingTask: (id: string) => call<OutgoingTask>("GET", `${session(id)}/review`),
+    /**
+     * Sends it to them: the base merged in, the branch pushed, a pull request opened and the task in review. Refused as
+     * `conflicts` when the base does not merge, with nothing pushed. May be sent again for later changes.
+     */
+    sendTask: (id: string, words: { title: string; text: string; files: string }) => call<SentTask>("POST", `${session(id)}/review`, words),
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<SessionFile>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
     /** Writes it back (the app's socket only). Refused as `file_changed` when it is no longer what `version` was read from. */

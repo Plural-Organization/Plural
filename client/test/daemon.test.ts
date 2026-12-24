@@ -30,6 +30,7 @@ describe("what each call sends", () => {
     ["switch a room's agent", (d) => d.setRoomAgent("r_1", agent), { method: "PUT", path: "/v1/rooms/r_1/agent", body: { agent } }],
     ["continue a session", (d) => d.resumeSession("r_a b"), { method: "POST", path: "/v1/sessions/r_a%20b/resume" }],
     ["continue a session off the relay", (d) => d.resumeSession("r_1", { relayOnRequest: true }), { method: "POST", path: "/v1/sessions/r_1/resume", body: { relay_on_request: true } }],
+    ["send a task for review", (d) => d.sendTask("r_a", { title: "T", text: "", files: "f0" }), { method: "POST", path: "/v1/sessions/r_a/review", body: { title: "T", text: "", files: "f0" } }],
     ["take a team's task", (d) => d.takeTask("tsk_1", { folder: "f_1", textVersion: 3, agent, relayOnRequest: true }), { method: "POST", path: "/v1/tasks/tsk_1/take", body: { folder: "f_1", text_version: 3, agent, relay_on_request: true } }],
     ["start a room off the relay", (d) => d.startRoom("f_1", "", { relayOnRequest: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, relay_on_request: true } }],
     ["open a room to others", (d) => d.setRoomRelay("r_1", true), { method: "PUT", path: "/v1/rooms/r_1/relay" }],

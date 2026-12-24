@@ -87,6 +87,12 @@ the public fake only so far:
   starts a private room in it (ADR 0058). Before the hub gave the task nothing is changed; when the room
   does not start, the task is given back. The answer is the room with `task`, `branch`, `base` and
   `continued`. The client then sends `task.start`.
+- Sending its work for review is the daemon's `POST /v1/sessions/{room}/review` (`title`, `text`, `files`;
+  the apps on this computer only). `GET` first shows what would go: `commits`, `uncommitted` and `files`,
+  which names that list; when it is another one by then the answer is `409 files_changed`. It commits,
+  merges the base as the remote has it now, pushes the branch, opens a pull request with `gh` where it is
+  signed in, links both to the task and moves it to `review`. `409 conflicts`: nothing was pushed. The
+  answer has `task`, `pull_request` and `page`, where one is opened by hand. It may be sent again.
 - Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:

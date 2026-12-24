@@ -3,6 +3,9 @@ starts for it on this computer, in a worktree cut from the base as the remote ha
 
 What the task says is not sent to the agent here. The app that showed the text sends it, as the
 person's own prompt (`task.start`); the answer holds the task as it was taken.
+
+Its work goes to the others when the person sends it for review: the branch is pushed and a pull
+request opened by the daemon, with the person's own sign-in. The agent has no part in that.
 """
 
 import asyncio
@@ -14,18 +17,31 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from plural.agent_setup import Choice
+from plural.daemon import worktrees
+from plural.daemon.github import GitHub
 from plural.daemon.operations import Operations, Problem
+from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.host.account import AccountStore
 from plural.host.hub import HubClient, HubRefused, HubUnreachable
-from plural.protocol.hub import ChannelPage, TaskVerb, TeamTask, TeamTaskAction
+from plural.protocol.hub import (
+    ChannelPage,
+    TaskState,
+    TaskVerb,
+    TeamTask,
+    TeamTaskAction,
+    TeamTaskLinks,
+)
+
+GITHUB = "github.com/"
 
 log = structlog.get_logger(__name__)
 
 
 class TaskDesk:
-    def __init__(self, accounts: AccountStore, operations: Operations) -> None:
+    def __init__(self, accounts: AccountStore, operations: Operations, github: GitHub) -> None:
         self._accounts = accounts
         self._operations = operations
+        self._github = github
 
     async def take(
         self,
@@ -61,6 +77,72 @@ class TaskDesk:
                 ) from error
             raise
         return {**room, "task": taken.model_dump(mode="json")}
+
+    async def outgoing(self, room: str) -> dict[str, object]:
+        """What sending the session's task for review would push, for the person to look at."""
+        worktree = await self._operations.task_worktree(room)
+        task, repo = await self._task_of(worktree)
+        try:
+            found = await worktrees.outgoing(worktree)
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return {
+            "task": task.model_dump(mode="json"),
+            "branch": worktree.branch,
+            "base": worktree.base,
+            # The base as git names it in the session's folder.
+            "upstream": f"{worktree.remote}/{worktree.base}",
+            "commits": list(found.commits),
+            "uncommitted": list(found.uncommitted),
+            "files": found.files,
+            # Whether a pull request can be opened from here, or only its page offered.
+            "opens": repo.startswith(GITHUB) and await self._github.signed_in(),
+        }
+
+    async def send_for_review(
+        self, room: str, *, files: str, title: str, text: str
+    ) -> dict[str, object]:
+        """Each step finds what an earlier try left done, so a sending that failed half way is
+        simply sent again."""
+        worktree = await self._operations.task_worktree(room)
+        task, repo = await self._task_of(worktree)
+        try:
+            await worktrees.send(worktree, repo, message=title, files=files)
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        opened, page = None, None
+        if repo.startswith(GITHUB):
+            opened, page = await self._github.pull_request(
+                repo.removeprefix(GITHUB),
+                branch=worktree.branch,
+                base=worktree.base,
+                title=title,
+                text=text,
+            )
+        links = TeamTaskLinks(
+            branch=worktree.branch, **({"pull_request": opened} if opened is not None else {})
+        )
+        body = links.model_dump_json(exclude_unset=True).encode()
+        task = await self._ask("PATCH", f"/v1/tasks/{task.id}/links", TeamTask, data=body)
+        if task.state == TaskState.TAKEN:
+            task = await self._act(task.id, TeamTaskAction(verb=TaskVerb.REVIEW))
+        return {
+            "task": task.model_dump(mode="json"),
+            "pull_request": opened or task.pull_request,
+            "page": page,
+        }
+
+    async def _task_of(self, worktree: Worktree) -> tuple[TeamTask, str]:
+        """The task as the hub has it, and its repository; refused before anything is pushed when
+        it is no longer this person's."""
+        task = await self._ask("GET", f"/v1/tasks/{worktree.task}", TeamTask)
+        entitlement = self._accounts.load()
+        mine = None if entitlement is None else entitlement.account
+        if task.state not in (TaskState.TAKEN, TaskState.REVIEW) or task.taken_by != mine:
+            raise Problem(409, "not_yours", "you do not have this task any more")
+        if task.repo is None:
+            raise Problem(409, "no_repository", "say first which repository this task is about")
+        return task, task.repo
 
     async def _base(self, task: TeamTask) -> str | None:
         """The branch the channel names for the task's repository, or None for its main one."""

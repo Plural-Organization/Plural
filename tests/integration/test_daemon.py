@@ -127,6 +127,9 @@ class Git:
 
     def __init__(self) -> None:
         self.cloned: list[str] = []
+        # What `gh` answers, by its first two words; a word that is missing fails.
+        self.gh: dict[str, str] = {}
+        self.asked: list[list[str]] = []
 
     async def __call__(
         self, argv: list[str], env: dict[str, str], timeout: float
@@ -135,6 +138,10 @@ class Git:
             self.cloned.append(argv[-2])
             await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True)
             return 0, "", ""
+        if argv[0] == "gh":
+            self.asked.append(argv[1:])
+            answer = self.gh.get(" ".join(argv[1:3]))
+            return (1, "", "") if answer is None else (0, answer, "")
         return 1, "", ""
 
 

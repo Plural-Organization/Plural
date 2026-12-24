@@ -16,6 +16,7 @@ describe("what a page may ask of the daemon", () => {
       ["GET", "/v1/sessions/r_01HZX/worktree"],
       ["POST", "/v1/sessions/r_01HZX/worktree"],
       ["DELETE", "/v1/sessions/r_01HZX/worktree"],
+      ["POST", "/v1/sessions/r_01HZX/review"],
       ["POST", "/v1/imports/claude-code%3Aabc/open"],
       ["DELETE", "/v1/agent/key/anthropic"],
       ["POST", "/v1/bridges/telegram/test"],
@@ -108,7 +109,8 @@ describe("what a page may ask of the daemon", () => {
 
   test("a long wait is allowed only where a program is waited for", () => {
     const slow = ROUTES.filter((route) => route.timeoutMs > 3 * 60_000).map((route) => `${route.method} ${route.pattern.source}`);
-    expect(slow.length).toBe(4);
+    expect(slow.length).toBe(5);
+    expect(routeOf("POST", "/v1/sessions/r_1/review")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/tasks/tsk_1/take")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/rooms/takeover")?.timeoutMs).toBeGreaterThan(15 * 60_000);
     expect(routeOf("POST", "/v1/agent/install")?.timeoutMs).toBe(15 * 60_000);
@@ -152,6 +154,8 @@ describe("the shared client and the list agree", () => {
     () => daemon.worktree("r"),
     () => daemon.mergeWorktree("r"),
     () => daemon.discardWorktree("r"),
+    () => daemon.outgoingTask("r"),
+    () => daemon.sendTask("r", { title: "T", text: "", files: "f0" }),
     () => daemon.imports("f_abc"),
     () => daemon.openImport("codex:1"),
     () => daemon.agentCatalog(),
