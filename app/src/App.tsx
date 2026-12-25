@@ -54,6 +54,7 @@ import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, u
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { askForApp } from "./lib/openInApp";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -216,6 +217,10 @@ export function App() {
     forgetInvite();
     setInvited(null);
   };
+  // Whoever has the app is offered the link there; this page stays for whoever does not.
+  useEffect(() => {
+    if (browser) askForApp({ join: shared, org: invited ?? "" }, window.location, navigator, () => sessionStorage);
+  }, []);
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
   useEffect(() => {
     const take = () =>

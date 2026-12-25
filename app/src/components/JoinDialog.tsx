@@ -1,12 +1,13 @@
 // Joining a session someone else hosts: paste their link, see what it is before going in, and
 // pick the name the room will call you. A link already on the clipboard is offered at once.
 import { t } from "~/i18n";
-import { AppWindowIcon, ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, LinkIcon, TicketIcon, WifiIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, LinkIcon, TicketIcon, WifiIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { appLink, readLink, type Access, type ReadLink } from "~/lib/joinLink";
+import { readLink, type Access, type ReadLink } from "~/lib/joinLink";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import { Avatar } from "./chat/Timeline";
+import { OpenInApp } from "./OpenInApp";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 
@@ -173,14 +174,9 @@ export function JoinDialog({
               />
             </div>
           </div>
+          <OpenInApp join={text} org="" />
         </DialogPanel>
         <DialogFooter>
-          {shell().kind === "browser" && read !== null && "ok" in read ? (
-            // Asks the browser to hand the link to the installed app; with none installed, nothing happens and this page stays.
-            <Button variant="ghost" className="me-auto" render={<a href={appLink(text)} />}>
-              <AppWindowIcon /> {t("Open in the Plural app")}
-            </Button>
-          ) : null}
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("Cancel")}
           </Button>
