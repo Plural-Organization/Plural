@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedItem } from "@plural/client";
-import { canvasDocs, docTitle, fileName } from "../src/lib/canvas";
+import { canvasDocs, docLabels, docTitle, fileName, withDocTab } from "../src/lib/canvas";
 
 const code = (lines: number) => Array.from({ length: lines }, (_, index) => `line ${index + 1}`).join("\n");
 const reply = (text: string, streaming = false): FeedItem => ({ kind: "assistant", id: "m1", text, streaming });
@@ -65,4 +65,14 @@ test("a finished edit opens as a diff that waits for a click", () => {
     live: "",
   };
   expect(canvasDocs([edit])).toEqual([expect.objectContaining({ id: "t2", kind: "diff", title: "src/app.ts", auto: false })]);
+});
+
+test("a document opens in a tab once, and a newer writing of a file takes the tab of the older one", () => {
+  const file = (id: string, path: string) => ({ id, title: path, kind: "text" as const, text: "", live: false, auto: false, path });
+  const docs = [file("a", "docs/plan.md"), file("b", "src/plan.md"), file("c", "docs/plan.md")];
+  const tabs = withDocTab(withDocTab(withDocTab([], "a", docs), "b", docs), "a", docs);
+  expect(tabs).toEqual(["a", "b"]);
+  expect(withDocTab(tabs, "c", docs)).toEqual(["c", "b"]);
+  expect(docLabels(docs.slice(0, 2))).toEqual(["docs/plan.md", "src/plan.md"]);
+  expect(docLabels(docs.slice(0, 1))).toEqual(["plan.md"]);
 });

@@ -52,6 +52,15 @@ The preview shows a page from the host's dev server, or a site on the internet t
 - The frame is sandboxed with `allow-scripts allow-forms allow-same-origin` only: no popups, no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app. Electron cannot tell which frame asked for a new window, so only the app's own page may open one; its links open in the system browser.
 - It gets no permissions (below).
 
+## The browser
+
+Each tab is a `<webview>` that the main process sets up itself (`electron/browser.ts`), whatever the app's page asks for:
+
+- Its own sandboxed process, with context isolation, no node and no preload, so nothing of `window.plural` is there.
+- Only `http:` and `https:` pages, on load, on a link and on a redirect. A window a page opens becomes a tab.
+- Two sets of cookies: `persist:plural-browser` for the sites a person opens, and one in memory for each session's work. The agent's steps run only in the second, which the main process checks by the page's own partition.
+- Every permission is refused except writing text to the clipboard after a click.
+
 ## Microphone and other permissions
 
 Only the app's own page may use the microphone, for voice input:

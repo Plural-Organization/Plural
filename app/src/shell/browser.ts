@@ -136,6 +136,9 @@ const bridge: PluralDesktop = {
   terminalResize: () => undefined,
   terminalSeen: () => undefined,
   terminalClose: () => undefined,
+  browserRun: refused,
+  browserForget: () => undefined,
+  onBrowser: nothing,
   onTerminal: nothing,
   // The Clipboard API can be refused (an embedded page, no permission): the copy falls back to a selection.
   copy: async (text) => {
@@ -223,7 +226,7 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { host: HOSTS, git: false, reveal: false, terminal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
+    can: { host: HOSTS, git: false, reveal: false, terminal: false, browser: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),

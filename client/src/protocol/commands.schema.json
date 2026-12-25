@@ -610,6 +610,80 @@
       ],
       "type": "object"
     },
+    "BrowserAnswer": {
+      "description": "What came of a `browser.asked`: words for the agent, and a picture when one was asked for.",
+      "properties": {
+        "ask_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "picture_b64": {
+          "anyOf": [
+            {
+              "maxLength": 2500000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "site": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tab": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 60000,
+          "type": "string"
+        },
+        "type": {
+          "const": "browser.answer",
+          "default": "browser.answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ask_id",
+        "ok",
+        "text"
+      ],
+      "type": "object"
+    },
+    "BrowserOffer": {
+      "description": "The host's app on this computer has a browser the agent may work in (ADR 0065). Sent again\non each connection; the last one that offers is the one asked.",
+      "properties": {
+        "type": {
+          "const": "browser.offer",
+          "default": "browser.offer",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "CardRef": {
       "description": "The card of a shared room as it was when the item was sent (ADR 0021).",
       "properties": {
@@ -2531,6 +2605,8 @@
           "briefing.decide": "#/$defs/BriefingDecide",
           "briefing.import": "#/$defs/BriefingImport",
           "briefing.request": "#/$defs/BriefingRequest",
+          "browser.answer": "#/$defs/BrowserAnswer",
+          "browser.offer": "#/$defs/BrowserOffer",
           "chat.send": "#/$defs/ChatSend",
           "command.run": "#/$defs/CommandRun",
           "context.compact": "#/$defs/ContextCompact",
@@ -2810,6 +2886,12 @@
         },
         {
           "$ref": "#/$defs/PreviewOpen"
+        },
+        {
+          "$ref": "#/$defs/BrowserOffer"
+        },
+        {
+          "$ref": "#/$defs/BrowserAnswer"
         },
         {
           "$ref": "#/$defs/BoardErase"

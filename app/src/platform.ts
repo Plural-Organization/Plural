@@ -288,6 +288,11 @@ export interface PluralDesktop {
   terminalSeen(id: string, count: number): void;
   terminalClose(id: string): void;
   onTerminal(listener: (event: TerminalEvent) => void): () => void;
+  /** One step of the agent in a page of a session's own work (ADR 0065), named by its web contents. */
+  browserRun(room: string, contents: number, step: BrowserStep): Promise<BrowserStepDone>;
+  /** Forgets what the pages of a session's work stored. */
+  browserForget(room: string): void;
+  onBrowser(listener: (event: BrowserSaid) => void): () => void;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   /** Shows the folder of a room hosted here in Finder. */
@@ -347,6 +352,31 @@ export interface UpdateStatus {
   problem: string | null;
 }
 
+/** What the agent does in a page (`desktop/electron/browser.ts`). */
+export interface BrowserStep {
+  act: string;
+  ref?: number | null;
+  x?: number | null;
+  y?: number | null;
+  text?: string | null;
+  accept?: boolean;
+  site?: string | null;
+  sites?: string[];
+  opened?: boolean;
+}
+
+export interface BrowserStepDone {
+  ok: boolean;
+  text: string;
+  site: string | null;
+  picture?: string;
+  at?: { x: number; y: number };
+}
+
+export type BrowserSaid =
+  | { type: "popup"; contents: number; url: string }
+  | { type: "key"; contents: number; press: { key: string; code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean } };
+
 /** One terminal of a session (`desktop/electron/terminals.ts`). */
 export interface TerminalInfo {
   id: string;
@@ -382,6 +412,8 @@ export interface Capabilities {
   reveal: boolean;
   /** A terminal in a hosted session's folder: never in a page, which a hole in the site would turn into a shell here (ADR 0043). */
   terminal: boolean;
+  /** Pages with tabs of their own beside the chat, where the agent tries what it builds (ADR 0065). */
+  browser: boolean;
   /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
   computers: boolean;
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
@@ -423,7 +455,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, browser: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

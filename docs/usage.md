@@ -153,6 +153,7 @@ While Plural is open, it looks once a minute at the pull request of each task yo
 You do not have to know where a thing is. Write it to your agent in your own words, in any language:
 
 - "open the terminal", "show what changed", "open notes.txt", "open the browser";
+- "try the form in the browser", "check how it looks on a phone" (in the desktop app: the agent opens the page in a tab, clicks and types there, and you watch);
 - "show me the tasks of #checkout", "close t12", "put t12 up next", "rename t12";
 - "send the report to #checkout", "leave a note on plan.md that the price is missing";
 - "write to #checkout that the build is green", "ask Bob which port he uses";

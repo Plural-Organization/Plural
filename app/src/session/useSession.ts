@@ -12,7 +12,9 @@ import {
   SessionClient,
   UnexpectedHost,
   withNotice,
+  type BrowserAsked,
   type Command,
+  type CommandOf,
   type ConnectionStatus,
   type Feed,
   type JoinLink,
@@ -112,6 +114,9 @@ export interface Trace {
   tab: TraceTab;
 }
 
+/** Does what the agent asks in a page of this app, and says what came of it. */
+export type AnswersBrowser = (ask: BrowserAsked) => Promise<Omit<CommandOf<"browser.answer">, "type" | "ask_id">>;
+
 export type TraceTab = "run" | "session";
 
 export interface Session extends SessionView {
@@ -133,6 +138,7 @@ export interface Session extends SessionView {
   notify: (tone: Tone, text: string) => void;
   /** These were opened, or are not to be any more. */
   opened: (openings: readonly Opening[]) => void;
+  lendBrowser: (answers: AnswersBrowser | null) => void;
   clearInvite: () => void;
   openTrace: (tab?: TraceTab) => void;
   closeTrace: () => void;
@@ -223,6 +229,7 @@ export class SessionStore {
             return;
           }
           if (event.type === "session.welcome") {
+            if (this.browser !== null) this.offerBrowser();
             this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
             // A session this computer hosts opens by its own link: its pass would only push out one of a joined session.
@@ -270,6 +277,12 @@ export class SessionStore {
           }
           if (event.type === "app.asked") {
             this.update({ openings: [...this.view.openings, { ask: event, at: Date.now() }] });
+            continue;
+          }
+          if (event.type === "browser.asked") {
+            // Answered from here, as a session that is not on screen draws nothing.
+            const answered = this.browser?.(event);
+            void answered?.then((answer) => client.send({ type: "browser.answer", ask_id: event.ask_id, ...answer })).catch(() => undefined);
             continue;
           }
           if (event.type === "trace.found") {
@@ -470,6 +483,20 @@ export class SessionStore {
 
   readonly opened = (openings: readonly Opening[]): void => this.update({ openings: this.view.openings.filter((opening) => !openings.includes(opening)) });
 
+  private browser: AnswersBrowser | null = null;
+
+  /** This app's browser is there for the agent of this session, which its host runs on this computer (ADR 0065). */
+  readonly lendBrowser = (answers: AnswersBrowser | null): void => {
+    const first = this.browser === null;
+    this.browser = answers;
+    if (answers !== null && first && this.view.connection === "online") this.offerBrowser();
+  };
+
+  private offerBrowser(): void {
+    // A host from an older release does not know it, and has no use for it.
+    void this.client?.send({ type: "browser.offer" }).catch(() => undefined);
+  }
+
   readonly clearInvite = (): void => this.update({ invite: null });
 
   // The panel opens at once and fills in when the host answers.
@@ -580,7 +607,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
       stop();
     };
   }, [store]);
-  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, opened: store.opened, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
+  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, opened: store.opened, lendBrowser: store.lendBrowser, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.

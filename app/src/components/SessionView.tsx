@@ -1,6 +1,7 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
 import { lang, t } from "~/i18n";
+import { answerAsk, openWebTab, pickWebTab, tabsOf, useBrowserTabs } from "~/session/browser";
 import { beginEdit, editOf, endEdit, unsavedFiles } from "~/state/fileEdits";
 import { notify, usePreferences } from "~/state/preferences";
 import {
@@ -79,7 +80,7 @@ import { DiffPane, ToolPane } from "./canvas/CanvasPane";
 import { SessionPanel } from "./SessionPanel";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
-import { canvasDocs, fileDoc, type CanvasDoc } from "~/lib/canvas";
+import { canvasDocs, fileDoc, withDocTab, type CanvasDoc } from "~/lib/canvas";
 import { closeTool, HIDDEN, hidePanel, isTool, keptPage, openTab, pageOf, reopened, toggleTab, type Panel, type PanelTab, type Tool } from "~/lib/panel";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile, type FileOpener } from "./chat/FileLink";
@@ -266,10 +267,24 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
   const site = useMemo(() => siteFiles(feed.items), [feed.items]);
   const docs = useMemo(() => canvasDocs(feed.items, site), [feed.items, site]);
   const [docId, setDocId] = useState<string | null>(files.at(-1)?.id ?? null);
-  const openDoc = useCallback((id: string) => {
+  // The documents with a tab, in the order they were opened.
+  const [docTabs, setDocTabs] = useState<string[]>(() => files.map((item) => item.id));
+  const everyDoc = useRef<CanvasDoc[]>([]);
+  const pickDoc = useCallback((id: string) => {
     setDocId(id);
+    setDocTabs((current) => withDocTab(current, id, everyDoc.current));
+  }, []);
+  const openDoc = useCallback((id: string) => {
+    pickDoc(id);
     showTool("doc");
   }, []);
+  // Web pages in tabs of this person's own, in the app on the computer the session runs on (ADR 0065).
+  const browserRoom = shell().can.browser && hosted !== null ? room : null;
+  useEffect(() => {
+    if (browserRoom === null) return;
+    session.lendBrowser((ask) => answerAsk(browserRoom, ask, () => showTool("preview")));
+    return () => session.lendBrowser(null);
+  }, [browserRoom]);
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   // Shows the room's folder in Finder, and says so when it cannot.
   const reveal = (room: string) =>
@@ -308,6 +323,19 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
     [hosted === null, room, openDoc],
   );
   const shownDocs = useMemo(() => (files.length === 0 ? docs : [...docs, ...files]), [docs, files]);
+  everyDoc.current = shownDocs;
+  const openDocs = useMemo(() => {
+    const open = docTabs.flatMap((id) => shownDocs.find((item) => item.id === id) ?? []);
+    // Opened from the plus with no tab yet, it shows the newest one.
+    return open.length > 0 ? open : shownDocs.slice(-1);
+  }, [docTabs, shownDocs]);
+  const closeDoc = (id: string) => {
+    const at = openDocs.findIndex((item) => item.id === id);
+    const left = openDocs.filter((item) => item.id !== id);
+    setDocTabs(left.map((item) => item.id));
+    if (left.length === 0) dropTool("doc");
+    else if (id === docId || !left.some((item) => item.id === docId)) setDocId((left[at] ?? left.at(-1)!).id);
+  };
   // A document that appears during the session opens for everyone; the ones already in the history wait for a click.
   const seenDocs = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -343,8 +371,11 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
   const previewSeen = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!projection.ready) return;
-    if (previewSeen.current !== undefined && previewId !== null && previewId !== previewSeen.current) showTool("preview");
-    if (previewId === null && projection.me?.role !== "host") dropTool("preview");
+    if (previewSeen.current !== undefined && previewId !== null && previewId !== previewSeen.current) {
+      showTool("preview");
+      if (browserRoom !== null) pickWebTab(browserRoom, "shared");
+    }
+    if (previewId === null && projection.me?.role !== "host" && browserRoom === null) dropTool("preview");
     previewSeen.current = previewId;
   }, [previewId, projection.ready]);
   // Offline for a while means the room is not reachable: say why and offer to start it again.
@@ -820,7 +851,8 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
   const terminals = useTerminals(terminalRoom);
   const canPreview = state.preview !== null || isHost;
   const available: Tool[] = [...(canPreview ? ["preview" as const] : []), ...(terminalRoom !== null ? ["terminal" as const] : []), "board", ...(shownDocs.length > 0 ? ["doc" as const] : [])];
-  const lively: Tool[] = [...(state.preview !== null ? ["preview" as const] : []), ...(terminals.list.some((item) => item.busy) ? ["terminal" as const] : [])];
+  const webTabs = useBrowserTabs(browserRoom);
+  const lively: Tool[] = [...(state.preview !== null || webTabs.tabs.some((tab) => tab.busy) ? ["preview" as const] : []), ...(terminals.list.some((item) => item.busy) ? ["terminal" as const] : [])];
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
   const openDiff = (file: string | null, commit: string | null) => {
     setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
@@ -1359,6 +1391,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
           onClose={hideAll}
           hasChanges={changes !== null}
           available={available}
+          browser={browserRoom !== null}
           running={lively}
           width={isTool(shown) ? canvasWidth : detailsWidth}
           onWidth={isTool(shown) ? setCanvasWidth : setDetailsWidth}
@@ -1400,10 +1433,11 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
                   active={active}
                   onEmpty={() => dropTool("terminal")}
                   onQuote={connection === "online" ? (text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 })) : null}
-                  onPreview={(server) => {
-                    const parsed = parsePreviewInput(`localhost:${server.port}${server.path}`);
-                    const now = state.preview;
-                    if (parsed.ok && !(now?.url == null && now?.port === server.port && now.path === server.path)) send(parsed.command);
+                  onOpen={(server) => {
+                    const url = `http://localhost:${server.port}${server.path}`;
+                    const open = tabsOf(terminalRoom).tabs.find((tab) => tab.url === url);
+                    if (open === undefined) openWebTab(terminalRoom, url);
+                    else pickWebTab(terminalRoom, open.id);
                     showTool("preview");
                   }}
                 />
@@ -1416,7 +1450,11 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
                   tool={shown}
                   docs={shownDocs}
                   docId={docId}
-                  onDoc={setDocId}
+                  openDocs={openDocs}
+                  onDoc={pickDoc}
+                  onCloseDoc={closeDoc}
+                  browser={browserRoom}
+                  onToolEmpty={() => dropTool("preview")}
                   site={site}
                   selectors={selectors}
                   onAsk={(text) => {

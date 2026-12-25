@@ -1,12 +1,12 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
-import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CopyIcon, DownloadIcon, FileCodeIcon, FileDiffIcon, FileTextIcon, GlobeIcon, PencilIcon } from "lucide-react";
 import { memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
-import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
+import { docLabels, fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
 import { reason, shell } from "~/platform";
-import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit } from "~/state/fileEdits";
+import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit, useUnsavedPaths } from "~/state/fileEdits";
 import { CodeLine, useHighlight } from "../chat/CodeBlock";
 import { DiffView } from "../chat/DiffView";
 import { OpenFile } from "../chat/FileLink";
@@ -15,6 +15,8 @@ import { useSmoothText } from "../chat/smoothText";
 import { SelectionLayer, type Selector } from "../chat/SelectionLayer";
 import { Button } from "../ui/button";
 import { EditorRoom, OpenInEditor } from "../OpenInEditor";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { TabStrip } from "../ui/tab-strip";
 import { Tip } from "../ui/tip";
 import { CodeEditor } from "./CodeEditor";
 import { SiteDoc, type SiteDocProps } from "./SiteDoc";
@@ -22,12 +24,15 @@ import { SiteDoc, type SiteDocProps } from "./SiteDoc";
 export interface DocPaneProps {
   doc: CanvasDoc;
   docs: CanvasDoc[];
+  /** Those with a tab, the one shown among them. */
+  open: CanvasDoc[];
   onPick: (id: string) => void;
+  onClose: (id: string) => void;
   selectors: Selector[];
   site: Omit<SiteDocProps, "entry">;
 }
 
-export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
+export function DocPane({ doc, docs, open, onPick, onClose, selectors, site }: DocPaneProps) {
   const room = use(EditorRoom);
   const openFile = use(OpenFile);
   // What the agent wrote or changed is that moment's text: changing it opens the file as it is now.
@@ -36,6 +41,8 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
   const unsaved = edit !== null && isUnsaved(edit);
   const text = edit?.text ?? doc.text;
   const save = (over = false) => room !== null && file !== null && void saveEdit(room, file, over);
+  const labels = docLabels(open);
+  const notSaved = useUnsavedPaths(room).split("\n");
   const body = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -75,18 +82,34 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-2 border-b px-2.5 py-1.5">
-        {docs.length > 1 ? (
-          <select aria-label={t("Documents in this session")} value={doc.id} onChange={(event) => onPick(event.target.value)} className="h-7 max-w-[55%] min-w-0 truncate rounded-lg bg-foreground/[0.05] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {docs.map((item, index) => (
-              <option key={item.id} value={item.id}>
-                {index + 1}. {item.title}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="min-w-0 truncate text-xs font-medium">{doc.title}</span>
-        )}
+      <div className="flex h-10 shrink-0 items-center gap-1 px-2.5">
+        <TabStrip
+          label={t("Open documents")}
+          picked={doc.id}
+          onPick={onPick}
+          onClose={onClose}
+          tabs={open.map((item, index) => ({ id: item.id, title: labels[index]!, hint: item.title, icon: <DocIcon doc={item} unsaved={item.id.startsWith("file:") && notSaved.includes(item.path!)} /> }))}
+        />
+        {docs.length > open.length ? (
+          <Menu>
+            <Tip label={t("Documents in this session")}>
+              <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={t("Documents in this session")} />}>
+                <ChevronDownIcon />
+              </MenuTrigger>
+            </Tip>
+            <MenuPopup align="start" className="max-h-80 max-w-80 overflow-y-auto">
+              {[...docs].reverse().map((item) => (
+                <MenuItem key={item.id} onClick={() => onPick(item.id)}>
+                  <DocIcon doc={item} unsaved={false} />
+                  <span className="min-w-0 truncate">{item.title}</span>
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-2 border-b px-2.5 pb-1.5">
+        <span className="min-w-0 truncate text-xs text-muted-foreground" title={doc.title}>{doc.title}</span>
         {room !== null && doc.path && edit === null ? <OpenInEditor room={room} file={doc.path} line={doc.line ?? null} compact /> : null}
         <span aria-live="polite" className="shrink-0 text-2xs text-muted-foreground">
           {doc.live ? t("agent is writing") : doc.kind === "site" ? t("live preview") : edit?.saving ? t("Saving…") : unsaved ? t("Not saved") : t("{count} lines", { count: String(lineCount(text)) })}
@@ -170,6 +193,13 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
       )}
     </>
   );
+}
+
+const ICONS = { text: FileTextIcon, code: FileCodeIcon, diff: FileDiffIcon, site: GlobeIcon };
+
+function DocIcon({ doc, unsaved }: { doc: CanvasDoc; unsaved: boolean }) {
+  const Icon = ICONS[doc.kind];
+  return unsaved ? <span className="mx-1 size-1.5 shrink-0 rounded-full bg-warning" role="img" aria-label={t("Not saved")} /> : <Icon className="size-3.5 shrink-0" />;
 }
 
 /** A document, written at an even pace while the agent writes it. */

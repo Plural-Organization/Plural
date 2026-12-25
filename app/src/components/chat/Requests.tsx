@@ -291,10 +291,10 @@ function Approval({ approval, state, items, now, approver, send }: { approval: A
       tone="warning"
       title={
         <>
-          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" ? t("The agent wants to open a web page") : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" || call.name === "browser_open" ? t("The agent wants to open a web page") : call.name === "browser_act" ? t("The agent wants to do something on a web page") : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
-      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t((call.name === "browser_act" ? null : RISK_NOTE[call.risk]) ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
       {saved !== null ? null : <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>}
