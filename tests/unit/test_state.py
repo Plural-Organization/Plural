@@ -66,12 +66,10 @@ def test_participants_lifecycle() -> None:
     state = fold(ParticipantJoined(participant=alia), ParticipantLeft(participant_id="p_alia"))
     assert state.participants["p_alia"].connected is False
     assert state.last_seq == 2
-    assert (
-        "p_alia"
-        not in fold(
-            ParticipantJoined(participant=alia), ParticipantRevoked(participant_id="p_alia")
-        ).participants
-    )
+    out = fold(ParticipantJoined(participant=alia), ParticipantRevoked(participant_id="p_alia"))
+    assert "p_alia" not in out.participants
+    # What they wrote stays, so their name does too.
+    assert out.departed == {"p_alia": "Alia"}
 
 
 def test_proposal_is_removed_after_decision() -> None:

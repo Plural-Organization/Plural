@@ -151,9 +151,13 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                 }
             )
         case ParticipantRevoked(participant_id=participant_id):
+            gone = state.participants.get(participant_id)
             return state.model_copy(
                 update={
                     "participants": _without(state.participants, participant_id),
+                    "departed": {**state.departed, participant_id: gone.name}
+                    if gone
+                    else state.departed,
                     "approvers": _kept_approvers(state, participant_id, False),
                     "trusted": _kept(state.trusted, participant_id, False),
                     "access_requests": _without(state.access_requests, participant_id),

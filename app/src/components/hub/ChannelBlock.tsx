@@ -4,7 +4,7 @@
 // its state on its dot, and more on hover.
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArchiveIcon, BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, EyeOffIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlugIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import type { HubChannel, OrgMember, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { PersonAvatar } from "./people";
@@ -91,9 +91,16 @@ function Group({ id, label, count, folded, onToggle, action, children }: { id: s
 export function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, children }: { room: SharedRoom; ownerName: string; repo: string | null; way: WayIn; onOpen: () => void; onAskIn: () => void; children: ReactNode }) {
   const outside = room.entry === "none" || room.entry === "asked";
   const away = way.kind === "away" || room.status === "offline";
+  const [open, setOpen] = useState(false);
+  // Whoever clicked the row wants the session, not its card over the chat, until the pointer comes back.
+  const clicked = useRef(false);
+  const press = (): void => {
+    clicked.current = true;
+    setOpen(false);
+  };
   return (
-    <PreviewCard.Root>
-      <PreviewCard.Trigger render={<div />} delay={450} closeDelay={120}>
+    <PreviewCard.Root open={open} onOpenChange={(next) => setOpen(next && !clicked.current)}>
+      <PreviewCard.Trigger render={<div />} delay={450} closeDelay={120} onClickCapture={press} onPointerLeave={() => (clicked.current = false)}>
         {children}
       </PreviewCard.Trigger>
       <PreviewCard.Portal>

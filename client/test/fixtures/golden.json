@@ -31,6 +31,7 @@
         "briefing_requests": {},
         "briefings_imported": [],
         "participants": {},
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -109,6 +110,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -194,6 +196,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -286,6 +289,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -385,6 +389,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -479,6 +484,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -572,6 +578,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -677,6 +684,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -772,6 +780,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -877,6 +886,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -972,6 +982,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1066,6 +1077,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1160,6 +1172,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1265,6 +1278,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1365,6 +1379,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1481,6 +1496,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1584,6 +1600,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1689,6 +1706,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1805,6 +1823,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -1905,6 +1924,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2020,6 +2040,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2128,6 +2149,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2230,6 +2252,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2331,6 +2354,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2435,6 +2459,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2540,6 +2565,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2644,6 +2670,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2752,6 +2779,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2859,6 +2887,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -2962,6 +2991,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3066,6 +3096,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3176,6 +3207,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {
           "pr_1": {
             "id": "pr_1",
@@ -3290,6 +3322,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3400,6 +3433,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {
           "pr_2": {
             "id": "pr_2",
@@ -3513,6 +3547,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3632,6 +3667,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3757,6 +3793,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -3900,6 +3937,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4062,6 +4100,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4227,6 +4266,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4386,6 +4426,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4521,6 +4562,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4661,6 +4703,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4798,6 +4841,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -4935,6 +4979,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -5079,6 +5124,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -5238,6 +5284,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -5433,6 +5480,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {
           "ap_1": {
@@ -5632,6 +5680,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -5806,6 +5855,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -5998,6 +6048,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -6197,6 +6248,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {},
@@ -6389,6 +6441,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -6588,6 +6641,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -6795,6 +6849,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -7004,6 +7059,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -7216,6 +7272,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -7423,6 +7480,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -7632,6 +7690,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -7841,6 +7900,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -8057,6 +8117,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -8278,6 +8339,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -8494,6 +8556,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -8720,6 +8783,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -8961,6 +9025,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -9203,6 +9268,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -9447,6 +9513,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -9690,6 +9757,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -9938,6 +10006,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -10220,6 +10289,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {
           "ap_1": {
@@ -10506,6 +10576,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -10779,6 +10850,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -11063,6 +11135,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -11336,6 +11409,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -11606,6 +11680,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -11888,6 +11963,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -12179,6 +12255,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -12474,6 +12551,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -12774,6 +12852,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -13090,6 +13169,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -13401,6 +13481,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -13707,6 +13788,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -14011,6 +14093,7 @@
             "sealed": false
           }
         },
+        "departed": {},
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -14307,6 +14390,9 @@
             "connected": true,
             "sealed": false
           }
+        },
+        "departed": {
+          "p_alia": "Alia"
         },
         "proposals": {},
         "approvals": {},
@@ -14619,6 +14705,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -14930,6 +15019,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -15226,6 +15318,9 @@
             "connected": true,
             "sealed": false
           }
+        },
+        "departed": {
+          "p_alia": "Alia"
         },
         "proposals": {},
         "approvals": {},
@@ -15525,6 +15620,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -15822,6 +15920,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -16118,6 +16219,9 @@
             "connected": true,
             "sealed": false
           }
+        },
+        "departed": {
+          "p_alia": "Alia"
         },
         "proposals": {},
         "approvals": {},
@@ -16421,6 +16525,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -16722,6 +16829,9 @@
             "sealed": false
           }
         },
+        "departed": {
+          "p_alia": "Alia"
+        },
         "proposals": {},
         "approvals": {},
         "questions": {
@@ -17019,6 +17129,9 @@
             "connected": false,
             "sealed": false
           }
+        },
+        "departed": {
+          "p_alia": "Alia"
         },
         "proposals": {},
         "approvals": {},

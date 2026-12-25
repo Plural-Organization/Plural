@@ -21,6 +21,7 @@ export function emptyState(): SessionState {
     permission_mode: "default",
     chat_mode: "all",
     participants: {},
+    departed: {},
     proposals: {},
     approvals: {},
     questions: {},
@@ -101,15 +102,18 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         access_requests: without(patched.access_requests, event.participant_id),
       };
     }
-    case "participant.revoked":
+    case "participant.revoked": {
+      const gone = state.participants[event.participant_id];
       return {
         ...state,
         participants: without(state.participants, event.participant_id),
+        departed: gone === undefined ? state.departed : { ...state.departed, [event.participant_id]: gone.name },
         approvers: state.approvers.filter((id) => id !== event.participant_id),
         trusted: (state.trusted ?? []).filter((id) => id !== event.participant_id),
         access_requests: without(state.access_requests, event.participant_id),
         briefing_requests: withoutAsker(state.briefing_requests, event.participant_id),
       };
+    }
     case "briefing.requested":
       return { ...state, briefing_requests: { ...state.briefing_requests, [event.request.id]: event.request } };
     case "briefing.resolved":
