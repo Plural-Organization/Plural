@@ -441,7 +441,7 @@ export const FROM_ENGINE: readonly string[] = [
   "this file is not text",
   "this file is protected and not changed",
   "the file changed after it was opened",
-  "only files of the session's folder are shown",
+  "only files of the session's folder are changed",
 ];
 
 /** What Plural Hub and Plural accounts say. Their code is in the accounts repository. */

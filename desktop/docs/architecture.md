@@ -32,6 +32,7 @@ flowchart LR
 | `rooms.ts` | The rooms this app started on the daemon, so it ends them when it quits |
 | `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `team …` |
 | `git.ts` | Git for the Changes tab, limited to the repositories of a hosted session's folder |
+| `documents.ts` | Which files the chat names may open in another program |
 | `terminals.ts` | The host's own terminals in a hosted session's folder, never shared (ADR 0043) |
 | `gitHistory.ts` | The same for commits, who wrote each line, and stashes |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |

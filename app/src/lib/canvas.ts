@@ -89,6 +89,20 @@ export function fileDoc(path: string, text: string, line: number | null = null):
   return { id: `file:${path}`, title: path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path, ...(line === null ? {} : { line }) };
 }
 
+/** A path of this computer and not of the session's folder: the daemon answers with the whole path only for a file outside it. */
+export const isWholePath = (path: string): boolean => /^(?:\/|[A-Za-z]:[\\/])/.test(path);
+
+/** The file outside the session's folder a bare name means: a reply says `notes.md` of one the agent opened by its whole path. */
+export function openedElsewhere(items: readonly FeedItem[], asked: string): string | null {
+  const name = asked.replace(/^\.\//, "");
+  if (isWholePath(name) || /^(?:~|\.\.)\//.test(name)) return null;
+  const found = [...items].reverse().find((item) => {
+    const path = item.kind === "tool" ? (item.call.args.path ?? item.call.args.file_path) : null;
+    return typeof path === "string" && (isWholePath(path) || /^(?:~|\.\.)\//.test(path)) && path.endsWith(`/${name}`);
+  });
+  return found?.kind === "tool" ? String(found.call.args.path ?? found.call.args.file_path) : null;
+}
+
 export function fileName(doc: CanvasDoc): string {
   if (doc.path !== undefined) {
     const name = doc.path.split("/").pop() || "file.txt";
