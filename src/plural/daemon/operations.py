@@ -147,7 +147,8 @@ class Operations:
         return None if info is None else info.workspace
 
     async def workspace_file(self, room: str, path: str) -> dict[str, object]:
-        """A text file of the folder a session works in, to show beside its chat."""
+        """A text file of the folder a session works in, or elsewhere on this computer, to show
+        its host beside the chat."""
         workspace = await self.workspace_of(room)
         if workspace is None:
             raise Problem(404, "no_session", "this computer has no such session")
@@ -705,7 +706,9 @@ def _busy() -> Problem:
 
 def _not_shown(refused: NotShown) -> Problem:
     status = {"no_file": 404, "several_files": 409, "file_changed": 409, "protected": 403}
-    extra = {"matches": list(refused.matches)} if refused.matches else {}
+    extra: dict[str, Any] = {"matches": list(refused.matches)} if refused.matches else {}
+    if refused.path is not None:
+        extra["path"] = refused.path
     return Problem(status.get(refused.code, 400), refused.code, str(refused), **extra)
 
 

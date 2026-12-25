@@ -4,7 +4,7 @@ import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "lucide-react";
 import { memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
-import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
+import { fileName, isWholePath, lineCount, type CanvasDoc } from "~/lib/canvas";
 import { reason, shell } from "~/platform";
 import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit } from "~/state/fileEdits";
 import { CodeLine, useHighlight } from "../chat/CodeBlock";
@@ -103,7 +103,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
           </>
         ) : (
           <>
-            {openFile !== null && doc.path && !doc.live ? (
+            {openFile !== null && doc.path && !doc.live && (file === null || !isWholePath(file)) ? (
               <Button size="xs" variant="ghost-muted" onClick={() => openFile(doc.path!, doc.line ?? null, "edit")}>
                 <PencilIcon />
                 {t("Edit")}
