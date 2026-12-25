@@ -88,7 +88,8 @@ export class BrowserAnalytics {
   private readonly version: string;
 
   constructor(private readonly options: BrowserAnalyticsOptions) {
-    this.fetcher = options.fetcher ?? fetch;
+    // Bound: called as this.fetcher(), the browser's own fetch throws "Illegal invocation".
+    this.fetcher = options.fetcher ?? fetch.bind(globalThis);
     this.uuid = options.uuid ?? (() => crypto.randomUUID());
     this.now = options.now ?? (() => new Date());
     this.endpoint = (options.endpoint ?? HOST).replace(/\/+$/, "");

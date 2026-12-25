@@ -111,3 +111,26 @@ describe("first run", () => {
     expect(last.batch[0]).toMatchObject({ event: "app_first_run", properties: { platform: "browser", heard_from: "github" } });
   });
 });
+
+test("the browser's own fetch is called the way a browser accepts", async () => {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", function (this: unknown, url: string) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    sent.push(url);
+    return Promise.resolve(new Response(null, { status: 200 }));
+  });
+  try {
+    const tracker = new BrowserAnalytics({
+      location: { hostname: "plrl.host", href: "https://plrl.host/", search: "" },
+      navigator: { doNotTrack: "0" },
+      storage: memoryStorage(),
+      account: async () => null,
+      endpoint: "https://events.example",
+      version: "0.2.30",
+    });
+    tracker.setConsent(true);
+    await vi.waitFor(() => expect(sent).toEqual(["https://events.example/batch/"]));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
