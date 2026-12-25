@@ -348,6 +348,8 @@ class Rooms:
         self, socket: WebSocket, room_id: str, peer: str, opening: RelayOpen, account: str | None
     ) -> None:
         self._sweep()
+        if room_id not in self._rooms:
+            await self.room_keys.reread(room_id)
         room = self._rooms.get(room_id)
         fresh = room is None
         if room is None:
@@ -365,6 +367,9 @@ class Rooms:
             )
         if room.public_key == opening.public_key:
             gone = CLOSE_ROOM_TAKEN
+            if account is None and self._entitlements is not None and not self._entitlements.ready:
+                # Its certificate cannot be judged yet, but it proved the key the room is held by.
+                account = room.account
         elif self._succeed(room, opening, room_id):
             # Before the account is looked at: a room may go between two computers of one person,
             # and the old host has to hear that it was handed over, or it would come back for it.

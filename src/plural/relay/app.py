@@ -25,6 +25,11 @@ from plural.relay.rooms import Rooms
 
 log = structlog.get_logger(__name__)
 
+# How long a starting relay waits for the accounts key before it takes anyone in. Without the key it
+# cannot tell whose a host is, and it turns computers away. An accounts service that is down does
+# not keep the relay down.
+KEY_PATIENCE_S = 10.0
+
 
 class OutsidePreviews:
     """Runs a middleware for everything but previews, which answer their own CORS as the app."""
@@ -130,6 +135,8 @@ def create_app(
         if entitlements is not None:
             entitlements.start()
         try:
+            if entitlements is not None:
+                await entitlements.asked(KEY_PATIENCE_S)
             yield
         finally:
             if entitlements is not None:
