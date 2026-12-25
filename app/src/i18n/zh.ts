@@ -608,6 +608,8 @@ export const zh: Record<string, string> = {
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "已发出的所有链接都将失效：观看链接、一次性邀请和会话链接。已在会话中的人会留下；下次复制的链接是新的。",
   "Reset links": "重置链接",
   "Open in the Plural app": "在 Plural 应用中打开",
+  "Nothing opened?": "没有打开？",
+  "Install or update the app": "安装或更新应用",
   "More ways to invite": "更多邀请方式",
   "Anyone with the link can watch for 24 hours and ask to write": "持有链接的任何人可在 24 小时内观看并请求发言",
   "Invite link copied (one use)": "邀请链接已复制（一次性）",

@@ -8,6 +8,7 @@ import { reason } from "~/platform";
 import { hub, isCode } from "~/state/hub";
 import { untilAnswered, whyNotJoined } from "~/state/invite";
 import { OrgFace } from "../OrgRail";
+import { OpenInApp } from "../OpenInApp";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -117,6 +118,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
           <p className="flex gap-2.5 text-sm text-pretty text-muted-foreground">
             <CreditCardIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> {t("You pay nothing. The owner of the organization pays for its members.")}
           </p>
+          {over ? null : <OpenInApp join="" org={code} />}
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={close}>
