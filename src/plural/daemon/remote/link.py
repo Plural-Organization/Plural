@@ -38,6 +38,9 @@ MAX_CONNECTIONS: Final = 8
 MAX_DELAY_S: Final = 30.0
 # A relay that has no such address is older than remote control: no use asking every second.
 UNSUPPORTED_DELAY_S: Final = 300.0
+# A stay this long was a good one: the next try after it comes at once. Two copies of one computer
+# push each other out much sooner, and their tries keep growing apart.
+STEADY_S: Final = 30.0
 MAX_MESSAGE_BYTES: Final = HOST_MAX_MESSAGE_BYTES
 
 log = structlog.get_logger(__name__)
@@ -69,9 +72,12 @@ class RemoteLink:
         self._owner = owner
         self._poll_s = poll_s
         self.connected = False
+        # When the relay let this computer in on the latest try; None when it did not.
+        self._let_in_at: float | None = None
         self._open: dict[str, tuple[Connection, asyncio.Task[None]]] = {}
 
     async def serve(self) -> None:
+        loop = asyncio.get_running_loop()
         enforcing = asyncio.create_task(self._enforce())
         delay = 0.5
         try:
@@ -80,14 +86,20 @@ class RemoteLink:
                     await asyncio.sleep(self._poll_s)
                     delay = 0.5
                     continue
+                self._let_in_at = None
                 try:
-                    if await self._session():
-                        delay = 0.5
+                    await self._session()
                 except InvalidStatus as error:
-                    log.warning("remote.relay_refused", status=error.response.status_code)
-                    delay = UNSUPPORTED_DELAY_S
+                    status = error.response.status_code
+                    log.warning("remote.relay_refused", status=status)
+                    # A 5xx is the proxy's word that the relay is away, as while it is replaced.
+                    if status < 500:
+                        delay = UNSUPPORTED_DELAY_S
                 except (OSError, WebSocketException, ValidationError, TimeoutError) as error:
                     log.warning("remote.disconnected", error=str(error))
+                # However the stay ended: a relay that is being replaced closes with an error code.
+                if self._let_in_at is not None and loop.time() - self._let_in_at >= STEADY_S:
+                    delay = 0.5
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, MAX_DELAY_S)
         finally:
@@ -100,13 +112,13 @@ class RemoteLink:
             log.error("remote.store_damaged", error=str(error))
             return False
 
-    async def _session(self) -> bool:
-        """One stay on the relay. True when it got as far as opening the channel."""
+    async def _session(self) -> None:
+        """One stay on the relay."""
         signer = self._signer()
         certificate = await self._certificate()
         if certificate is None:
             log.warning("remote.not_linked")
-            return False
+            return
         key = signer.verifier.public_b64()
         machine = machine_id(key)
         url = f"{self._relay().rstrip('/')}/computer/{machine}"
@@ -122,6 +134,7 @@ class RemoteLink:
             # A relay that refuses closes instead, and the next try waits longer.
             ComputerReady.model_validate_json(await asyncio.wait_for(ws.recv(), 10))
             self.connected = True
+            self._let_in_at = asyncio.get_running_loop().time()
             outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=1024)
             tasks = [
                 asyncio.create_task(self._pump(ws, outbox)),
@@ -135,7 +148,6 @@ class RemoteLink:
                 for task in [*tasks, *(task for _, task in self._open.values())]:
                     task.cancel()
                 self._open.clear()
-        return True
 
     async def _pump(self, ws: ClientConnection, outbox: "asyncio.Queue[str]") -> None:
         with suppress(WebSocketException, OSError):

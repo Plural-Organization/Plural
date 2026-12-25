@@ -4,7 +4,7 @@ import { CheckIcon, ChevronDownIcon, CopyIcon, DownloadIcon, FileCodeIcon, FileD
 import { memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
-import { docLabels, fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
+import { docLabels, fileName, isWholePath, lineCount, type CanvasDoc } from "~/lib/canvas";
 import { reason, shell } from "~/platform";
 import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit, useUnsavedPaths } from "~/state/fileEdits";
 import { CodeLine, useHighlight } from "../chat/CodeBlock";
@@ -126,7 +126,7 @@ export function DocPane({ doc, docs, open, onPick, onClose, selectors, site }: D
           </>
         ) : (
           <>
-            {openFile !== null && doc.path && !doc.live ? (
+            {openFile !== null && doc.path && !doc.live && (file === null || !isWholePath(file)) ? (
               <Button size="xs" variant="ghost-muted" onClick={() => openFile(doc.path!, doc.line ?? null, "edit")}>
                 <PencilIcon />
                 {t("Edit")}

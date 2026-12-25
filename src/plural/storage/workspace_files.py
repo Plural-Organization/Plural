@@ -1,9 +1,11 @@
 """A file of a session's folder, read for the app to show beside the chat, and written back after
-its host changed it there."""
+its host changed it there. The host may also read a file elsewhere on this computer, which is not
+changed from here."""
 
 import hashlib
 import os
 import threading
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -24,9 +26,13 @@ SKIPPED: Final = frozenset({".git", ".hg", ".venv", "node_modules", "__pycache__
 class NotShown(Exception):
     """Why a file is not shown: `code` is what the app is told."""
 
-    def __init__(self, code: str, message: str, matches: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, code: str, message: str, matches: tuple[str, ...] = (), path: str | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
+        # Where a file that is not text is, for the app to open it in another program.
+        self.path = path
         # The files a name could mean, when it is more than one.
         self.matches = matches
 
@@ -37,18 +43,21 @@ class Shown:
     text: str
     truncated: bool
     # What `write_in` is given back to change this very content; None for a file that would lose
-    # something on the way: one shown in part, or not in UTF-8.
+    # something on the way, one shown in part or not in UTF-8, and for one outside the folder.
     version: str | None
 
 
 def read_in(workspace: Path, asked: str) -> Shown:
-    """`asked`, relative to the folder or absolute inside it. Links are followed before the check,
-    so one that leads out of the folder is refused like a `..`.
+    """`asked`, relative to the folder, absolute, or from the home folder (`~/`). Links are followed
+    before the checks. A file outside the folder is read too, and answered with its whole path: the
+    one who asks is the host, on their own computer. What is protected stays so everywhere.
 
     An agent that works in a folder below names files from there (`go.mod`, `internal/app.go`), so
     a path the folder does not have is looked for below it."""
     root = real_path(workspace)
-    target = _inside(root, asked)
+    target = _named(root, asked)
+    if not target.is_file():
+        target = _as_on_disk(target)
     if not target.is_file():
         matches = _ending_in(root, PurePosixPath(asked))
         if not matches:
@@ -61,17 +70,22 @@ def read_in(workspace: Path, asked: str) -> Shown:
         raise NotShown("protected", "this file is protected and not shown")
     with target.open("rb") as file:
         data = file.read(SHOWN_BYTES + 1)
-    if b"\0" in data[:8192]:
-        raise NotShown("binary", "this file is not text")
+    # A PDF may begin with a long stretch of text.
+    if b"\0" in data[:8192] or data.startswith(b"%PDF-"):
+        raise NotShown("binary", "this file is not text", path=str(target))
+    inside = target.is_relative_to(root)
     truncated = len(data) > SHOWN_BYTES
-    version = None if truncated else _version(data)
+    version = _version(data) if inside and not truncated else None
     try:
         text = data[:SHOWN_BYTES].decode("utf-8")
     except UnicodeDecodeError:
         text = data[:SHOWN_BYTES].decode("utf-8", errors="replace")
         version = None
     return Shown(
-        path=target.relative_to(root).as_posix(), text=text, truncated=truncated, version=version
+        path=(target.relative_to(root) if inside else target).as_posix(),
+        text=text,
+        truncated=truncated,
+        version=version,
     )
 
 
@@ -94,13 +108,35 @@ def write_in(workspace: Path, path: str, text: str, version: str) -> str:
     return _version(data)
 
 
-def _inside(root: Path, asked: str) -> Path:
+def _named(root: Path, asked: str) -> Path:
     if not asked or "\0" in asked:
         raise NotShown("bad_path", "that is not a path")
-    target = real_path(root / asked)
+    if asked.startswith("~/"):
+        return real_path(Path.home() / asked[2:].lstrip("/"))
+    return real_path(root / asked)
+
+
+def _inside(root: Path, asked: str) -> Path:
+    target = _named(root, asked)
     if not target.is_relative_to(root):
-        raise NotShown("outside", "only files of the session's folder are shown")
+        raise NotShown("outside", "only files of the session's folder are changed")
     return target
+
+
+def _plain(name: str) -> str:
+    """A name as a model writes it back: a Mac puts a narrow space in the names of screenshots
+    and may keep `й` as two characters."""
+    return " ".join(unicodedata.normalize("NFC", name).split())
+
+
+def _as_on_disk(target: Path) -> Path:
+    """The file beside `target` whose name reads the same, when there is just one."""
+    wanted = _plain(target.name)
+    try:
+        same = [item for item in target.parent.iterdir() if _plain(item.name) == wanted]
+    except OSError:
+        return target
+    return real_path(same[0]) if len(same) == 1 else target
 
 
 def _version(data: bytes) -> str:
@@ -132,4 +168,5 @@ def _ending_in(root: Path, asked: PurePosixPath) -> list[Path]:
 
 
 def _denied(root: Path, path: Path) -> bool:
-    return is_denied_path(path.relative_to(root)) or is_credential_store(path)
+    named = path.relative_to(root) if path.is_relative_to(root) else path
+    return is_denied_path(named) or is_credential_store(path)

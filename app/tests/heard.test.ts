@@ -44,7 +44,7 @@ test("names, commands and what people wrote stay as they are, and a reason insid
 
 test("a counted notice keeps its count, and several at once are translated line by line", () => {
   setLang("ru");
-  expect(heard("run aborted ×3")).toBe("Агент остановлен ×3");
+  expect(heard("The agent was stopped ×3")).toBe("Агент остановлен ×3");
   expect(heard("plugin a failed: boom\nplugin b failed: unknown error")).toBe("Плагин a не сработал: boom\nПлагин b не сработал: неизвестная ошибка");
 });
 

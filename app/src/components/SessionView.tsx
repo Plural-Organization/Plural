@@ -81,7 +81,7 @@ import { DiffPane, ToolPane } from "./canvas/CanvasPane";
 import { SessionPanel } from "./SessionPanel";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
-import { canvasDocs, fileDoc, withDocTab, type CanvasDoc } from "~/lib/canvas";
+import { canvasDocs, fileDoc, isWholePath, openedElsewhere, withDocTab, type CanvasDoc } from "~/lib/canvas";
 import { closeTool, HIDDEN, hidePanel, isTool, keptPage, openTab, pageOf, reopened, toggleTab, type Panel, type PanelTab, type Tool } from "~/lib/panel";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile, type FileOpener } from "./chat/FileLink";
@@ -160,9 +160,9 @@ interface SessionViewProps {
 /** Why a file a reply named did not open, in the person's language and naming the file. */
 function fileProblem(path: string, error: unknown): string {
   const code = error instanceof DaemonError ? error.code : "";
+  if (code === "no_file" && (isWholePath(path) || /^(?:~|\.\.)\//.test(path))) return t("There is no {path} on this computer: the agent named it but did not write it, or it was moved.", { path });
   if (code === "no_file") return t("There is no {path} in this folder: the agent named it but did not write it, or it was moved.", { path });
-  if (code === "binary") return t("{path} is not a text file, so it is not shown here.", { path });
-  if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
+  if (code === "protected") return t("{path} may hold keys or passwords, so Plural does not open it.", { path });
   return t("{path} could not be opened.", { path });
 }
 
@@ -299,30 +299,37 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
   // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
   const runningRef = useRef(false);
   runningRef.current = projection.state.run !== null;
-  const openFile = useMemo(
-    (): FileOpener | null =>
-      hosted === null
-        ? null
-        : (path, line, how) => {
-            void daemon()
-              .sessionFile(room, path)
-              .then((found) => {
-                const doc = fileDoc(found.path, found.truncated ? `${found.text}\n…` : found.text, line);
-                setFiles((current) => [...current.filter((item) => item.id !== doc.id), doc]);
-                if (how === "done") endEdit(room, found.path);
-                openDoc(doc.id);
-                if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
-              })
-              .catch((error: unknown) => {
-                if (how === "done") endEdit(room, path);
-                if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches, edit: how === "edit" });
-                else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
-                  notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
-                else notifyRef.current("dim", fileProblem(path, error));
-              });
-          },
-    [hosted === null, room, openDoc],
-  );
+  const itemsRef = useRef(feed.items);
+  itemsRef.current = feed.items;
+  const openFile = useMemo((): FileOpener | null => {
+    if (hosted === null) return null;
+    const open: FileOpener = (path, line, how) => {
+      void daemon()
+        .sessionFile(room, path)
+        .then((found) => {
+          const doc = fileDoc(found.path, found.truncated ? `${found.text}\n…` : found.text, line);
+          setFiles((current) => [...current.filter((item) => item.id !== doc.id), doc]);
+          if (how === "done") endEdit(room, found.path);
+          openDoc(doc.id);
+          if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
+        })
+        .catch((error: unknown) => {
+          if (how === "done") endEdit(room, path);
+          const elsewhere = openedElsewhere(itemsRef.current, path);
+          if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches, edit: how === "edit" });
+          else if (error instanceof DaemonError && error.code === "binary")
+            void shell()
+              .openFile(room, path)
+              .catch(String)
+              .then((problem) => problem !== "" && notifyRef.current("dim", t("{path} could not be opened.", { path })));
+          else if (error instanceof DaemonError && error.code === "no_file" && elsewhere !== null) open(elsewhere, line, how);
+          else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
+            notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
+          else notifyRef.current("dim", fileProblem(path, error));
+        });
+    };
+    return open;
+  }, [hosted === null, room, openDoc]);
   const shownDocs = useMemo(() => (files.length === 0 ? docs : [...docs, ...files]), [docs, files]);
   everyDoc.current = shownDocs;
   const openDocs = useMemo(() => {

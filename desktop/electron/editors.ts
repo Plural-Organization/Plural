@@ -74,7 +74,8 @@ function launch(args: string[]): Promise<string> {
 }
 
 /**
- * Opens `folder` in the editor, or `file` of that folder (at `line` where the editor can go to one).
+ * Opens `folder` in the editor, or `file` of that folder (at `line` where the editor can go to one). With no
+ * folder, `file` is one elsewhere that the daemon read for the host, and opens alone.
  * Answers "" when it opened, else why not, in words for the person.
  */
 export async function openInEditor(id: unknown, folder: unknown, file: unknown = null, line: unknown = null): Promise<string> {
@@ -82,14 +83,14 @@ export async function openInEditor(id: unknown, folder: unknown, file: unknown =
   const editor = EDITORS.find((item) => item.id === id);
   const app = editor === undefined ? null : bundle(editor);
   if (editor === undefined || app === null) return "that editor is not installed";
-  const root = realFolder(folder);
-  if (root === null) return "not a folder";
-  if (file === null || file === undefined) return launch(["-a", app, root]);
-  const path = fileInside(root, file);
+  const root = folder === null ? null : realFolder(folder);
+  if (root === null && folder !== null) return "not a folder";
+  if (root !== null && (file === null || file === undefined)) return launch(["-a", app, root]);
+  const path = root === null ? (typeof file === "string" && isAbsolute(file) ? file : null) : fileInside(root, file);
   if (path === null) return "the folder has no such file";
   const at = typeof line === "number" && Number.isInteger(line) && line > 0 ? line : null;
   // The folder first, so the file opens in its project and not in a window of its own.
-  const opened = await launch(["-a", app, root]);
+  const opened = root === null ? "" : await launch(["-a", app, root]);
   if (opened !== "") return opened;
   if (editor.scheme !== undefined && at !== null) {
     const url = `${editor.scheme}://file${path.split(sep).map(encodeURIComponent).join("/")}:${at}`;

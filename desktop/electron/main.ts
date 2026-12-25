@@ -16,6 +16,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { keptHostCommand, Updater } from "./update";
 import * as git from "./git";
+import { binaryPath, isLookedAt, outsidePath } from "./documents";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
 import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
@@ -528,8 +529,21 @@ async function editorIcon(path: string): Promise<string | null> {
 }
 ipcMain.handle("plural:editors", async () => Promise.all(installedEditors().map(async ({ id, name, path }) => ({ id, name, icon: await editorIcon(path) }))));
 ipcMain.handle("plural:open-in-editor", async (_event, id: unknown, room: unknown, file: unknown, line: unknown) => {
+  const elsewhere = typeof file === "string" && isAbsolute(file) ? outsidePath(await sessionFile(room, file)) : null;
+  if (elsewhere !== null) return openInEditor(id, null, elsewhere, line);
   const folder = await roomFolder(String(room), true).catch(() => null);
   return folder === null ? "not a folder" : openInEditor(id, folder, file, line);
+});
+// The daemon's answer to reading a file for the host of this room: it finds the file and keeps what is protected.
+const sessionFile = (room: unknown, path: unknown) => forwardStarting({ method: "GET", path: `/v1/sessions/${encodeURIComponent(String(room))}/file?path=${encodeURIComponent(String(path))}` });
+// A file the chat names that is not text (a PDF, a picture, a sheet), in the program this computer opens it with.
+ipcMain.handle("plural:open-file", async (event, room: unknown, asked: unknown) => {
+  if (!fromOwnPage(event)) return "not allowed";
+  const path = binaryPath(await sessionFile(room, asked));
+  if (path === null) return "no such file";
+  // With no program for it, its folder.
+  if (!isLookedAt(path) || (await shell.openPath(path)) !== "") shell.showItemInFolder(path);
+  return "";
 });
 // A picture from the chat, as the page has it: checked to be a picture by its bytes, kept to the
 // host's size limit, and named after its file without any folder in the name.

@@ -10,7 +10,7 @@ import { FileLink, OpenFile, fileRef } from "./FileLink";
 // An item of a list of tasks: `[x] done`, `[ ] open`.
 const TASK = /^\[([ xX])\]\s+(.*)$/s;
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^[\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^[\]\n]+\]\((?:<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+|(?:~?\/|\.{1,2}\/|file:\/\/)(?:[^()\n]|\([^()\n]*\))+|[^)\s]+)\))|(@[\w.-]+)/g;
 
 function decoded(text: string): string {
   try {
@@ -49,15 +49,15 @@ function inlineNodes(text: string, depth = 0, files = false): ReactNode[] {
       nodes.push(<em key={key++}>{inner(token.slice(1, -1))}</em>);
     } else if (match[4]) {
       const split = token.indexOf("](");
-      const target = token.slice(split + 2, -1);
+      const target = token.slice(split + 2, -1).replace(/^<(.*)>$/, "$1");
       if (!/^https?:\/\//.test(target)) {
-        const local = files ? fileRef(decoded(target.replace(/^file:\/\//, "").replace(/#L(\d+)$/, ":$1"))) : null;
+        const local = files ? fileRef(decoded(target.replace(/^file:\/\//, "").replace(/#L(\d+)(?:-L?\d+)?$/, ":$1"))) : null;
         nodes.push(
           local === null ? (
             <span key={key++}>{inner(token.slice(1, split))}</span>
           ) : (
             <FileLink key={key++} path={local.path} line={local.line}>
-              {token.slice(1, split)}
+              {token.slice(1, split).replace(/^`(.*)`$/, "$1")}
             </FileLink>
           ),
         );
@@ -65,7 +65,7 @@ function inlineNodes(text: string, depth = 0, files = false): ReactNode[] {
         continue;
       }
       nodes.push(
-        <a key={key++} href={token.slice(split + 2, -1)} target="_blank" rel="noopener noreferrer" className="text-primary underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary">
+        <a key={key++} href={target} target="_blank" rel="noopener noreferrer" className="text-primary underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary">
           {token.slice(1, split)}
         </a>,
       );

@@ -298,6 +298,8 @@ export interface PluralDesktop {
   paste(): Promise<string>;
   /** Shows the folder of a room hosted here in Finder. */
   reveal(room: string): Promise<string>;
+  /** Opens a file a session's chat names that is not text in the program this computer has for it, or shows it in its folder; "" when it did. */
+  openFile(room: string, path: string): Promise<string>;
   /** The code editors installed on this computer. */
   editors(): Promise<{ id: string; name: string; icon?: string | null }[]>;
   /** Opens the folder of a room hosted here, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */

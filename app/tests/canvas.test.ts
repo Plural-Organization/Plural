@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedItem } from "@plural/client";
-import { canvasDocs, docLabels, docTitle, fileName, withDocTab } from "../src/lib/canvas";
+import { canvasDocs, docLabels, docTitle, fileName, openedElsewhere, withDocTab } from "../src/lib/canvas";
 
 const code = (lines: number) => Array.from({ length: lines }, (_, index) => `line ${index + 1}`).join("\n");
 const reply = (text: string, streaming = false): FeedItem => ({ kind: "assistant", id: "m1", text, streaming });
@@ -75,4 +75,13 @@ test("a document opens in a tab once, and a newer writing of a file takes the ta
   expect(withDocTab(tabs, "c", docs)).toEqual(["c", "b"]);
   expect(docLabels(docs.slice(0, 2))).toEqual(["docs/plan.md", "src/plan.md"]);
   expect(docLabels(docs.slice(0, 1))).toEqual(["plan.md"]);
+});
+
+test("a bare name means the file outside the folder that the agent opened last under it", () => {
+  const read = (path: string): FeedItem => ({ kind: "tool", id: path, call: { name: "read", subject: path, args: { path } }, status: "ok" }) as unknown as FeedItem;
+  const items = [read("/Users/me/Old/notes.md"), read("/Users/me/Documents/notes.md"), read("src/plan.md"), read("../Other/plan.md")];
+  expect(openedElsewhere(items, "notes.md")).toBe("/Users/me/Documents/notes.md");
+  expect(openedElsewhere(items, "./plan.md")).toBe("../Other/plan.md");
+  expect(openedElsewhere(items, "otes.md")).toBeNull();
+  expect(openedElsewhere(items, "/Users/me/Documents/notes.md")).toBeNull();
 });
