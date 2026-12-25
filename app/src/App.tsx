@@ -213,6 +213,11 @@ export function App() {
   };
   // An organization's invite this tab was opened with, kept across signing in, or one a `plural://` link brought.
   const [invited, setInvited] = useState(pendingInvite);
+  // Signed in for the sake of an invite: back to it, rather than to Settings with the invite behind them.
+  const linked = setup.account?.linked === true;
+  useEffect(() => {
+    if (linked && pendingInvite() !== null) setSettings((open) => (open === "account" ? null : open));
+  }, [linked]);
   const endInvite = () => {
     forgetInvite();
     setInvited(null);
@@ -232,6 +237,8 @@ export function App() {
           if (code !== "") {
             holdInvite(code);
             setInvited(code);
+            // The invite waits while Settings is open; one just pressed is not to wait for that.
+            setSettings(null);
             return;
           }
           const link = sharedOnLoad({ search: "", hash: `#${opened}` });
@@ -1758,7 +1765,7 @@ export function App() {
       {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
           code={invited}
-          signedIn={setup.account?.linked === true}
+          signedIn={setup.account === null && setup.connecting ? null : linked}
           name={joinAs}
           onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
           onOpen={(id) => {
