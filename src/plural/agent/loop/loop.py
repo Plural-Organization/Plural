@@ -1,7 +1,8 @@
 import asyncio
 import re
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 
 import structlog
@@ -74,6 +75,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.resilient import ResilientProvider
 from plural.agent.tools.base import ToolCtx, ToolResult
+from plural.agent.tools.extra.steps import STEPS
 from plural.agent.tools.registry import ToolRegistry
 from plural.agent.tracing import INPUT_CHARS, OUTPUT_CHARS, Span, Tracer, clip
 from plural.core.ports import IdGenerator
@@ -116,6 +118,24 @@ WRAP_UP = (
     "above shows it."
 )
 OUT_OF_TURNS = "Not executed: the run is out of steps"
+# How many rounds of tool calls a list with steps left may go without a change before the model is
+# reminded of it, and again after as many more.
+STEPS_EVERY = 8
+STEPS_STALE = (
+    "The people in the room follow your list of steps, and it has not changed for a while. If it "
+    "is behind, send the whole list with `steps` beside your next call; if it is right, go on."
+)
+# What a run that answered with steps left is asked, so that the list says what was done.
+STEPS_CLOSE = (
+    "Your answer has reached the people in the room, but the list of steps they see still has "
+    "some left. Send the whole list once more with `steps`: done for each step that the "
+    "conversation above shows was done, the others as they are. Your answer is given, so a step "
+    "that was only to answer is done. Call nothing else and write nothing; if the list is right "
+    "as it stands, reply OK."
+)
+RUN_OVER = "Not executed: the run is over"
+# The answer is there already, so whoever asked does not wait long for the list to follow.
+STEPS_CLOSE_S = 60.0
 # A short reply that ends on what the model is about to do: "I'll read pages.py next."
 _PROMISE = re.compile(
     r"(?:^|[.!?:\n]\s*)(?:I['’]ll|I will|I am going to|I['’]m going to|Let me|Next,? I|"
@@ -222,10 +242,13 @@ class AgentLoop:
         role: str = "main",
         hooks: LoopHooks | None = None,
         still_open: Callable[[], str] | None = None,
+        steps_left: Callable[[], str] | None = None,
     ) -> None:
         self._tools = tools
         # What a summary must not lose, whatever it says: steps left, commands that still run.
         self._still_open = still_open or str
+        # The list of steps as the room sees it, while one of them is left.
+        self._steps_left = steps_left or str
         self._gate = gate
         self._hooks = hooks or NoHooks()
         self._context = context
@@ -521,6 +544,9 @@ class AgentLoop:
         # A run nobody asked for may end without a word.
         unasked = prompt.unasked
         nudges = 0
+        # Rounds of tool calls since the list of steps was sent; None before the first round.
+        since_steps: int | None = None
+        listed = self._steps_left()
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
         await self._window_by_now()
@@ -613,6 +639,14 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CIRCLING))
                 if fresh := self._declare_loaded_tools():
                     yield ToolsLoaded(fresh)
+                if ended:
+                    # Code can send the list too, so a list that changed counts as sent.
+                    left = self._steps_left()
+                    sent = left != listed or any(c.name == STEPS for c in assistant.tool_calls)
+                    since_steps, listed = 0 if sent else (since_steps or 0) + 1, left
+                    if left and since_steps and since_steps % STEPS_EVERY == 0:
+                        note = NotesTurn(source=HARNESS_SOURCE, text=f"{STEPS_STALE}\n\n{left}")
+                        self._conversation.append(note)
                 # Tools that all ask to terminate hand the turn back without another model call.
                 has_tool_calls = bool(ended) and not all(result.terminate for result in ended)
                 if has_tool_calls:
@@ -637,6 +671,12 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=NUDGE))
                     continue
                 if not has_tool_calls and not queued:
+                    if since_steps is not None and answered:
+                        async for event in self._close_steps(provenance, cancel):
+                            yield event
+                        if cancel.is_set():
+                            yield RunEnd(RunEndReason.ABORTED, self._usage)
+                            return
                     if answered or unasked:
                         yield RunEnd(RunEndReason.STOP, self._usage)
                     else:
@@ -700,6 +740,54 @@ class AgentLoop:
             yield start
             yield end
 
+    async def _close_steps(
+        self, provenance: Provenance, cancel: asyncio.Event
+    ) -> AsyncIterator[AgentEvent]:
+        """One more model call after the answer when the list of steps still has some left.
+
+        A model often answers without ticking off its last steps, and the room would go on
+        seeing them as open. Only the model knows which were done, so it is asked; nobody ticks
+        them for it. Its words are not shown, as the answer is the last thing to read, and only
+        `steps` runs. Without a new list, whatever the reason, the old one stays.
+        """
+        left = self._steps_left()
+        if not left or self._gate.turn_limit(usage=self._usage, provenance=provenance):
+            return
+        before = len(self._conversation)
+        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=f"{STEPS_CLOSE}\n\n{left}"))
+        turn = _Turn(self._ids.new("m_"))
+        fills: list[AgentEvent] = []
+        finished = False
+        try:
+            async with asyncio.timeout(STEPS_CLOSE_S):
+                async with aclosing(self._model_turn(turn, cancel)) as events:
+                    async for event in events:
+                        if isinstance(event, ContextFill):
+                            fills.append(event)
+            finished = not cancel.is_set() and turn.stop not in _UNFINISHED
+        except (ProviderError, TimeoutError) as error:
+            log.warning("agent.close_steps_failed", error=str(error) or "timed out")
+        for fill in fills:
+            yield fill
+        assistant = turn.assistant()
+        if not finished or all(call.name != STEPS for call in assistant.tool_calls):
+            # Nothing came of it, so the conversation ends on the answer, as the room's does.
+            del self._conversation[before:]
+            self._measured = min(self._measured, before)
+            return
+        self._conversation.append(assistant)
+        for call in assistant.tool_calls:
+            if call.name == STEPS:
+                async for event in self._runner.run_group((call,), provenance, cancel):
+                    if isinstance(event, ToolEnd):
+                        self._answer(call, event.result)
+                    yield event
+            else:
+                start, end = self._runner.skip(call, RUN_OVER)
+                self._answer(call, end.result)
+                yield start
+                yield end
+
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""
         if prompt.chat:
@@ -720,7 +808,7 @@ class AgentLoop:
             self._compaction_failed = True
             log.warning("agent.compaction_failed", error=str(error))
 
-    async def _model_turn(self, turn: _Turn, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
+    async def _model_turn(self, turn: _Turn, cancel: asyncio.Event) -> AsyncGenerator[AgentEvent]:
         """One model call: its text and thinking go out as deltas, the rest is kept in `turn`."""
         measured = len(self._conversation)
         request = await self._hooks.request(self._request())

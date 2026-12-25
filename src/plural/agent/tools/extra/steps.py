@@ -30,20 +30,25 @@ class StepsTool(TypedTool[StepsArgs]):
         risk=ToolRisk.READ,
         args_model=StepsArgs,
         guidelines=(
-            "For work of three or more steps, or several requests at once, keep the list with "
-            "steps: one step doing at a time, done only when you checked that it works. Not for "
-            "a question or a small change.",
+            "Keep a list with steps for long work with three or more parts that each end in a "
+            "result, or for several requests at once: one step doing at a time, done only when you "
+            "checked that it works. Send it a last time before your final answer. Looking around "
+            "first and giving the answer are not steps. No list for a question, a small change, or "
+            "one thing that only takes many calls.",
         ),
     )
 
     def __init__(self, show: Show) -> None:
         self._show = show
+        # The list as last sent; None before the first one of this process.
+        self.shown: tuple[StepView, ...] | None = None
 
     def subject(self, args: StepsArgs) -> str:
         done = sum(step.state is StepState.DONE for step in args.steps)
         return f"{done}/{len(args.steps)}"
 
     async def run(self, args: StepsArgs, ctx: ToolCtx) -> ToolResult:
+        self.shown = args.steps
         self._show(args.steps)
         left = [step.text for step in args.steps if step.state is not StepState.DONE]
         if not left:

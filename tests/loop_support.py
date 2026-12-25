@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from plural.agent.context.context import ContextBuilder
@@ -73,6 +73,7 @@ def make_loop(
     hooks: LoopHooks | None = None,
     context: ContextBuilder | None = None,
     extra: Sequence[Tool] = (),
+    steps_left: Callable[[], str] | None = None,
 ) -> AgentLoop:
     (tmp_path / "a.txt").write_text("alpha\n")
     tools = builtin_tools()
@@ -88,6 +89,7 @@ def make_loop(
         limits=limits,
         helper=helper,
         hooks=hooks,
+        steps_left=steps_left,
     )
 
 
