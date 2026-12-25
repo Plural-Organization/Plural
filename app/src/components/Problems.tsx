@@ -1,9 +1,10 @@
 // The app's problems, stacked at the bottom right, newest last. Each goes by itself after a while,
 // unless the pointer or focus is on it or it lasts until it is over (a lost connection).
 import { AlertTriangleIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { heard } from "~/i18n/heard";
+import { track } from "~/lib/analytics";
 import { openReport } from "~/state/bugReport";
 import { dismiss, useProblems, type Problem } from "~/state/problems";
 
@@ -48,6 +49,12 @@ function Item({ problem }: { problem: Problem }) {
 
 export function Problems() {
   const problems = useProblems();
+  // Each is counted once, by its kind alone; the same one told again keeps its id.
+  const counted = useRef(0);
+  useEffect(() => {
+    for (const { id, key } of problems) if (id > counted.current) track("app_problem", { kind: key === "hub" ? "hub" : "other" });
+    counted.current = Math.max(counted.current, ...problems.map((problem) => problem.id));
+  }, [problems]);
   if (problems.length === 0) return null;
   return (
     // Above the composer on a phone, where the bottom of the screen is the prompt.

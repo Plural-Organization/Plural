@@ -20,7 +20,7 @@ import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
 import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
 import { Analytics, analyticsAllowed } from "./analytics";
-import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
+import { FROM_PAGE, type GitAction, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 import { NOT_SENT } from "../../app/src/lib/report-schema";
 
 const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
@@ -397,6 +397,12 @@ async function roomFolder(room: string, saved = false): Promise<string> {
 async function repository(room: string, repo: string): Promise<string> {
   return git.repositoryFolder(await sessionFolder(room), String(repo));
 }
+/** Counts what a person did with git once it is done: the kind of it, nothing of the repository. */
+async function counted<T>(action: GitAction, work: Promise<T>): Promise<T> {
+  const done = await work;
+  analytics?.track("git_used", { action });
+  return done;
+}
 ipcMain.handle("plural:git-repositories", async (_event, room: string) => git.repositories(await sessionFolder(room)));
 ipcMain.handle("plural:git-status", async (_event, room: string, repo: string) => git.status(await repository(room, repo)));
 ipcMain.handle("plural:git-diff", async (_event, room: string, repo: string, path: string, from: string | null) => git.diff(await repository(room, repo), String(path), from === null ? null : String(from)));
@@ -406,22 +412,22 @@ ipcMain.handle("plural:git-stage-hunk", async (_event, room: string, repo: strin
 ipcMain.handle("plural:git-unstage-hunk", async (_event, room: string, repo: string, path: string, hunk: string) => git.unstageHunk(await repository(room, repo), String(path), String(hunk)));
 ipcMain.handle("plural:git-stage", async (_event, room: string, repo: string, paths: string[]) => git.stage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
 ipcMain.handle("plural:git-unstage", async (_event, room: string, repo: string, paths: string[]) => git.unstage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
-ipcMain.handle("plural:git-commit", async (_event, room: string, repo: string, message: string, all: boolean) => git.commit(await repository(room, repo), String(message), all === true));
+ipcMain.handle("plural:git-commit", async (_event, room: string, repo: string, message: string, all: boolean) => counted("commit", git.commit(await repository(room, repo), String(message), all === true)));
 ipcMain.handle("plural:git-branches", async (_event, room: string, repo: string) => git.branches(await repository(room, repo)));
-ipcMain.handle("plural:git-switch", async (_event, room: string, repo: string, ref: string) => git.switchBranch(await repository(room, repo), String(ref)));
-ipcMain.handle("plural:git-create-branch", async (_event, room: string, repo: string, name: string) => git.createBranch(await repository(room, repo), String(name)));
+ipcMain.handle("plural:git-switch", async (_event, room: string, repo: string, ref: string) => counted("branch_switched", git.switchBranch(await repository(room, repo), String(ref))));
+ipcMain.handle("plural:git-create-branch", async (_event, room: string, repo: string, name: string) => counted("branch_created", git.createBranch(await repository(room, repo), String(name))));
 ipcMain.handle("plural:git-fetch", async (_event, room: string, repo: string) => git.fetchRemote(await repository(room, repo)));
-ipcMain.handle("plural:git-pull", async (_event, room: string, repo: string) => git.pull(await repository(room, repo)));
-ipcMain.handle("plural:git-push", async (_event, room: string, repo: string) => git.push(await repository(room, repo)));
-ipcMain.handle("plural:git-undo-commit", async (_event, room: string, repo: string, sha: string) => git.undoCommit(await repository(room, repo), String(sha)));
+ipcMain.handle("plural:git-pull", async (_event, room: string, repo: string) => counted("pull", git.pull(await repository(room, repo))));
+ipcMain.handle("plural:git-push", async (_event, room: string, repo: string) => counted("push", git.push(await repository(room, repo))));
+ipcMain.handle("plural:git-undo-commit", async (_event, room: string, repo: string, sha: string) => counted("commit_undone", git.undoCommit(await repository(room, repo), String(sha))));
 /** A side of a conflict as the page names it; anything else is refused, not guessed. */
 function oneOf<Side extends string>(sides: readonly Side[], side: unknown): Side {
   const found = sides.find((item) => item === side);
   if (found === undefined) throw new Error("that is not a side of a conflict");
   return found;
 }
-ipcMain.handle("plural:git-resolve-conflict", async (_event, room: string, repo: string, path: string, index: number, text: string, take: string) => git.resolveConflict(await repository(room, repo), String(path), Number(index), String(text), oneOf(["ours", "theirs", "both"], take)));
-ipcMain.handle("plural:git-resolve-file", async (_event, room: string, repo: string, path: string, take: string) => git.resolveFile(await repository(room, repo), String(path), oneOf(["ours", "theirs"], take)));
+ipcMain.handle("plural:git-resolve-conflict", async (_event, room: string, repo: string, path: string, index: number, text: string, take: string) => counted("conflict_resolved", git.resolveConflict(await repository(room, repo), String(path), Number(index), String(text), oneOf(["ours", "theirs", "both"], take))));
+ipcMain.handle("plural:git-resolve-file", async (_event, room: string, repo: string, path: string, take: string) => counted("conflict_resolved", git.resolveFile(await repository(room, repo), String(path), oneOf(["ours", "theirs"], take))));
 ipcMain.handle("plural:git-log", async (_event, room: string, repo: string, path: string | null, skip: number) => gitHistory.log(await repository(room, repo), path === null ? null : String(path), Number(skip)));
 ipcMain.handle("plural:git-commit-detail", async (_event, room: string, repo: string, sha: string) => gitHistory.commitDetail(await repository(room, repo), String(sha)));
 ipcMain.handle("plural:git-commit-diff", async (_event, room: string, repo: string, sha: string, path: string, from: string | null) => gitHistory.commitDiff(await repository(room, repo), String(sha), String(path), from === null ? null : String(from)));
@@ -429,7 +435,7 @@ ipcMain.handle("plural:git-work", async (_event, room: string, repo: string, bas
 ipcMain.handle("plural:git-between", (_event, base: string, head: string) => gitHistory.between(fetched.folder(String(base), String(head)), String(base), String(head)));
 ipcMain.handle("plural:git-blame", async (_event, room: string, repo: string, path: string, before: string | null) => gitHistory.blame(await repository(room, repo), String(path), before === null ? null : String(before)));
 ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) => gitHistory.stashes(await repository(room, repo)));
-ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));
+ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => counted("stashed", gitHistory.stash(await repository(room, repo), String(message))));
 ipcMain.handle("plural:git-apply-stash", async (_event, room: string, repo: string, sha: string, drop: boolean) => gitHistory.applyStash(await repository(room, repo), String(sha), drop === true));
 ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: string, sha: string) => gitHistory.dropStash(await repository(room, repo), String(sha)));
 // The terminals of the sessions hosted here (ADR 0043). They are this process's: the engine, which other pages and

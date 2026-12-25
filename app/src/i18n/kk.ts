@@ -903,7 +903,8 @@ export const kk: Record<string, string> = {
   // Team window redesign
   // Usage data
   "Usage data": "Пайдалану деректері",
-  "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.": "Plural қай мүмкіндіктерді қолданатыныңызды жібереді, мысалы сессияны бастау немесе промпт жіберу. Аккаунтқа кіргенде бұл деректер Plural аккаунтыңызбен байланыстырылады.",
+  "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.": "Plural қай мүмкіндіктерді қолданатыныңызды, агенттің қанша уақыт жұмыс істегенін және ақау болған-болмағанын жібереді. Аккаунтқа кіргенде бұл деректер Plural аккаунтыңызбен байланыстырылады.",
+  "What is sent has changed a little, so Plural asks again.": "Жіберілетін деректер аздап өзгерді, сондықтан Plural қайта сұрайды.",
   "Message text, code and file names are never sent.": "Хабарлама мәтіні, код және файл атаулары ешқашан жіберілмейді.",
   "Turn it off any time in Settings → Privacy.": "Кез келген уақытта өшіруге болады: Баптаулар → Құпиялылық.",
   "Privacy policy": "Құпиялылық саясаты",

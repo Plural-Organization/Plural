@@ -1,7 +1,7 @@
 // Browser-side usage data. It shares the app's allowlist and consent UI with desktop, but sends
 // directly because a browser has no trusted main process. Nothing is sent outside the production
 // site, before consent, or when the browser asks not to be tracked.
-import { HEARD_FROM, validate, type EventName, type HeardFrom } from "~/lib/analytics-schema";
+import { covered, HEARD_FROM, TERMS, validate, type EventName, type HeardFrom } from "~/lib/analytics-schema";
 import { NOT_SENT, postReport, reportEvent, type ReportAnswer } from "~/lib/report-schema";
 import type { AnalyticsStatus } from "~/platform";
 import type { AccountInfo } from "./accounts";
@@ -17,6 +17,7 @@ type Consent = AnalyticsStatus["consent"];
 interface Saved {
   installId: string;
   consent: Consent;
+  terms: number;
   firstRunSent: boolean;
   heardFrom: HeardFrom | null;
 }
@@ -98,12 +99,13 @@ export class BrowserAnalytics {
   }
 
   status(): AnalyticsStatus {
-    return { consent: this.saved.consent, active: this.active, heardFrom: this.saved.heardFrom };
+    return { consent: this.saved.consent, outdated: this.saved.consent === "granted" && this.saved.terms < TERMS, active: this.active, heardFrom: this.saved.heardFrom };
   }
 
   setConsent(on: boolean): AnalyticsStatus {
     if (on) {
       this.saved.consent = "granted";
+      this.saved.terms = TERMS;
       this.save();
       const held = this.held;
       this.held = [];
@@ -159,7 +161,7 @@ export class BrowserAnalytics {
   }
 
   private enqueue(item: Held): void {
-    if (!this.active || this.saved.consent !== "granted") return;
+    if (!this.active || this.saved.consent !== "granted" || !covered(item.name, this.saved.terms)) return;
     this.sending = this.sending.then(async () => {
       let account: AccountInfo | null = null;
       try {
@@ -190,13 +192,14 @@ export class BrowserAnalytics {
   }
 
   private load(): Saved {
-    const fresh: Saved = { installId: this.uuid(), consent: "unknown", firstRunSent: false, heardFrom: null };
+    const fresh: Saved = { installId: this.uuid(), consent: "unknown", terms: 1, firstRunSent: false, heardFrom: null };
     try {
       const data = JSON.parse(this.options.storage.getItem(STORAGE_KEY) ?? "null") as Partial<Saved> | null;
       if (data === null) return fresh;
       return {
         installId: typeof data.installId === "string" && data.installId !== "" ? data.installId : fresh.installId,
         consent: data.consent === "granted" || data.consent === "denied" ? data.consent : "unknown",
+        terms: typeof data.terms === "number" ? data.terms : 1,
         firstRunSent: data.firstRunSent === true,
         heardFrom: typeof data.heardFrom === "string" && (HEARD_FROM as readonly string[]).includes(data.heardFrom) ? data.heardFrom : null,
       };

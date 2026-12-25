@@ -68,7 +68,7 @@ import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { UsageNotice } from "./components/UsageNotice";
-import { firstRunDone } from "./lib/analytics";
+import { firstRunDone, useOpened } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
@@ -677,6 +677,9 @@ export function App() {
   }, [inboxAt, tasksAt]);
   // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
   const [bellOpen, setBellOpen] = useState(false);
+  useOpened("settings", settings !== null);
+  useOpened("search", searching);
+  useOpened("notifications", bellOpen);
   const [bellTab, setBellTab] = useState<BellTab>("work");
   // The side panel: undefined is closed, null shows only the rules for senders.
   const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);

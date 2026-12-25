@@ -903,7 +903,8 @@ export const zh: Record<string, string> = {
   // Team window redesign
   // Usage data
   "Usage data": "使用数据",
-  "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.": "Plural 会发送你使用了哪些功能，例如开始会话或发送提示。登录后，这些数据会与你的 Plural 账户关联。",
+  "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.": "Plural 会发送你使用了哪些功能、代理工作了多长时间以及是否出现故障。登录后，这些数据会与你的 Plural 账户关联。",
+  "What is sent has changed a little, so Plural asks again.": "发送的内容略有变化，因此 Plural 再次询问。",
   "Message text, code and file names are never sent.": "消息文本、代码和文件名永远不会被发送。",
   "Turn it off any time in Settings → Privacy.": "可随时在“设置 → 隐私”中关闭。",
   "Privacy policy": "隐私政策",

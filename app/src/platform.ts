@@ -8,6 +8,7 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { heard } from "~/i18n/heard";
+import { trackTeam } from "~/lib/analytics";
 import { clientFor } from "~/lib/client-info";
 import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
@@ -362,6 +363,8 @@ export type TerminalOpened = { ok: true; terminal: TerminalInfo } | { ok: false;
 
 export interface AnalyticsStatus {
   consent: "unknown" | "granted" | "denied";
+  /** The yes was given before the notice asked about more: only what it covered is sent until it is asked again. */
+  outdated: boolean;
   active: boolean;
   heardFrom: string | null;
 }
@@ -438,7 +441,13 @@ export function clientInfo(): ClientInfo {
 
 /** The daemon's calls, the same everywhere: through the main process in the app, over loopback in a browser. */
 export function daemon(): Daemon {
-  return createDaemon(forwardTransport((request) => shell().daemon(request)));
+  return createDaemon(
+    forwardTransport(async (request) => {
+      const reply = await shell().daemon(request);
+      trackTeam(request, reply.status);
+      return reply;
+    }),
+  );
 }
 
 /** What went wrong, in the app's language where it is known. Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */

@@ -2,7 +2,7 @@
 // Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FROM_PAGE, modelFamily, providerKey, validate } from "../../app/src/lib/analytics-schema.ts";
+import { covered, FROM_PAGE, modelFamily, providerKey, validate } from "../../app/src/lib/analytics-schema.ts";
 
 test("a listed event with its properties passes", () => {
   assert.deepEqual(validate("prompt_sent", { role: "host", people: 3 }), { name: "prompt_sent", properties: { role: "host", people: 3 } });
@@ -38,7 +38,7 @@ test("values outside what a property allows are dropped", () => {
 });
 
 test("the page cannot send what only the main process sees", () => {
-  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "voice_used"] as const) {
+  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "voice_used", "git_used"] as const) {
     assert.equal(FROM_PAGE.has(name), false, name);
   }
 });
@@ -50,4 +50,12 @@ test("models are reduced to a family, providers to a preset id", () => {
   assert.equal(modelFamily(null), "default");
   assert.equal(providerKey("claude_code"), "claude_code");
   assert.equal(providerKey("My Ollama on 10.0.0.2"), "other");
+});
+
+test("a yes to the first notice does not cover what was added later", () => {
+  assert.equal(covered("prompt_sent", 1), true);
+  assert.equal(covered("team_action", 1), true);
+  assert.equal(covered("agent_run_ended", 1), false);
+  assert.equal(covered("app_problem", 1), false);
+  assert.equal(covered("agent_run_ended", 2), true);
 });

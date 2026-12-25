@@ -78,7 +78,25 @@ test("denial persists and an inactive build never sends", async () => {
   await Promise.resolve();
   expect(fetcher).not.toHaveBeenCalled();
   expect(JSON.parse(storage.value("plural.analytics")!).consent).toBe("denied");
-  expect(tracker.status()).toEqual({ consent: "denied", active: false, heardFrom: null });
+  expect(tracker.status()).toEqual({ consent: "denied", outdated: false, active: false, heardFrom: null });
+});
+
+test("a yes to an earlier notice covers only what that one asked about", async () => {
+  const { tracker, fetcher, storage } = analytics();
+  storage.setItem("plural.analytics", JSON.stringify({ installId: "i", consent: "granted", firstRunSent: true }));
+  const again = new BrowserAnalytics({ location: { hostname: "plrl.host", href: "https://plrl.host/", search: "" }, navigator: { doNotTrack: "0" }, storage, account: async () => null, fetcher, version: "0.2.30", endpoint: "https://events.example" });
+  void tracker;
+  expect(again.status()).toMatchObject({ consent: "granted", outdated: true });
+  const run = { result: "stop", model_family: "claude", people: 1, seconds: 12 };
+  again.track("agent_run_ended", run);
+  again.track("app_active");
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  again.setConsent(true);
+  expect(again.status().outdated).toBe(false);
+  again.track("agent_run_ended", run);
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  const names = fetcher.mock.calls.map((call) => (JSON.parse(String((call[1] as RequestInit).body)) as { batch: { event: string }[] }).batch[0]!.event);
+  expect(names).toEqual(["app_opened", "app_active", "agent_run_ended"]);
 });
 
 describe("first run", () => {

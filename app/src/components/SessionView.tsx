@@ -33,6 +33,7 @@ import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
 import { shareLink } from "~/lib/joinLink";
 import { LessonPlace } from "~/lib/lessons";
+import { track } from "~/lib/analytics";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
@@ -778,6 +779,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
   // What the person opens and hides is kept for the next session; what a lesson or a command shows is not.
   const movePanel = (next: Panel) => {
     setPanel(next);
+    if (next.tab !== null && next.tab !== panel.tab) track("place_opened", { place: next.tab });
     const page = keptPage(next);
     try {
       if (page === null) localStorage.removeItem("plural.desktop.details");
