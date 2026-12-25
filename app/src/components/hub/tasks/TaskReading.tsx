@@ -27,7 +27,7 @@ export function filesOf(pieces: readonly Piece[]): Section[] {
   return [...found].map(([path, own]) => ({ id: `file ${path}`, title: folderName(path), text: path, line: "", pieces: own, number: null }));
 }
 
-export function TaskReading({ task, people, folders, pickFolder, read, tasksAt, onClose }: {
+export function TaskReading({ task: given, people, folders, pickFolder, read, tasksAt, onClose }: {
   task: TeamTask;
   people: ChatPeople;
   folders: string[];
@@ -37,6 +37,15 @@ export function TaskReading({ task, people, folders, pickFolder, read, tasksAt, 
   tasksAt: number;
   onClose: () => void;
 }) {
+  const [task, setTask] = useState(given);
+  // The work may be sent again while it is read, and this person asked once more: the buttons follow the task as it is now.
+  useEffect(() => {
+    let current = true;
+    hub().task(given.id).then((now) => void (current && setTask(now)), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [given.id, tasksAt]);
   const repo = task.repo ?? "";
   const kept = cloneChoice(repo);
   const [folder, setFolder] = useState(() => likelyFolder(repo, kept?.folder, folders));

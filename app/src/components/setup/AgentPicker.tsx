@@ -84,7 +84,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
           <Tabs.ListContainer>
             <Tabs.List aria-label={t("Kinds of providers")} className="w-full">
               {GROUPS.map((item) => (
-                <Tabs.Tab key={item.id} id={item.id} className="min-w-0 flex-1">
+                <Tabs.Tab key={item.id} id={item.id} className="min-w-0 flex-auto">
                   <span className="truncate">{t(item.label)}</span>
                   <Tabs.Indicator />
                 </Tabs.Tab>

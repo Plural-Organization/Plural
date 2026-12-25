@@ -1016,6 +1016,11 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const filesShown = hasFiles && files.shown && topic === null;
   const [creatingTask, setCreatingTask] = useState(false);
   const [reading, setReading] = useState<TeamTask | null>(null);
+  // A task asked for from elsewhere opens with the list, which the reading covers. Its remarks are kept.
+  const wanted = tasks?.open;
+  useEffect(() => {
+    if (wanted !== undefined) setReading(null);
+  }, [wanted]);
   // Work anybody may go on with is said in the chat too, until somebody takes it (ADR 0063).
   const free = tasks === undefined ? [] : (list.items ?? []).filter((task) => waitingHandoff(task)?.to == null && handedTo(task, people.me));
   const [asked, setAsked] = useState<string | undefined>();

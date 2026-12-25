@@ -67,7 +67,8 @@ GUIDELINE = (
 PROSE = """\
 Run Python in a sandbox (Monty, a subset of Python) that calls tools as async functions. Use it \
 to read, search and change many files in one call, to run calls side by side with \
-`await asyncio.gather(...)` (import asyncio first), and to return only what you need.
+`await asyncio.gather(...)` (import asyncio first; it takes no `return_exceptions`), and to \
+return only what you need.
 - Functions take keyword arguments only and return text. A failed or denied call raises where \
 it is awaited, except that bash returns a failed command's output ending in `[exit N]`. Each \
 call still needs the usual approval.
@@ -330,7 +331,8 @@ class CodeMode:
     def _function(self, sandbox: str, name: str) -> PydanticTool[ToolCtx]:
         schema = self._registry.get(name).schema()
 
-        async def call(context: RunContext[ToolCtx], **kwargs: Any) -> str:
+        # A tool may have an argument of any name, `context` too.
+        async def call(context: RunContext[ToolCtx], /, **kwargs: Any) -> str:
             nested = context.deps.call
             if nested is None:
                 raise ToolError(f"{name} cannot be called here")

@@ -655,6 +655,8 @@ export function App() {
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   // What to call this person where they join: the hub takes no nameless member.
   const accountName = useAccountName(invited === null ? null : who);
+  // In a room a person goes by the name colleagues know, and by the computer's only without one.
+  const roomName = organizations.data?.[0]?.me.name || accountName || me?.name || savedName();
   const joinAs = organizations.data?.[0]?.me.name || accountName || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const manages = view?.me.role === "owner" || view?.me.role === "admin";
@@ -1535,7 +1537,7 @@ export function App() {
                   setSettings(null);
                 }}
                 onOpenRoom={(link) => {
-                  addJoined(link, me?.name || savedName());
+                  addJoined(link, roomName);
                   openJoined(link.room);
                 }}
                 onRunSetup={() => {
@@ -1961,7 +1963,7 @@ export function App() {
           setJoining(open);
           if (!open) clearShared();
         }}
-        name={me?.name || savedName()}
+        name={roomName}
         initial={shared}
         joinedRooms={joinedList.map((item) => item.room)}
         onJoin={(read, name) => {

@@ -80,6 +80,7 @@ export const FROM_CLIENT: readonly string[] = [
   "proposal approved by {name}",
   "proposal rejected by {name}",
   "The agent was stopped",
+  "this app does not host that session",
   "run stopped",
   "run stopped: {reason}",
   "run failed",
