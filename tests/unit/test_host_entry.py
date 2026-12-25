@@ -1,6 +1,8 @@
 import importlib
 import importlib.util
 import os
+import subprocess
+import sys
 from importlib import resources
 from pathlib import Path
 from types import ModuleType
@@ -61,3 +63,23 @@ def test_programs_the_frozen_host_starts_load_the_systems_libraries(
         monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", before)
     host_entry().give_back_library_path()
     assert os.environ.get("LD_LIBRARY_PATH") == after
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only there a program gets the app's files")
+@pytest.mark.parametrize(("word", "kept"), [("daemon", False), ("warm", True)])
+def test_the_frozen_daemon_lets_go_of_the_files_of_the_app_that_started_it(
+    word: str, kept: bool
+) -> None:
+    entry = Path(__file__).parents[2] / "scripts" / "host_entry.py"
+    code = (
+        "import importlib.util, os, sys\n"
+        "fd = os.dup(0)\n"
+        f"spec = importlib.util.spec_from_file_location('host_entry', {str(entry)!r})\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        f"sys.argv = ['plural', {word!r}, '--port', '1']\n"
+        "module.let_go_of_the_apps_files()\n"
+        "print(os.path.exists(f'/proc/self/fd/{fd}'))\n"
+    )
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert ran.stdout.strip() == str(kept)

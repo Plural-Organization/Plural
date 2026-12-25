@@ -311,7 +311,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
         }),
       };
       if (event.reason === "aborted") {
-        return withNotice(settled, "warn", "run aborted");
+        return withNotice(settled, "dim", "The agent was stopped");
       }
       if (event.reason === "error" || event.reason === "limit") {
         return withNotice(

@@ -14,7 +14,7 @@ export function Connectors() {
             </span>
           }
           title="MCP servers"
-          note="They belong to a project, and the ones with a key to every session here. Open a session, then MCP in its side panel, to add servers from the store."
+          note="They belong to a project, and the ones with a key to every session here. Open a session, then Agent and Connections in its side panel, to add servers from the store."
         />
       </Section>
     </Page>

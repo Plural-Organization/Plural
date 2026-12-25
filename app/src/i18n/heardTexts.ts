@@ -79,7 +79,7 @@ export const FROM_CLIENT: readonly string[] = [
   "{name} proposes: {text}",
   "proposal approved by {name}",
   "proposal rejected by {name}",
-  "run aborted",
+  "The agent was stopped",
   "run stopped",
   "run stopped: {reason}",
   "run failed",
