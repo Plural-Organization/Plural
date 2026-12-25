@@ -10,6 +10,7 @@ import { deviceCode } from "./shell/accounts";
 import { takeInvite } from "./lib/orgInvite";
 import { takePairing } from "./shell/computers";
 import { watchPhone } from "./lib/device";
+import { watchActive } from "./lib/analytics";
 import { shell } from "./platform";
 import { adoptWebSettings } from "./shell/webSettings";
 import { applyAppearance } from "./state/appearance";
@@ -32,6 +33,8 @@ watchCrashes(window, (reason) => t("Something went wrong: {reason}", { reason })
 takePairing(window.location, window.history);
 // An invite to an organization does the same: it stays for this tab, signing in included.
 takeInvite(window.location, window.history);
+// Before the app drops the rest of the address: how the page was opened is told from it.
+watchActive();
 
 // A tab opened before a release asks for a chunk the new build no longer has, and the page would go blank:
 // it loads the new build instead, once in a while, so a chunk that is really gone does not reload forever.

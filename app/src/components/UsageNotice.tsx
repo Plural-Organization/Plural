@@ -9,7 +9,7 @@ import { shell } from "~/platform";
 import { Button } from "./ui/button";
 
 export const USAGE_TEXT = {
-  what: "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.",
+  what: "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.",
   never: "Message text, code and file names are never sent.",
 } as const;
 
@@ -17,7 +17,7 @@ export function UsageNotice({ firstRunOver }: { firstRunOver: boolean }) {
   const status = useAnalytics();
   const [busy, setBusy] = useState(false);
   const title = useId();
-  if (status === null || !status.active || status.consent !== "unknown") return null;
+  if (status === null || !status.active || (status.consent !== "unknown" && !status.outdated)) return null;
   const answer = async (on: boolean) => {
     setBusy(true);
     try {
@@ -38,6 +38,7 @@ export function UsageNotice({ firstRunOver }: { firstRunOver: boolean }) {
         {t("Usage data")}
       </h2>
       <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
+        {status.outdated ? `${t("What is sent has changed a little, so Plural asks again.")} ` : null}
         {t(USAGE_TEXT.what)} <span className="text-foreground">{t(USAGE_TEXT.never)}</span> {t("Turn it off any time in Settings → Privacy.")}
       </p>
       <div className="flex items-center gap-3">

@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { RoomState } from "~/lib/roomState";
 import { asksMe, may, repoName, sectionsOf, waitingHandoff, type TaskMode } from "~/lib/tasks";
+import { useOpened } from "~/lib/analytics";
 import { cn } from "~/lib/utils";
 import { hub } from "~/state/hub";
 import type { ReadTask } from "~/state/taskReading";
@@ -270,6 +271,7 @@ export function TasksTab({ channel, people, host, list, at, writable, creating, 
   /** Opens a colleague's work in place of the list. */
   onRead: (task: TeamTask) => void;
 }) {
+  useOpened("tasks");
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [opened, setOpened] = useState<TeamTask | null>(null);
   const [editing, setEditing] = useState<TeamTask | null>(null);

@@ -5,6 +5,7 @@ import { BotIcon, FilesIcon, MessageSquareTextIcon, SearchIcon, UploadIcon } fro
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { viewOf } from "~/lib/taskFiles";
+import { useOpened } from "~/lib/analytics";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { prepare } from "~/state/attachments";
@@ -70,6 +71,7 @@ function Row({ file, people, onOpen }: { file: ChannelFile; people: ChatPeople; 
 }
 
 export function FilesTab({ channel, people, host, at, contextAt, writable }: { channel: HubChannel; people: ChatPeople; host: FilesHost; at: number; contextAt: number; writable: boolean }) {
+  useOpened("files");
   const [typed, setTyped] = useState("");
   const [words, setWords] = useState("");
   const [madeBy, setMadeBy] = useState<"agent" | "person" | null>(null);

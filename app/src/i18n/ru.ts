@@ -597,6 +597,8 @@ export const ru: Record<string, string> = {
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "Все выданные ссылки перестанут работать: ссылка для просмотра, одноразовые приглашения и ссылка на сессию. Те, кто уже в сессии, остаются; следующая скопированная ссылка будет новой.",
   "Reset links": "Сбросить ссылки",
   "Open in the Plural app": "Открыть в приложении Plural",
+  "Nothing opened?": "Ничего не открылось?",
+  "Install or update the app": "Установите или обновите приложение",
   "More ways to invite": "Другие способы пригласить",
   "Anyone with the link can watch for 24 hours and ask to write": "По ссылке любой может смотреть 24 часа и попросить право писать",
   "Invite link copied (one use)": "Приглашение скопировано (одноразовое)",
@@ -890,7 +892,8 @@ export const ru: Record<string, string> = {
   // Team window redesign
   // Usage data
   "Usage data": "Данные об использовании",
-  "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.": "Plural отправляет, какими функциями вы пользуетесь, например запуск сессии или отправку промпта. Когда вы входите в аккаунт, эти данные связываются с вашим аккаунтом Plural.",
+  "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.": "Plural отправляет, какими функциями вы пользуетесь, сколько времени работает агент и не случился ли сбой. Когда вы входите в аккаунт, эти данные связываются с вашим аккаунтом Plural.",
+  "What is sent has changed a little, so Plural asks again.": "Состав данных немного изменился, поэтому Plural спрашивает снова.",
   "Message text, code and file names are never sent.": "Текст сообщений, код и имена файлов не отправляются никогда.",
   "Turn it off any time in Settings → Privacy.": "Выключить можно в любой момент: Настройки → Конфиденциальность.",
   "Privacy policy": "Политика конфиденциальности",

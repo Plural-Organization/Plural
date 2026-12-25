@@ -8,6 +8,7 @@ import { reason } from "~/platform";
 import { hub, isCode } from "~/state/hub";
 import { untilAnswered, whyNotJoined } from "~/state/invite";
 import { OrgFace } from "../OrgRail";
+import { OpenInApp } from "../OpenInApp";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -70,8 +71,8 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
 
 export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClose }: {
   code: string;
-  /** Signed in to Plural: only then may the hub be asked where the invite leads. */
-  signedIn: boolean;
+  /** Signed in to Plural: only then may the hub be asked where the invite leads. Null while the app is finding out. */
+  signedIn: boolean | null;
   /** The name to join under. */
   name: string;
   onSignIn: () => void;
@@ -79,7 +80,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
   /** `over` false: the invite was not answered, so it is kept and shown again when the page loads anew. */
   onClose: (over: boolean) => void;
 }) {
-  const { preview, problem, over, busy, join } = useInvite(code, signedIn, name);
+  const { preview, problem, over, busy, join } = useInvite(code, signedIn === true, name);
   const enter = async () => {
     const organization = await join();
     if (organization !== null) onOpen(organization);
@@ -92,14 +93,14 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
       <DialogPopup className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{preview === null ? t("You are invited to an organization") : t("You are invited to {organization}", { organization: preview.name })}</DialogTitle>
-          <DialogDescription>{!signedIn ? t("Sign in to Plural to see the invite and join.") : preview?.member ? t("You are already in it.") : t("You will see its channels and sessions live, and can write in them.")}</DialogDescription>
+          <DialogDescription>{signedIn === false ? t("Sign in to Plural to see the invite and join.") : preview?.member ? t("You are already in it.") : t("You will see its channels and sessions live, and can write in them.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {problem !== null ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               {problem}
             </p>
-          ) : signedIn && preview === null ? (
+          ) : signedIn !== false && preview === null ? (
             <Spinner size="sm" />
           ) : preview !== null ? (
             <div className="flex items-center gap-3 rounded-xl border p-3">
@@ -117,12 +118,13 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
           <p className="flex gap-2.5 text-sm text-pretty text-muted-foreground">
             <CreditCardIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> {t("You pay nothing. The owner of the organization pays for its members.")}
           </p>
+          {over ? null : <OpenInApp join="" org={code} />}
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={close}>
             {t("Not now")}
           </Button>
-          {!signedIn ? (
+          {signedIn === false ? (
             <Button onClick={onSignIn}>{t("Sign in")}</Button>
           ) : (
             <Button disabled={preview === null || busy} onClick={() => void enter()}>

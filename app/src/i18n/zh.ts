@@ -608,6 +608,8 @@ export const zh: Record<string, string> = {
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "已发出的所有链接都将失效：观看链接、一次性邀请和会话链接。已在会话中的人会留下；下次复制的链接是新的。",
   "Reset links": "重置链接",
   "Open in the Plural app": "在 Plural 应用中打开",
+  "Nothing opened?": "没有打开？",
+  "Install or update the app": "安装或更新应用",
   "More ways to invite": "更多邀请方式",
   "Anyone with the link can watch for 24 hours and ask to write": "持有链接的任何人可在 24 小时内观看并请求发言",
   "Invite link copied (one use)": "邀请链接已复制（一次性）",
@@ -901,7 +903,8 @@ export const zh: Record<string, string> = {
   // Team window redesign
   // Usage data
   "Usage data": "使用数据",
-  "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.": "Plural 会发送你使用了哪些功能，例如开始会话或发送提示。登录后，这些数据会与你的 Plural 账户关联。",
+  "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.": "Plural 会发送你使用了哪些功能、代理工作了多长时间以及是否出现故障。登录后，这些数据会与你的 Plural 账户关联。",
+  "What is sent has changed a little, so Plural asks again.": "发送的内容略有变化，因此 Plural 再次询问。",
   "Message text, code and file names are never sent.": "消息文本、代码和文件名永远不会被发送。",
   "Turn it off any time in Settings → Privacy.": "可随时在“设置 → 隐私”中关闭。",
   "Privacy policy": "隐私政策",

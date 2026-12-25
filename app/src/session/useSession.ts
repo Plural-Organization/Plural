@@ -35,6 +35,8 @@ import { hostDevice, offeredDevice } from "../shell/computers";
 import { entered, joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
+import { RunClock } from "../lib/runClock";
+import { modelFamily } from "../lib/analytics-schema";
 
 // What a closed session view knew, kept for the room so that opening it again (after the host was
 // stopped to make room for another, or the view was remounted) resumes from the last event
@@ -158,6 +160,7 @@ export class SessionStore {
   /** The invites this app asked the host for and has not been given yet. */
   private readonly invites = new Set<string>();
   private replied = false;
+  private readonly clock = new RunClock();
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
@@ -230,6 +233,7 @@ export class SessionStore {
           }
           if (event.type === "session.welcome") {
             if (this.browser !== null) this.offerBrowser();
+            this.clock.welcomed();
             this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
             // A session this computer hosts opens by its own link: its pass would only push out one of a joined session.
@@ -340,6 +344,12 @@ export class SessionStore {
           if (event.type === "message.ended" && event.text.trim() !== "" && !this.replied && client.projection.me?.role === "host") {
             this.replied = true;
             if (firstReply(this.link.room)) track("agent_replied");
+          }
+          // Counted by the host's app, as the replies are.
+          if (event.type === "run.started") this.clock.begin(event.run_id);
+          if (event.type === "run.ended") {
+            const seconds = this.clock.end(event.run_id);
+            if (client.projection.me?.role === "host") track("agent_run_ended", { result: event.reason, model_family: modelFamily(client.projection.state.agent), people: peopleIn(client.projection), ...(seconds === null ? {} : { seconds }) });
           }
           if (event.type === "invite.created" && this.invites.delete(event.client_request_id ?? "")) {
             this.update({ invite: { link: event.link, role: event.role, expiresAt: event.expires_at, reusable: event.reusable } });

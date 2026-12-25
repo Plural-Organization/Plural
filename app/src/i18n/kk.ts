@@ -608,6 +608,8 @@ export const kk: Record<string, string> = {
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "Берілген барлық сілтеме жұмысын тоқтатады: көру сілтемесі, бір реттік шақырулар және сессия сілтемесі. Сессиядағылар қалады; келесі көшірілген сілтеме жаңа болады.",
   "Reset links": "Сілтемелерді жаңарту",
   "Open in the Plural app": "Plural қолданбасында ашу",
+  "Nothing opened?": "Ештеңе ашылмады ма?",
+  "Install or update the app": "Қолданбаны орнатыңыз немесе жаңартыңыз",
   "More ways to invite": "Шақырудың басқа жолдары",
   "Anyone with the link can watch for 24 hours and ask to write": "Сілтемесі бар кез келген адам 24 сағат көре алады және жазуға рұқсат сұрай алады",
   "Invite link copied (one use)": "Шақыру көшірілді (бір реттік)",
@@ -901,7 +903,8 @@ export const kk: Record<string, string> = {
   // Team window redesign
   // Usage data
   "Usage data": "Пайдалану деректері",
-  "Plural sends which features you use, like starting a session or sending a prompt. When you sign in, it is linked to your Plural account.": "Plural қай мүмкіндіктерді қолданатыныңызды жібереді, мысалы сессияны бастау немесе промпт жіберу. Аккаунтқа кіргенде бұл деректер Plural аккаунтыңызбен байланыстырылады.",
+  "Plural sends which features you use, how long the agent works and whether something failed. When you sign in, it is linked to your Plural account.": "Plural қай мүмкіндіктерді қолданатыныңызды, агенттің қанша уақыт жұмыс істегенін және ақау болған-болмағанын жібереді. Аккаунтқа кіргенде бұл деректер Plural аккаунтыңызбен байланыстырылады.",
+  "What is sent has changed a little, so Plural asks again.": "Жіберілетін деректер аздап өзгерді, сондықтан Plural қайта сұрайды.",
   "Message text, code and file names are never sent.": "Хабарлама мәтіні, код және файл атаулары ешқашан жіберілмейді.",
   "Turn it off any time in Settings → Privacy.": "Кез келген уақытта өшіруге болады: Баптаулар → Құпиялылық.",
   "Privacy policy": "Құпиялылық саясаты",

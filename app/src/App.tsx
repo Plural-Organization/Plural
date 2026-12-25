@@ -56,6 +56,7 @@ import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, u
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, taskStart, type ChannelFile, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { askForApp } from "./lib/openInApp";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -68,7 +69,7 @@ import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { UsageNotice } from "./components/UsageNotice";
-import { firstRunDone } from "./lib/analytics";
+import { firstRunDone, useOpened } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
@@ -223,10 +224,19 @@ export function App() {
   };
   // An organization's invite this tab was opened with, kept across signing in, or one a `plural://` link brought.
   const [invited, setInvited] = useState(pendingInvite);
+  // Signed in for the sake of an invite: back to it, rather than to Settings with the invite behind them.
+  const linked = setup.account?.linked === true;
+  useEffect(() => {
+    if (linked && pendingInvite() !== null) setSettings((open) => (open === "account" ? null : open));
+  }, [linked]);
   const endInvite = () => {
     forgetInvite();
     setInvited(null);
   };
+  // Whoever has the app is offered the link there; this page stays for whoever does not.
+  useEffect(() => {
+    if (browser) askForApp({ join: shared, org: invited ?? "" }, window.location, navigator, () => sessionStorage);
+  }, []);
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
   useEffect(() => {
     const take = () =>
@@ -238,6 +248,8 @@ export function App() {
           if (code !== "") {
             holdInvite(code);
             setInvited(code);
+            // The invite waits while Settings is open; one just pressed is not to wait for that.
+            setSettings(null);
             return;
           }
           const link = sharedOnLoad({ search: "", hash: `#${opened}` });
@@ -673,6 +685,9 @@ export function App() {
   }, [inboxAt, tasksAt]);
   // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
   const [bellOpen, setBellOpen] = useState(false);
+  useOpened("settings", settings !== null);
+  useOpened("search", searching);
+  useOpened("notifications", bellOpen);
   const [bellTab, setBellTab] = useState<BellTab>("work");
   // The side panel: undefined is closed, null shows only the rules for senders.
   const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);
@@ -1968,7 +1983,7 @@ export function App() {
       {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
           code={invited}
-          signedIn={setup.account?.linked === true}
+          signedIn={setup.account === null && setup.connecting ? null : linked}
           name={joinAs}
           onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
           onOpen={(id) => {
