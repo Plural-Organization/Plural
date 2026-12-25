@@ -210,7 +210,7 @@ export class Browser {
     if (!reading) {
       if (before === null || before !== step.site) return { ok: false, text: `the tab shows ${before ?? "no page"} now, not ${step.site ?? "that"}. Look at the page again`, site: before };
       await evaluate(HOLD_DIALOGS(step.accept === true));
-      const done = await this.act(contents, kept, step, send, evaluate);
+      const done = await this.act(contents, kept, step, send);
       if (typeof done === "string") {
         await evaluate(LET_DIALOGS);
         return { ok: false, text: done, site: before };
@@ -272,7 +272,7 @@ export class Browser {
   }
 
   /** Does it, and answers where; or says in words why not. */
-  private async act(contents: WebContents, kept: Kept, step: PageStep, send: <T>(method: string, params?: Record<string, unknown>) => Promise<T>, evaluate: <T>(expression: string) => Promise<T | null>): Promise<{ x: number; y: number } | null | string> {
+  private async act(contents: WebContents, kept: Kept, step: PageStep, send: <T>(method: string, params?: Record<string, unknown>) => Promise<T>): Promise<{ x: number; y: number } | null | string> {
     const backendNodeId = step.ref == null ? null : (kept.refs[step.ref - 1] ?? null);
     if (step.ref != null && backendNodeId === null) return `there is no [${step.ref}] on the page as you last read it. Look at the page again`;
     const GONE = `[${step.ref}] is not on the page any more. Look at the page again`;
@@ -331,7 +331,7 @@ export class Browser {
       case "press": {
         const press = keyPress(step.text ?? "");
         if (press === null) return `“${step.text}” is not a key`;
-        await this.press(contents, kept, press, evaluate);
+        await this.press(contents, kept, press, send);
         return null;
       }
       case "scroll": {
@@ -357,14 +357,16 @@ export class Browser {
 
   /** Presses a key in the page itself. The debugger's own way is of no use here: it gives the key to whatever has the
    * keyboard in the app, which may be the message the person is writing. */
-  private async press(contents: WebContents, kept: Kept, press: KeyPress, evaluate: <T>(expression: string) => Promise<T | null>): Promise<void> {
+  private async press(contents: WebContents, kept: Kept, press: KeyPress, send: <T>(method: string, params?: Record<string, unknown>) => Promise<T>): Promise<void> {
     const { key, code, native, text, modifiers } = press;
     if (modifiers.some((modifier) => modifier !== "shift")) {
       // A shortcut the page does not take would go on to the app's menu, and ⌘W there closes the window: it is told to
       // the page alone. Copying and pasting stay out, for the clipboard is the person's.
       const init = { key, code, bubbles: true, cancelable: true, composed: true, altKey: modifiers.includes("alt"), ctrlKey: modifiers.includes("control"), metaKey: modifiers.includes("meta"), shiftKey: modifiers.includes("shift") };
       const does = init.altKey ? undefined : { KeyA: "selectAll", KeyZ: init.shiftKey ? "redo" : "undo", KeyY: "redo" }[code];
-      await evaluate(`(() => { const on = document.activeElement ?? document.body; const init = ${JSON.stringify(init)}; const free = on.dispatchEvent(new KeyboardEvent("keydown", init));${does === undefined ? "" : ` if (free) document.execCommand("${does}");`} on.dispatchEvent(new KeyboardEvent("keyup", init)); })()`);
+      const { result } = await send<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: "document.activeElement ?? document.body" });
+      const functionDeclaration = "function (init, does) { const free = this.dispatchEvent(new KeyboardEvent('keydown', init)); if (free && does) document.execCommand(does); this.dispatchEvent(new KeyboardEvent('keyup', init)); }";
+      if (result.objectId !== undefined) await send("Runtime.callFunctionOn", { objectId: result.objectId, functionDeclaration, arguments: [{ value: init }, { value: does ?? null }] });
       return;
     }
     kept.pressing = true;
