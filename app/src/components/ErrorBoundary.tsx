@@ -1,6 +1,7 @@
 import { AlertTriangleIcon } from "lucide-react";
 import { Component, type ReactNode } from "react";
 import { t } from "~/i18n";
+import { track } from "~/lib/analytics";
 import { openReport } from "~/state/bugReport";
 import { remember } from "~/state/problems";
 import { Button } from "./ui/button";
@@ -15,6 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   override componentDidCatch(error: Error) {
     remember(error.message, error);
+    track("app_problem", { kind: "view" });
   }
 
   override render() {

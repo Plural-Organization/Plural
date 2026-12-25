@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { flushSync } from "react-dom";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { lang, t } from "~/i18n";
+import { useOpened } from "~/lib/analytics";
 import { cn } from "~/lib/utils";
 import { usePhoneBack } from "~/lib/device";
 import { reason } from "~/platform";
@@ -46,6 +47,7 @@ type Shelf = "pages" | "proposed" | "archived";
 type Open = { kind: "page"; id: string; fresh?: boolean } | { kind: "draft" } | null;
 
 export function ContextPanel({ organization, channel, version, me, manages, nameOf, from = null, onClose }: ContextPanelProps) {
+  useOpened("context");
   const [onChannel, setOnChannel] = useState(channel !== null);
   const scope: ContextScope = onChannel && channel ? { channel: channel.id } : { organization: organization.id };
   const [shelf, setShelf] = useState<Shelf>("pages");

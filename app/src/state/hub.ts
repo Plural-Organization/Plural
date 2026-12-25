@@ -4,13 +4,23 @@
 // organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
 import { base64url, createHub, HubError, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom, type TeamTask, type TeamTaskInbox } from "@plural/client";
+import { trackTeam } from "~/lib/analytics";
 import { remember, remembered } from "~/lib/remembered";
 import { reason, shell, type Hosted, type SavedSession } from "~/platform";
 import { report, resolve } from "./problems";
 import { signingKey } from "~/shell/keystore";
 import { noteHomes } from "./roomHomes";
 
-export const hub = () => createHub(shell().hubTransport());
+export const hub = () => {
+  const transport = shell().hubTransport();
+  return createHub({
+    send: async (request) => {
+      const reply = await transport.send(request);
+      trackTeam(request, reply.status);
+      return reply;
+    },
+  });
+};
 
 const POLL_MS = 15_000;
 // A hub that says this account is not signed in, or that this Plural has none, is not asked every few seconds.
