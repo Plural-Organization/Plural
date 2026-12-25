@@ -126,6 +126,7 @@ export interface CommandsSchema {
     | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
+    | AgentAsk
     | SkillsSearch
     | TraceGet
     | SkillsInstall
@@ -154,6 +155,7 @@ export interface CommandsSchema {
     | PeerAsk
     | PeerDecide
     | InboxStart
+    | TaskStart
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -505,6 +507,18 @@ export interface PermissionModeSet {
 export interface ChatModeSet {
   mode: ChatMode;
   type?: "session.set_chat_mode";
+}
+/**
+ * One question to the session's agent, outside the conversation: it answers from what it knows,
+ * calls no tools, and neither the question nor the answer is added to the session.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "AgentAsk".
+ */
+export interface AgentAsk {
+  question: string;
+  request_id: string;
+  type?: "agent.ask";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
@@ -885,6 +899,53 @@ export interface QuoteRef {
   source?: string | null;
   text: string;
   type?: "quote";
+}
+/**
+ * The host's first prompt in a room made for a task they read and took (ADR 0057).
+ *
+ * It is their own prompt, in the permission mode they chose with it, which is never danger mode.
+ * Only in a room where nothing was asked yet: no earlier words come in under it.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "TaskStart".
+ */
+export interface TaskStart {
+  /**
+   * @maxItems 11
+   */
+  attachments?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string];
+  client_request_id?: string | null;
+  mode: "default" | "accept_edits" | "sandbox" | "auto";
+  task: TaskOrigin;
+  text?: string;
+  type?: "task.start";
+}
+/**
+ * The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;
+ * this says whose words they are.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "TaskOrigin".
+ */
+export interface TaskOrigin {
+  author_name: string;
+  id: string;
+  number: number;
+  text_version: number;
+  title: string;
+  written_by?: "person" | "agent";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

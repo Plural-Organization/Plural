@@ -1,4 +1,6 @@
 import type {
+  ChannelFileDetail,
+  ChannelFilePage,
   BillingInterval,
   BillingLink,
   BillingRole,
@@ -48,6 +50,16 @@ import type {
   RoomVisibility,
   RoomStatus,
   SharedRoom,
+  ProjectRepo,
+  TaskShelf,
+  TaskWatchPage,
+  TaskWatchPut,
+  TaskWatchSaved,
+  TeamTask,
+  TeamTaskAction,
+  TaskStory,
+  TeamTaskInbox,
+  TeamTaskPage,
 } from "../protocol/hub";
 import { HubError, type HubReply, type HubRequest, type HubTransport } from "./transport";
 
@@ -175,10 +187,13 @@ export interface NewChannel {
   description?: string | null;
 }
 
-/** Only the fields given change; `description: null` clears it. */
+/** Only the fields given change; `description` and `goal` clear with null, `repos` with `[]`. */
 export interface ChannelChange {
   name?: string;
   description?: string | null;
+  /** What the channel's tasks are for, and the repositories they are about (ADR 0057). */
+  goal?: string | null;
+  repos?: ProjectRepo[];
 }
 
 /**
@@ -259,6 +274,107 @@ export interface RoomPublication {
   repo?: string | null;
   status: RoomStatus;
   url?: string | null;
+}
+
+/** A task for a channel (ADR 0057). Without `shelf` or `offerTo` it is put by for later. */
+export interface NewTask {
+  title: string;
+  text?: string;
+  repo?: string | null;
+  /** Who wrote the words, also when a person asked for them and sent them. */
+  writtenBy?: "person" | "agent";
+  /** An agent's own idea, which no person has seen yet. */
+  proposed?: boolean;
+  shelf?: TaskShelf;
+  offerTo?: string | null;
+  /** Tasks of the same channel that come before it. */
+  after?: string[];
+  files?: NewTaskFile[];
+}
+
+/** An id from `upload` to the task's channel, put nowhere yet. */
+export interface NewTaskFile {
+  id: string;
+  /** Who made the file, also when a person asked for it and sent it. */
+  madeBy?: "person" | "agent";
+}
+
+/** `textVersion` is the version that was edited; the hub refuses when it is no longer the last. */
+export interface TaskChange {
+  textVersion: number;
+  title?: string;
+  text?: string;
+  repo?: string | null;
+  after?: string[];
+}
+
+/** Where the work on a task is; only who took it says so. Null clears. */
+export interface TaskLinks {
+  roomId?: string | null;
+  branch?: string | null;
+  pullRequest?: string | null;
+}
+
+/** Which tasks of a channel: one list, or with `query` all of them, the archive too. */
+export interface TaskQuery {
+  list?: "now" | "later" | "done" | "archived";
+  query?: string;
+  mine?: boolean;
+  repo?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+/** Which files of a channel, the latest changed first. */
+export interface FileQuery {
+  madeBy?: "person" | "agent";
+  /** Words of the name. */
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+/** An upload to the file's channel, put nowhere yet. */
+export interface NewFileVersion {
+  attachment: string;
+  /** The version it was made from; the hub refuses when it is no longer the last. */
+  baseVersion: number;
+  /** The open notes it answers. */
+  resolves?: string[];
+}
+
+/** What to say about a file: about words of it, a point of a picture (0 to 1), or all of it. */
+export interface NewFileNote {
+  version: number;
+  body: string;
+  quote?: string;
+  point?: { x: number; y: number };
+}
+
+/** What a person does with a task. `take` and `take_over` name the version of the text they read. */
+export type TaskChoice =
+  | { verb: "take" | "take_over"; textVersion: number }
+  /** To nobody named, the first who takes it has it (ADR 0063). */
+  | { verb: "hand_over"; toAccount: string | null; note: string }
+  | { verb: "offer" | "ask_review"; toAccount: string | null }
+  | { verb: "move"; shelf: TaskShelf }
+  | { verb: Exclude<TeamTaskAction["verb"], "take" | "take_over" | "hand_over" | "offer" | "ask_review" | "move"> };
+
+function taskAction(choice: TaskChoice): Partial<TeamTaskAction> {
+  switch (choice.verb) {
+    case "take":
+    case "take_over":
+      return { verb: choice.verb, text_version: choice.textVersion };
+    case "hand_over":
+      return { verb: "hand_over", to_account: choice.toAccount, note: choice.note };
+    case "offer":
+    case "ask_review":
+      return { verb: choice.verb, to_account: choice.toAccount };
+    case "move":
+      return { verb: "move", shelf: choice.shelf };
+    default:
+      return { verb: choice.verb };
+  }
 }
 
 export function createHub(transport: HubTransport) {
@@ -347,6 +463,8 @@ export function createHub(transport: HubTransport) {
         body: {
           ...(change.name === undefined ? {} : { name: change.name }),
           ...(change.description === undefined ? {} : { description: change.description }),
+          ...(change.goal === undefined ? {} : { goal: change.goal }),
+          ...(change.repos === undefined ? {} : { repos: change.repos }),
         },
       });
     },
@@ -773,8 +891,9 @@ export function createHub(transport: HubTransport) {
       });
     },
 
-    attachment(id: string): Promise<AttachmentData> {
-      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}` });
+    /** `latest` gives the last version of the file it is of (ADR 0062); a message shows what was sent. */
+    attachment(id: string, latest = false): Promise<AttachmentData> {
+      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}${latest ? "?latest=1" : ""}` });
     },
 
     /**
@@ -920,8 +1039,191 @@ export function createHub(transport: HubTransport) {
       const q = `q=${encodeURIComponent(query)}${channel ? `&channel=${part(channel)}` : ""}`;
       return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/context/search?${q}` });
     },
+
+    // -- Tasks (ADR 0057) ---------------------------------------------------------------------------
+
+    /** A page of a channel's tasks, newest first, with how many each list holds. */
+    tasks(channel: string, asked: TaskQuery = {}): Promise<TeamTaskPage> {
+      const params = new URLSearchParams();
+      if (asked.query) params.set("q", asked.query);
+      else params.set("list", asked.list ?? "now");
+      if (asked.mine) params.set("mine", "1");
+      if (asked.repo) params.set("repo", asked.repo);
+      if (asked.cursor) params.set("cursor", asked.cursor);
+      if (asked.limit !== undefined) params.set("limit", String(asked.limit));
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/tasks?${params}` });
+    },
+
+    /** What the caller's inbox shows of tasks, in every organization: offered to them, to be looked at, and news; null from a hub that cannot say. */
+    async taskInbox(): Promise<TeamTaskInbox | null> {
+      try {
+        return await answer<TeamTaskInbox>(transport, { method: "GET", path: "/v1/tasks/inbox" });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    task(task: string): Promise<TeamTask> {
+      return answer(transport, { method: "GET", path: `/v1/tasks/${part(task)}` });
+    },
+
+    addTask(channel: string, task: NewTask, idempotencyKey: string): Promise<TeamTask> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/tasks`,
+        body: {
+          title: task.title,
+          text: task.text ?? "",
+          ...(task.repo ? { repo: task.repo } : {}),
+          ...(task.writtenBy ? { written_by: task.writtenBy } : {}),
+          ...(task.proposed ? { proposed: true } : {}),
+          ...(task.shelf ? { shelf: task.shelf } : {}),
+          ...(task.offerTo ? { offer_to: task.offerTo } : {}),
+          ...(task.after?.length ? { after: task.after } : {}),
+          ...(task.files?.length ? { files: task.files.map(taskFile) } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    changeTask(task: string, change: TaskChange): Promise<TeamTask> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/tasks/${part(task)}`,
+        body: {
+          text_version: change.textVersion,
+          ...(change.title === undefined ? {} : { title: change.title }),
+          ...(change.text === undefined ? {} : { text: change.text }),
+          ...(change.repo === undefined ? {} : { repo: change.repo }),
+          ...(change.after === undefined ? {} : { after: change.after }),
+        },
+      });
+    },
+
+    /** Any member adds a file, until the task is closed. The same one twice is there once. */
+    addTaskFile(task: string, file: NewTaskFile): Promise<TeamTask> {
+      return answer(transport, { method: "POST", path: `/v1/tasks/${part(task)}/files`, body: taskFile(file) });
+    },
+
+    /** For good: who added it, who wrote the task and an admin may. */
+    removeTaskFile(task: string, file: string): Promise<TeamTask> {
+      return answer(transport, { method: "DELETE", path: `/v1/tasks/${part(task)}/files/${part(file)}` });
+    },
+
+    /** Which events of the channel's repositories suggest tasks in it (ADR 0061); null from a hub that cannot. */
+    async taskWatches(channel: string): Promise<TaskWatchPage | null> {
+      try {
+        return await answer<TaskWatchPage>(transport, { method: "GET", path: `/v1/channels/${part(channel)}/watches` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    /** Only an owner or admin may. GitHub still has to be told of `hook`: in the app on a computer, `daemon.watchEvents` does both. */
+    watchEvents(channel: string, watch: TaskWatchPut): Promise<TaskWatchSaved> {
+      return answer(transport, { method: "PUT", path: `/v1/channels/${part(channel)}/watches`, body: watch });
+    },
+
+    unwatchEvents(watch: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/watches/${part(watch)}` });
+    },
+
+    linkTask(task: string, links: TaskLinks): Promise<TeamTask> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/tasks/${part(task)}/links`,
+        body: {
+          ...(links.roomId === undefined ? {} : { room_id: links.roomId }),
+          ...(links.branch === undefined ? {} : { branch: links.branch }),
+          ...(links.pullRequest === undefined ? {} : { pull_request: links.pullRequest }),
+        },
+      });
+    },
+
+    /** The work on a task told in chapters (ADR 0060); null when it was not, and from a hub that keeps no stories. */
+    async taskStory(task: string): Promise<TaskStory | null> {
+      try {
+        return await answer<TaskStory>(transport, { method: "GET", path: `/v1/tasks/${part(task)}/story` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    tellTask(task: string, story: TaskStory): Promise<TaskStory> {
+      return answer(transport, { method: "PUT", path: `/v1/tasks/${part(task)}/story`, body: story });
+    },
+
+    actOnTask(task: string, choice: TaskChoice, idempotencyKey: string): Promise<TeamTask> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/tasks/${part(task)}/actions`,
+        body: taskAction(choice),
+        idempotencyKey,
+      });
+    },
+
+    // -- Files of a channel (ADR 0062) ----------------------------------------------------------------
+
+    /** What came with messages, tasks and pages, and what was added; null from a hub that has no files. */
+    async files(channel: string, asked: FileQuery = {}): Promise<ChannelFilePage | null> {
+      const params = new URLSearchParams();
+      if (asked.query) params.set("q", asked.query);
+      if (asked.madeBy) params.set("made_by", asked.madeBy);
+      if (asked.cursor) params.set("cursor", asked.cursor);
+      params.set("limit", String(asked.limit ?? 50));
+      try {
+        return await answer<ChannelFilePage>(transport, { method: "GET", path: `/v1/channels/${part(channel)}/files?${params}` });
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
+    file(file: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "GET", path: `/v1/files/${part(file)}` });
+    },
+
+    /** Puts an upload among the channel's files. The same one twice is there once. */
+    addFile(channel: string, attachment: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/files`, body: { attachment } });
+    },
+
+    addFileVersion(file: string, version: NewFileVersion): Promise<ChannelFileDetail> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/files/${part(file)}/versions`,
+        body: { attachment: version.attachment, base_version: version.baseVersion, ...(version.resolves?.length ? { resolves: version.resolves } : {}) },
+      });
+    },
+
+    /** For good, with its versions: who added it or an admin, and only when no message, page or task has it. */
+    deleteFile(file: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/files/${part(file)}` });
+    },
+
+    addFileNote(file: string, note: NewFileNote, idempotencyKey: string): Promise<ChannelFileDetail> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/files/${part(file)}/notes`,
+        body: { version: note.version, body: note.body, ...(note.quote ? { quote: note.quote } : {}), ...(note.point ? { point: note.point } : {}) },
+        idempotencyKey,
+      });
+    },
+
+    resolveFileNote(file: string, note: string, resolved: boolean): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "PATCH", path: `/v1/files/${part(file)}/notes/${part(note)}`, body: { resolved } });
+    },
+
+    deleteFileNote(file: string, note: string): Promise<ChannelFileDetail> {
+      return answer(transport, { method: "DELETE", path: `/v1/files/${part(file)}/notes/${part(note)}` });
+    },
   };
 }
+
+const taskFile = (file: NewTaskFile) => ({ id: file.id, ...(file.madeBy ? { made_by: file.madeBy } : {}) });
 
 function wire(message: NewMessage): Record<string, unknown> {
   return {

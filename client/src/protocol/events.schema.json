@@ -113,6 +113,40 @@
       ],
       "type": "string"
     },
+    "AgentAnswered": {
+      "description": "The answer to `agent.ask`, for whoever asked alone. It is not logged.",
+      "properties": {
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "agent.answered",
+          "default": "agent.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "text",
+        "problem"
+      ],
+      "type": "object"
+    },
     "AgentChanged": {
       "properties": {
         "agent": {
@@ -203,6 +237,75 @@
         "agents"
       ],
       "type": "object"
+    },
+    "AppAsked": {
+      "description": "The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the\nhost. It is not logged, and changes nothing by itself.",
+      "properties": {
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "$ref": "#/$defs/AppPlace"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "app.asked",
+          "default": "app.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "place",
+        "target",
+        "organization"
+      ],
+      "type": "object"
+    },
+    "AppPlace": {
+      "description": "A part of the app the agent opens for the host (ADR 0064).",
+      "enum": [
+        "terminal",
+        "preview",
+        "board",
+        "changes",
+        "chapters",
+        "review",
+        "trace",
+        "people",
+        "invite",
+        "connectors",
+        "skills",
+        "rules",
+        "file",
+        "task",
+        "tasks",
+        "team_file",
+        "team_files",
+        "context",
+        "chat",
+        "inbox",
+        "settings"
+      ],
+      "type": "string"
     },
     "ApprovalDecision": {
       "enum": [
@@ -1681,8 +1784,10 @@
             "mapping": {
               "access.requested": "#/$defs/AccessRequested",
               "access.resolved": "#/$defs/AccessResolved",
+              "agent.answered": "#/$defs/AgentAnswered",
               "agent.changed": "#/$defs/AgentChanged",
               "agents.changed": "#/$defs/AgentsChanged",
+              "app.asked": "#/$defs/AppAsked",
               "approval.requested": "#/$defs/ApprovalRequested",
               "approval.resolved": "#/$defs/ApprovalResolved",
               "approver.changed": "#/$defs/ApproverChanged",
@@ -1837,6 +1942,9 @@
               "$ref": "#/$defs/SkillsChanged"
             },
             {
+              "$ref": "#/$defs/AgentAnswered"
+            },
+            {
               "$ref": "#/$defs/SkillsFound"
             },
             {
@@ -1913,6 +2021,9 @@
             },
             {
               "$ref": "#/$defs/PreviewOpened"
+            },
+            {
+              "$ref": "#/$defs/AppAsked"
             },
             {
               "$ref": "#/$defs/PluginShown"
@@ -3627,6 +3738,17 @@
         "provenance": {
           "$ref": "#/$defs/Provenance"
         },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "text": {
           "type": "string"
         },
@@ -3657,7 +3779,8 @@
         "attachments",
         "via",
         "display",
-        "client_request_id"
+        "client_request_id",
+        "task"
       ],
       "type": "object"
     },
@@ -4367,6 +4490,12 @@
           },
           "type": "object"
         },
+        "departed": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
         "fast_agent": {
           "default": "",
           "type": "string"
@@ -4567,6 +4696,7 @@
         "briefing_requests",
         "briefings_imported",
         "participants",
+        "departed",
         "proposals",
         "approvals",
         "questions",
@@ -4975,6 +5105,51 @@
       "required": [
         "type",
         "steps"
+      ],
+      "type": "object"
+    },
+    "TaskOrigin": {
+      "description": "The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;\nthis says whose words they are.",
+      "properties": {
+        "author_name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "text_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "written_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "title",
+        "text_version",
+        "author_name",
+        "written_by"
       ],
       "type": "object"
     },
@@ -5397,8 +5572,10 @@
         "mapping": {
           "access.requested": "#/$defs/AccessRequested",
           "access.resolved": "#/$defs/AccessResolved",
+          "agent.answered": "#/$defs/AgentAnswered",
           "agent.changed": "#/$defs/AgentChanged",
           "agents.changed": "#/$defs/AgentsChanged",
+          "app.asked": "#/$defs/AppAsked",
           "approval.requested": "#/$defs/ApprovalRequested",
           "approval.resolved": "#/$defs/ApprovalResolved",
           "approver.changed": "#/$defs/ApproverChanged",
@@ -5553,6 +5730,9 @@
           "$ref": "#/$defs/SkillsChanged"
         },
         {
+          "$ref": "#/$defs/AgentAnswered"
+        },
+        {
           "$ref": "#/$defs/SkillsFound"
         },
         {
@@ -5629,6 +5809,9 @@
         },
         {
           "$ref": "#/$defs/PreviewOpened"
+        },
+        {
+          "$ref": "#/$defs/AppAsked"
         },
         {
           "$ref": "#/$defs/PluginShown"

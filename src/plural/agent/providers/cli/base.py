@@ -5,7 +5,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from plural.agent.providers.base import Effort, LlmEvent, LlmRequest, ProviderError
 from plural.agent.providers.cli.launch import CannotStart, command
@@ -59,6 +59,7 @@ class CliProvider(ABC):
             raise ProviderError(
                 f"{self.label} is not installed: {self.install}, then {self.login}."
             )
+        self._cli_path = path
         try:
             # The program and what goes before its arguments: more than one word only for an
             # npm launcher on Windows, which is started as `node` and its script.
@@ -72,6 +73,14 @@ class CliProvider(ABC):
         self.windows = Windows()
         # What the vendor publishes of this model's window; the host puts it in.
         self.published: Published | None = None
+
+    def aside(self) -> Self:
+        """The same model in a process of its own, for a small question asked while this one
+        works: it waits for no turn, and the conversation this one keeps is left as it is."""
+        low: Effort | None = "low" if "low" in self.efforts else None
+        return type(self)(
+            model=self._model, workspace=self._workspace, cli=self._cli_path, effort=low
+        )
 
     async def context_window(self) -> int | None:
         """How many tokens the model takes: as the CLI said with an answer, now or in an earlier

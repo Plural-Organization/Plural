@@ -5,10 +5,11 @@ import { cn } from "~/lib/utils";
 
 // How close to the end still counts as being at it.
 const NEAR_PX = 80;
-// Growth up to this glides instead of jumping; well inside NEAR_PX, so the glide never reads as the reader leaving the end.
-const GLIDE_PX = 40;
-// The share of the way left that each frame of a glide covers.
-const GLIDE_SHARE = 0.35;
+// Growth up to this glides instead of jumping: a few lines, a code block's frame, a tool row. While the end only
+// moves away, `onScroll` does not read it as the reader leaving.
+const GLIDE_PX = 240;
+// How fast a glide closes the way left, in seconds. By the clock, so a 120 Hz screen glides as a 60 Hz one does.
+const GLIDE_S = 0.07;
 
 export interface FollowEnd {
   /** Whether the reader is at the end; the feed follows it only then. */
@@ -25,13 +26,15 @@ export interface FollowEnd {
  * A feed read from its end, as in a messenger: it stays at the end while the reader is there, as
  * messages come and as they lay out (pictures, code); the reader's own message brings them back to
  * it; while they read further up, what comes is counted for a button that takes them down.
- * `reset` names what is shown (a thread, a room): another one starts at its end.
+ * `last` is the newest item, `mine` the newest one of the reader's own: the agent may have answered it
+ * by the time both are drawn. `reset` names what is shown (a thread, a room): another one starts at its end.
  */
-export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: string; mine: boolean } | null, reset: unknown): FollowEnd {
+export function useFollowEnd(box: RefObject<HTMLElement | null>, last: string | null, mine: string | null, reset: unknown): FollowEnd {
   const pinned = useRef(true);
   // A smooth way down is under way: what it passes on the way is not the reader leaving the end.
   const chasing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = useRef<string | null>(null);
+  const mineId = useRef<string | null>(null);
   const top = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
@@ -78,28 +81,36 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
   }, [reset]);
 
   useLayoutEffect(() => {
-    if (last === null || last.id === lastId.current) return;
+    const sent = mine !== null && mine !== mineId.current;
+    mineId.current = mine;
+    if (last === null || last === lastId.current) return;
     const first = lastId.current === null;
-    lastId.current = last.id;
-    if (first || pinned.current) toEnd();
-    else if (last.mine) toEnd(true);
+    lastId.current = last;
+    if (first) toEnd();
+    // At the end already: the observer below glides down to what came, and jumps when it is long.
+    else if (pinned.current) setUnseen(0);
+    else if (sent) toEnd(true);
     else setUnseen((count) => count + 1);
-  }, [last?.id]);
+  }, [last, mine]);
 
   // The feed grows with nothing new in it too: when it is shown (a hidden one cannot scroll) and as
   // what is in it lays out.
   useEffect(() => {
     const element = box.current;
     if (element === null) return;
-    // A line or two more (a reply being written) glides down over a few frames; more than that (a
-    // picture, a tool row) jumps, so the end never drifts out of reach.
+    // A few lines more (a reply being written) glide down over a few frames; more than that (a picture,
+    // a long message) jumps, so the end never drifts out of reach.
     let glide: number | null = null;
+    let before = 0;
     const step = () => {
+      const now = performance.now();
+      const passed = glide === null ? 1 / 60 : (now - before) / 1000;
+      before = now;
       glide = null;
       if (!pinned.current) return;
       const gap = element.scrollHeight - element.clientHeight - element.scrollTop;
       if (gap <= 1) return;
-      element.scrollTop += gap > GLIDE_PX ? gap : Math.max(1, Math.ceil(gap * GLIDE_SHARE));
+      element.scrollTop += gap > GLIDE_PX ? gap : Math.max(1, Math.ceil(gap * (1 - Math.exp(-passed / GLIDE_S))));
       glide = requestAnimationFrame(step);
     };
     const follow = new ResizeObserver(() => {

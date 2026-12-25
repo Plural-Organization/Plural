@@ -1,7 +1,8 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
+import type { TaskWatchPut, TeamTask } from "../protocol/hub";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, SessionFile, StartedRoom, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, CheckFailure, ClonedFolder, DaemonStatus, ForeignSession, GitHubRepos, LineRemark, OutgoingTask, PickedFolder, PullStanding, RemoteStatus, RoomOptions, SavedSession, SentTask, SessionFile, StartedRoom, TakenTask, TakeOptions, TaskWork, WatchedEvents, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -110,6 +111,23 @@ export function createDaemon(transport: DaemonTransport) {
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
+    /**
+     * Takes a team's task and starts a session for it, in a worktree cut from the base as the remote has it now (the app's
+     * socket only). The hub gives it first; when the session does not start, the task is given back. Then send `taskStart`.
+     */
+    takeTask: (task: string, options: TakeOptions) =>
+      call<TakenTask>("POST", `/v1/tasks/${encodeURIComponent(task)}/take`, { folder: options.folder, text_version: options.textVersion, ...(options.over === true ? { over: true } : {}), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}) }),
+
+    /** Fetches what a colleague sent for review into this person's own clone (`folder`), to read it. Nothing is checked out. */
+    taskWork: (task: string, folder: string) => call<TaskWork>("POST", `/v1/tasks/${encodeURIComponent(task)}/change`, { folder }),
+    /** Puts remarks on the task's pull request, in this person's name; `head` is the commit they read. */
+    remarkOnTask: (task: string, head: string, remarks: readonly LineRemark[]) => call<{ url: string }>("POST", `/v1/tasks/${encodeURIComponent(task)}/remarks`, { head, remarks }),
+    /** Has events of a repository suggest tasks in a channel (ADR 0061), and tells GitHub with this person's `gh`. `hook` is there when that did not work: then they set it up by hand. */
+    watchEvents: (channel: string, watch: TaskWatchPut) => call<WatchedEvents>("PUT", `/v1/channels/${encodeURIComponent(channel)}/watches`, watch),
+
+    /** `disconnected` is false when the webhook stayed on GitHub, where it does nothing any more. */
+    unwatchEvents: (channel: string, watch: string) => call<{ disconnected: boolean }>("DELETE", `/v1/channels/${encodeURIComponent(channel)}/watches/${encodeURIComponent(watch)}`),
+
     /** The host of a room was offered to this person: start a host here that takes it over. It waits for the old host's agent to be idle, so it can take minutes. */
     takeOverRoom: (folder: string, link: string) => call<StartedRoom>("POST", "/v1/rooms/takeover", { folder, link }),
 
@@ -145,6 +163,22 @@ export function createDaemon(transport: DaemonTransport) {
     mergeWorktree: (id: string) => call<{ merged: number; base: string }>("POST", `${session(id)}/worktree`),
     /** Throws the session's work away with its worktree and branch, and stops it. */
     discardWorktree: (id: string) => call<void>("DELETE", `${session(id)}/worktree`),
+    /** What a session's task would show the others (the app's socket only, like the next one). */
+    outgoingTask: (id: string) => call<OutgoingTask>("GET", `${session(id)}/review`),
+    /**
+     * Sends it to them: the base merged in, the branch pushed, a pull request opened and the task in review. Refused as
+     * `conflicts` when the base does not merge, with nothing pushed. May be sent again for later changes.
+     */
+    sendTask: (id: string, words: { title: string; text: string; files: string }) => call<SentTask>("POST", `${session(id)}/review`, words),
+    /**
+     * Commits and pushes the work so far, and offers the task with it to a colleague, or with null to whoever takes it
+     * first (ADR 0063). `files` as for `sendTask`; the base is not merged in.
+     */
+    handOverTask: async (id: string, given: { toAccount: string | null; note: string; files: string }) => (await call<{ task: TeamTask }>("POST", `${session(id)}/task-handover`, { to_account: given.toAccount, note: given.note, files: given.files })).task,
+    /** How its pull request stands on GitHub. Refused as `no_pull_request` or `not_yours` when there is none to follow. */
+    pullRequest: (id: string) => call<PullStanding>("GET", `${session(id)}/pull-request`),
+    /** The checks of that pull request that failed, with the end of their logs. */
+    pullRequestFailures: async (id: string) => (await call<{ items: CheckFailure[] }>("GET", `${session(id)}/pull-request/failures`)).items,
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<SessionFile>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
     /** Writes it back (the app's socket only). Refused as `file_changed` when it is no longer what `version` was read from. */

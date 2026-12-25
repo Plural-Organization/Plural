@@ -42,11 +42,21 @@ const engineCalls: DaemonTransport = fetchTransport({ base: DAEMON_URL, headers:
 // Whether a daemon is here needs no ticket, and none is spent on asking.
 const engineStatus = createDaemon(fetchTransport({ base: DAEMON_URL }));
 
+/** The desktop's main process counts the sessions it sees begin; here the page does. */
+function countSession({ method, path, body }: DaemonRequest, status: number): void {
+  const began = method === "POST" && status === 201 ? /^\/v1\/(rooms|rooms\/takeover|tasks\/[^/]+\/take|sessions\/[^/]+\/(resume))$/.exec(path) : null;
+  if (began === null) return;
+  const local = began[1] === "rooms" && (body as { local?: unknown } | undefined)?.local === true;
+  browserAnalytics().track("session_started", { share: local ? "local" : "relay", resumed: began[2] !== undefined });
+}
+
 /** The daemon call in the shape the main process answers with, so the page treats both alike. */
 async function forwarded(request: DaemonRequest): Promise<ForwardedReply> {
   if (!HOSTS) return { status: 0, body: { error: { code: "unreachable", message: NOT_HERE } } };
   try {
-    return await engineCalls.send(request);
+    const reply = await engineCalls.send(request);
+    countSession(request, reply.status);
+    return reply;
   } catch (error) {
     const code = error instanceof DaemonError ? error.code : "unreachable";
     const message = error instanceof DaemonError && error.code !== "unreachable" ? error.message : "Plural on this computer cannot be reached.";
@@ -121,6 +131,8 @@ const bridge: PluralDesktop = {
   gitLog: refused,
   gitCommitDetail: refused,
   gitCommitDiff: refused,
+  gitWork: refused,
+  gitBetween: refused,
   gitBlame: refused,
   gitStashes: refused,
   gitStash: refused,
@@ -141,6 +153,7 @@ const bridge: PluralDesktop = {
   },
   paste: () => navigator.clipboard.readText().then((text) => text.slice(0, 4096), () => ""),
   reveal: async () => NOT_HERE,
+  openFile: async () => NOT_HERE,
   editors: async () => [],
   openInEditor: async () => NOT_HERE,
   saveImage: async (name, data) => download(name, data, false),

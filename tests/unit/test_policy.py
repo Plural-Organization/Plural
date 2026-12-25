@@ -15,7 +15,7 @@ from plural.core.policy.engine import (
     run_limit,
 )
 from plural.core.policy.rules import PolicyAction, Rule, RuleSet
-from plural.core.provenance import direct, from_proposal
+from plural.core.provenance import direct, from_inbox, from_proposal
 from plural.protocol.models import PermissionMode, Role, ToolRisk, Usage
 
 HOST = direct("p_host", Role.HOST)
@@ -195,7 +195,15 @@ def test_a_guests_run_asks_before_it_reads_the_team() -> None:
     """A room link reaches people outside the organization: what the team wrote is not theirs to
     read through the host's agent unless the host says yes, or trusts them."""
     trusting = Policy().with_trusted(frozenset({"p_alia"}))
-    for name in ("context_search", "context_read", "context_propose", "channel_read"):
+    for name in (
+        "context_search",
+        "context_read",
+        "context_propose",
+        "channel_read",
+        "task_list",
+        "file_list",
+        "file_read",
+    ):
         risk = ToolRisk.WRITE if name == "context_propose" else ToolRisk.READ
         call = ToolInvocation(name=name, risk=risk, subject="deploy freeze")
         for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):
@@ -241,3 +249,71 @@ def test_connecting_a_server_asks_the_host_in_every_mode_and_is_never_a_guests(
     refused = evaluate(policy, add, GUEST)
     assert refused.action is PolicyAction.DENY
     assert MCP_ADD in HOST_ONLY
+
+
+def fetch(url: str) -> ToolInvocation:
+    return ToolInvocation(name="web_fetch", risk=ToolRisk.READ, subject=url)
+
+
+def test_auto_mode_reads_the_web_for_the_host_and_asks_for_a_guest() -> None:
+    page = fetch("https://github.com/a/b")
+    expected = {
+        PermissionMode.DEFAULT: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.ACCEPT_EDITS: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.SANDBOX: (PolicyAction.ASK, PolicyAction.ASK),
+        PermissionMode.AUTO: (PolicyAction.ALLOW, PolicyAction.ASK),
+        PermissionMode.DANGER: (PolicyAction.ALLOW, PolicyAction.ALLOW),
+    }
+    for mode, (host, guest) in expected.items():
+        policy = Policy(mode=mode)
+        assert evaluate(policy, page, HOST).action is host, mode
+        assert evaluate(policy, page, GUEST).action is guest, mode
+    blocked = RuleSet.from_mapping({"web_fetch": {"https://github.com/*": "deny"}})
+    policy = Policy(mode=PermissionMode.AUTO).with_session(blocked)
+    assert evaluate(policy, page, HOST).action is PolicyAction.DENY
+
+
+def test_a_page_allowed_for_the_session_allows_its_site_and_no_other() -> None:
+    asked = evaluate(Policy(), fetch("https://github.com/a/b?c=[d]"), GUEST)
+    assert asked.suggested_patterns == ("https://github.com/*",)
+    rules = tuple(
+        Rule(tool="web_fetch", pattern=p, action=PolicyAction.ALLOW)
+        for p in asked.suggested_patterns
+    )
+    policy = Policy().with_session(RuleSet(rules=rules))
+    assert evaluate(policy, fetch("https://github.com/other"), GUEST).action is PolicyAction.ALLOW
+    for url in (
+        "https://github.com.evil.example/a",
+        "https://evil.example/https://github.com/a",
+        "https://github.com@evil.example/a",
+        "http://github.com/a",
+    ):
+        assert evaluate(policy, fetch(url), GUEST).action is PolicyAction.ASK, url
+
+
+def test_an_address_that_is_not_a_plain_site_is_remembered_as_it_is() -> None:
+    def remembered(url: str) -> tuple[str, ...]:
+        return evaluate(Policy(), fetch(url), HOST).suggested_patterns
+
+    assert remembered("https://a.dev") == ("https://a.dev", "https://a.dev/*")
+    for url in ("https://*.dev/a", "https://me@a.dev/b", "https://[::1]/a"):
+        assert remembered(url) == (url,)
+
+
+@pytest.mark.parametrize("mode", [PermissionMode.AUTO, PermissionMode.DANGER])
+def test_what_is_the_hosts_own_is_never_done_by_a_guests_words(mode: PermissionMode) -> None:
+    sent = ("task_change", "file_note", "channel_send", "inbox_answer")
+    shown = ("open_in_plural", "inbox_list")
+    for name in (*sent, *shown):
+        risk = ToolRisk.EXEC if name in sent else ToolRisk.READ
+        call = ToolInvocation(name=name, risk=risk, subject="x")
+        policy = Policy(mode=mode, trusted=frozenset({"p_vlad"}))
+        host = evaluate(policy, call, direct("p_host", Role.HOST))
+        assert host.action is (PolicyAction.ASK if name in sent else PolicyAction.ALLOW)
+        assert host.destructive is (name in sent)
+        for guest in (
+            direct("p_vlad", Role.PARTICIPANT),
+            from_proposal("p_vlad", Role.PARTICIPANT),
+            from_inbox("a_bob", Role.PARTICIPANT),
+        ):
+            assert evaluate(policy, call, guest).action is PolicyAction.DENY

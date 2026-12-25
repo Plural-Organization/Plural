@@ -51,8 +51,9 @@ export function DropZone({ enabled, onFiles, className, children }: DropZoneProp
       <div
         aria-hidden={!over}
         className={cn(
-          "pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border border-dashed border-foreground/18 bg-background/92 backdrop-blur-md transition-opacity duration-200",
-          over ? "opacity-100" : "opacity-0",
+          "pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border border-dashed border-foreground/18 bg-background/92 backdrop-blur-md transition-[opacity,visibility] duration-200",
+          // Hidden, not only clear: a clear pane still keeps a blurred copy of the whole chat in graphics memory.
+          over ? "visible opacity-100" : "invisible opacity-0",
         )}
       >
         <div className={cn("flex flex-col items-center gap-2 text-center transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]", over ? "translate-y-0" : "translate-y-2")}>

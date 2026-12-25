@@ -2,25 +2,35 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
-import { approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { answerPages, approvalAskedBy, approvalChoices, approverRequests, callText, inboxRequests, lastingScope, pagesTogether, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type FeedItem, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
+import { BrainIcon, DoorOpenIcon, GlobeIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, ForwardIcon, HandIcon, ListTodoIcon, SendIcon, MessageSquareQuoteIcon, PaperclipIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { warningsOf } from "~/lib/approvals";
+import { askedFile, savedTo } from "~/lib/files";
+import { askedFiles, askedHandover, askedTasks } from "~/lib/taskCalls";
+import { askedAct } from "~/lib/teamActs";
 import { cn } from "~/lib/utils";
-import { requestKey, useStrayClicks } from "~/session/shownRequest";
+import { requestKey, shownKey, useStrayClicks } from "~/session/shownRequest";
 import { Button } from "../ui/button";
+import { actCard } from "./ActCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
+import { AskedFileCard } from "../hub/files/parts";
+import { AskedFileList, AskedHandoverCard, AskedTaskList } from "../hub/tasks/AgentTasks";
+import { OpenFile } from "./FileLink";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
 // Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
 const RISK_NOTE: Record<string, string> = { exec: "Commands wait for the host", write: "File changes wait for the host", read: "Reading waits for the host" };
+const LASTING_LABEL = { site: "This site for the session", searches: "All searches for the session" };
 const FOLDER_LABEL: Partial<Record<ApprovalDecision, string>> = { read: "Read only", write: "Read and write", reject: "Refuse" };
 
 function timeLeft(timeoutAt: string, now: number): string {
   const seconds = Math.max(0, Math.round((Date.parse(timeoutAt) - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+const NOTHING_SEEN: readonly FeedItem[] = [];
 
 // How many requests wait in all, when only the first one is shown. Each card reads it to say "1 of N".
 const Waiting = createContext(0);
@@ -52,16 +62,22 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
   );
 }
 
-function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
+// What policy_gate.py says of a call that waits in every mode. A card that names who will see the file has said it.
+const ALWAYS_ASKED = "Asked in every mode:";
+
+function Approval({ approval, state, items, now, approver, send }: { approval: ApprovalView; state: SessionState; items: readonly FeedItem[]; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
+  const openFile = useContext(OpenFile);
   const folder = approval.folder;
   const guest = approvalAskedBy(state, approval);
-  const warnings = warningsOf(approval).map((warning) => (
+  const warned = (told: (warning: string) => boolean) => warningsOf(approval, told).map((warning) => (
     <p key={warning} className="text-xs text-destructive-foreground">
       {warning}
     </p>
   ));
-  const labels = folder ? FOLDER_LABEL : CALL_LABEL;
+  const warnings = warned(() => true);
+  const scope = lastingScope(approval);
+  const labels = folder ? FOLDER_LABEL : scope === null ? CALL_LABEL : { ...CALL_LABEL, always: LASTING_LABEL[scope] };
   // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
   // apart at the start.
   const choices = approvalChoices(approval, approver);
@@ -132,20 +148,193 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       </Card>
     );
   }
+  const file = askedFile(call);
+  if (file !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    return (
+      <Card
+        icon={<SendIcon />}
+        title={
+          file.file !== null ? t("Send this as a new version of the team's file?")
+          : file.channel === null ? t("Send this file to this session's channel?")
+          : tx("Send this file to {channel}?", { channel: <b>#{file.channel}</b> })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization will see it as yours"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {file.file !== null ? t("Send the version") : t("Send the file")}
+            </Button>
+          </>
+        }
+      >
+        <AskedFileCard asked={file} onLook={openFile === null || file.edits !== null ? null : () => openFile(file.path, null)} />
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
+      </Card>
+    );
+  }
+  const tasks = askedTasks(call);
+  if (tasks !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const one = tasks.tasks.length === 1;
+    const count = tasks.tasks.length;
+    return (
+      <Card
+        icon={<ListTodoIcon />}
+        title={
+          tasks.channel === null
+            ? one ? t("Add this task to this session's channel?") : t("Add {count} tasks to this session's channel?", { count })
+            : one ? tx("Add this task to {channel}?", { channel: <b>#{tasks.channel}</b> }) : tx("Add {count} tasks to {channel}?", { count, channel: <b>#{tasks.channel}</b> })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization will see it as yours"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {one ? t("Add the task") : t("Add the tasks")}
+            </Button>
+          </>
+        }
+      >
+        <AskedTaskList asked={tasks} />
+      </Card>
+    );
+  }
+  const handover = askedHandover(call);
+  if (handover !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const place = handover.channel === null ? handover.task : `${handover.task ?? ""} #${handover.channel}`.trim();
+    const to = <b>{handover.to}</b>;
+    return (
+      <Card
+        icon={<ForwardIcon />}
+        title={
+          handover.to === null
+            ? place === null ? t("Hand this task to whoever takes it first?") : tx("Hand {task} to whoever takes it first?", { task: <b>{place}</b> })
+            : place === null ? tx("Hand this task over to {name}?", { name: to }) : tx("Hand {task} over to {name}?", { task: <b>{place}</b>, name: to })
+        }
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The code goes to its branch, and the whole organization can read the note"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {t("Hand over")}
+            </Button>
+          </>
+        }
+      >
+        <AskedHandoverCard asked={handover} />
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
+      </Card>
+    );
+  }
+  const files = askedFiles(call);
+  if (files !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const place = files.channel === null ? files.task : `${files.task ?? ""} #${files.channel}`.trim();
+    return (
+      <Card
+        icon={<PaperclipIcon />}
+        title={place === null ? t("Attach files to this session's task?") : tx("Attach files to {task}?", { task: <b>{place}</b> })}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, t("The whole organization can open them"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {t("Attach files")}
+            </Button>
+          </>
+        }
+      >
+        <AskedFileList asked={files} />
+      </Card>
+    );
+  }
+  const act = askedAct(call);
+  if (act !== null) {
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    const card = actCard(act, items);
+    return (
+      <Card
+        icon={card.icon}
+        title={card.title}
+        detail={[guest !== null ? t("{who} asked for it", { who: guest }) : null, card.seen, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {card.go}
+            </Button>
+          </>
+        }
+      >
+        {card.body}
+        {warned((warning) => !warning.startsWith(ALWAYS_ASKED))}
+      </Card>
+    );
+  }
+  const saved = savedTo(call);
   return (
     <Card
       icon={<ShieldAlertIcon />}
       tone="warning"
       title={
         <>
-          {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" ? t("The agent wants to open a web page") : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
       detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>
+      {saved !== null ? null : <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{callText(call)}</pre>}
       {warnings}
+    </Card>
+  );
+}
+
+/** Web pages the agent asked for at once: every address on one card, and one answer to all of them. */
+function Pages({ pages, state, now, approver, send }: { pages: ApprovalView[]; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
+  const guest = approvalAskedBy(state, pages[0]);
+  const soonest = pages.map((page) => page.timeout_at).reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
+  const answer = (decision: ApprovalDecision) => answerPages(pages, decision).forEach(send);
+  return (
+    <Card
+      icon={<GlobeIcon />}
+      tone="warning"
+      title={t("The agent wants to open {count} web pages", { count: pages.length })}
+      detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t("Reading waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(soonest, now) })].filter(Boolean).join(" · ")}
+      actions={
+        <>
+          <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+            {t("Reject all")}
+          </Button>
+          {approver ? null : (
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "a" })} onClick={() => answer("always")}>
+              {t("These sites for the session")}
+            </Button>
+          )}
+          <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+            {t("Allow all")}
+          </Button>
+        </>
+      }
+    >
+      <ul tabIndex={0} aria-label={t("Web pages")} className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-all outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {pages.map((page) => (
+          <li key={page.id}>{page.call.subject}</li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -155,10 +344,10 @@ export function waitingRequests(state: SessionState, isHost: boolean, approver: 
   return isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
 }
 
-function Request({ request, state, now, approver, send, onEdit }: { request: InboxRequest; state: SessionState; now: number; approver: boolean; send: (command: Command) => void; onEdit?: (proposal: ProposalView) => void }) {
+function Request({ request, state, items, now, approver, send, onEdit }: { request: InboxRequest; state: SessionState; items: readonly FeedItem[]; now: number; approver: boolean; send: (command: Command) => void; onEdit?: (proposal: ProposalView) => void }) {
   switch (request.kind) {
     case "approval":
-      return <Approval approval={request.approval} state={state} now={now} approver={approver} send={send} />;
+      return <Approval approval={request.approval} state={state} items={items} now={now} approver={approver} send={send} />;
     case "join":
       return (
         <Card
@@ -190,7 +379,7 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           detail={request.request.note ?? undefined}
           actions={
             <>
-              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Let them write")}</Button>
               <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }
@@ -296,8 +485,9 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
+export function Requests({ state, items = NOTHING_SEEN, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** The session so far, where a card finds what an id stands for. */ items?: readonly FeedItem[]; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
+  const pages = pagesTogether(requests);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (requests.length === 0) return;
@@ -317,8 +507,13 @@ export function Requests({ state, requests, approver = false, meId = null, asks,
       {/* Only the first request, the one the keys answer: a run of parallel tool calls would otherwise
           stack a card each and push the composer off the screen. The next one rises in its place. */}
       {requests.length > 0 ? (
-        <Waiting.Provider value={requests.length}>
-          <Request key={requestKey(requests[0])} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+        <Waiting.Provider value={pages.length > 0 ? requests.length - pages.length + 1 : requests.length}>
+          {pages.length > 0 ? (
+            // Another page starts the card over, so a click already on its way does not answer for it.
+            <Pages key={shownKey(requests)} pages={pages} state={state} now={now} approver={approver} send={send} />
+          ) : (
+            <Request key={requestKey(requests[0])} request={requests[0]} state={state} items={items} now={now} approver={approver} send={send} onEdit={onEdit} />
+          )}
         </Waiting.Provider>
       ) : null}
     </>

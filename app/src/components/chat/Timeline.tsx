@@ -30,6 +30,10 @@ import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
 import { useSmoothText } from "./smoothText";
 import { DocCard, OpenDoc } from "./DocCard";
+import { AddedTaskList } from "../hub/tasks/AgentTasks";
+import { FileLinkButton, SentFile } from "../hub/files/parts";
+import { linkedParts, namedFiles, SEND_FILE } from "~/lib/files";
+import { addedTasks, CREATE_TASKS, HAND_OVER, namesTasks } from "~/lib/taskCalls";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
@@ -43,6 +47,7 @@ import { PromptEditor, type EditDraft } from "./PromptEditor";
 import { Mentioned, type MentionName } from "./Mentioned";
 import { OrgProfiles } from "../hub/people";
 import { lang, t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { asPluralTool, changedFiles, importedFrom, isNoise, summary, verb, type Imported } from "./work";
 
 /** The host's branching of the session from a prompt; null for people who cannot branch it. */
@@ -291,17 +296,22 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
 
 // A message's own text, with the parts it quotes set apart. `anchor` names it for the selections people share: the
 // same words, in the same order, as on every other screen of the room.
+/** Links to the team's files open them, and names stand out. */
+function LinkedText({ text, names }: { text: string; names: readonly MentionName[] }) {
+  return linkedParts(text).map((part, index) => (typeof part === "string" ? <Mentioned key={index} text={part} names={names} /> : <FileLinkButton key={index} id={part.id} name={part.name} />));
+}
+
 function MessageText({ text, anchor, names = [] }: { text: string; anchor: string; names?: readonly MentionName[] }) {
   return (
     <span className="block" data-anchor={anchor}>
       {segments(text).map((segment, index) =>
         segment.quote ? (
           <blockquote key={index} className="my-1 border-s-2 border-foreground/25 ps-2.5 text-muted-foreground">
-            <Mentioned text={segment.text} names={names} />
+            <LinkedText text={segment.text} names={names} />
           </blockquote>
         ) : (
           <span key={index} className="block">
-            <Mentioned text={segment.text} names={names} />
+            <LinkedText text={segment.text} names={names} />
           </span>
         ),
       )}
@@ -437,6 +447,8 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
   const stats = useMemo(() => (diffText ? parseDiff(diffText) : null), [diffText]);
   // The agent's few words on a command stand in for it; the command itself opens with the output.
   const said = typeof item.call.args.description === "string" ? item.call.args.description.trim() : "";
+  // The call names the file by its id; its name is in what came back.
+  const subject = item.call.name === "file_read" || item.call.name === SEND_FILE ? (namedFiles(item.output)[0]?.name ?? item.call.subject) : item.call.subject;
   const shown = said !== "" ? `$ ${item.call.subject}${body.trim() !== "" ? `\n\n${body}` : ""}` : body;
   const canOpen = shown.trim() !== "";
   const failed = item.status === "failed";
@@ -469,9 +481,9 @@ const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }:
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "text-foreground", failed && "text-destructive-foreground")}>
-          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : verb(item.call.name, running)}
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : failed && item.call.name === CREATE_TASKS ? (addedTasks(item.output).length > 0 ? t("Added only some of the tasks") : t("No task was added")) : failed && item.call.name === HAND_OVER ? t("The task was not handed over") : verb(item.call.name, running)}
         </span>
-        {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
+        {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={subject}>{subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
         {canOpen ? (
           <ChevronRightIcon
@@ -685,7 +697,7 @@ const TurnFold = memo(function TurnFold({ id, steps, unfolded, onUnfold, rows, r
 const TeammateRow = memo(function TeammateRow({ item }: { item: Item<"tool"> }) {
   // A teammate's lent agent (teammate), or another session of the team (ask_session, owner/repo).
   const session = item.call.name === "ask_session" ? String(item.call.args["session"] ?? "") : null;
-  const person = session ? (session.split("/")[0] ?? "A teammate") : String(item.call.args["person"] ?? "A teammate");
+  const person = session ? (session.split("/")[0] ?? t("A teammate")) : String(item.call.args["person"] ?? t("A teammate"));
   const task = String(item.call.args["task"] ?? item.call.args["request"] ?? "");
   const footer = item.output.match(/\n\n\[(.+?) · (.+?)\]\s*$/);
   const firstLive = item.live.split("\n")[0] ?? "";
@@ -762,8 +774,9 @@ function Diff({ text }: { text: string }) {
 
 const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   const tone = item.tone;
+  const text = item.code === "cut" ? t("The agent stopped before it finished this answer.") : heard(item.text);
   const Icon = tone === "danger" ? AlertTriangleIcon : tone === "warn" ? AlertTriangleIcon : tone === "ok" ? CheckIcon : InfoIcon;
-  const long = item.text.includes("\n");
+  const long = text.includes("\n");
   return (
     <div
       className={cn(
@@ -776,7 +789,7 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
       )}
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
-      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.text}</span>
+      <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{text}</span>
     </div>
   );
 });
@@ -836,9 +849,9 @@ function isTeammate(item: FeedItem): boolean {
 }
 
 /** Calls that stand on their own line instead of folding into a block of work: someone else's
- * agent, a sub-agent, or the agent's question to a person. */
+ * agent, a sub-agent, the agent's question to a person, or tasks it added for the team. */
 function breaksWork(item: FeedItem): boolean {
-  return isTeammate(item) || (item.kind === "tool" && item.call.name === "ask_user");
+  return isTeammate(item) || (item.kind === "tool" && (item.call.name === "ask_user" || namesTasks(item.call) || item.call.name === SEND_FILE));
 }
 
 /** A sub-agent on this computer: its critter, what it was asked, its steps while it works, and
@@ -909,8 +922,13 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
 
 /** A reply as it is written: revealed at an even pace instead of in the bursts it arrives in. */
 function ReplyText({ id, text, streaming }: { id: string; text: string; streaming: boolean }) {
-  const { shown, revealing } = useSmoothText(text);
+  const { shown, revealing } = useSmoothText(text, streaming);
   return <Markdown text={shown} streaming={streaming || revealing} className="px-1" docId={id} />;
+}
+
+function DocReply({ text, streaming, onOpen }: { text: string; streaming: boolean; onOpen: () => void }) {
+  const { shown, revealing } = useSmoothText(text, streaming);
+  return <DocCard title={docTitle(text)} meta={streaming ? t("writing…") : t("{count} lines", { count: String(lineCount(text)) })} preview={shown} writing={streaming || revealing} onOpen={onOpen} />;
 }
 
 function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: Branching | null, extras: MessageExtras | null): ReactNode {
@@ -923,7 +941,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       if (item.text.trim() === "") return null;
       // A reply that reads as a document lives in the canvas; the chat keeps a card of it.
       if (extras && isDocument(item.text)) {
-        return <DocCard key={item.id} title={docTitle(item.text)} meta={item.streaming ? t("writing…") : t("{count} lines", { count: String(lineCount(item.text)) })} preview={item.text} onOpen={() => extras.openDoc(item.id)} />;
+        return <DocReply key={item.id} text={item.text} streaming={item.streaming} onOpen={() => extras.openDoc(item.id)} />;
       }
       return (
         <div key={item.id} data-anchor={item.id}>
@@ -934,6 +952,24 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />;
+      if (namesTasks(item.call)) {
+        const added = item.status === "running" ? [] : addedTasks(item.output);
+        return (
+          <div key={item.id} className="flex flex-col gap-1.5">
+            <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
+            {added.length > 0 ? <AddedTaskList tasks={added} /> : null}
+          </div>
+        );
+      }
+      if (item.call.name === SEND_FILE) {
+        const [sent] = item.status === "ok" ? namedFiles(item.output) : [];
+        return (
+          <div key={item.id} className="flex flex-col gap-1.5">
+            <ToolRow item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />
+            {sent !== undefined ? <SentFile file={sent} /> : null}
+          </div>
+        );
+      }
       return <TeammateRow key={item.id} item={item} />;
     case "chat":
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;

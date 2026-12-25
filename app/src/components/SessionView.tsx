@@ -24,22 +24,24 @@ import {
   type Participant,
   type ProposalView,
   type StartedRoom,
+  lastReply,
 } from "@plural/client";
-import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { lazy, Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
 import { shareLink } from "~/lib/joinLink";
 import { LessonPlace } from "~/lib/lessons";
+import { track } from "~/lib/analytics";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
-import { daemon, shell, folderName, type Hosted } from "~/platform";
+import { daemon, reason, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom, stopRoom, wasOpened, withFolder } from "~/state/rooms";
-import { showTerminals, useTerminals } from "~/session/terminals";
+import { useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
 import { openedBy, useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
@@ -51,6 +53,10 @@ import { onScreen } from "~/lib/onScreen";
 import { useKeepShown } from "~/session/shownRequest";
 import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
+import { againPrompt } from "~/lib/files";
+import { useFileList } from "~/state/files";
+import { NewerFileBanners, useFilesChannel, useNewerFiles } from "./hub/files/SessionFiles";
+import { TeamFilesContext } from "./hub/files/parts";
 import { useAttachments } from "~/session/useAttachments";
 import { readBudget } from "~/lib/pricing";
 import { DropZone } from "./chat/DropZone";
@@ -64,19 +70,24 @@ import { ModelPicker } from "./chat/ModelPicker";
 import { ChatModeBadge } from "./chat/ChatModeBadge";
 import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
-import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
+import { DetailsPage } from "./details/DetailsPanel";
 import { StepsBar } from "./StepsBar";
 import { showsSteps } from "~/lib/steps";
 import { filesAfter, promptsBeforeChanges } from "~/lib/restore";
 import { RestoreDialog } from "./chat/RestoreDialog";
 import type { Restoring } from "./chat/Timeline";
-import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
+import { DiffPane, ToolPane } from "./canvas/CanvasPane";
+import { SessionPanel } from "./SessionPanel";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
-import { canvasDocs, fileDoc, type CanvasDoc } from "~/lib/canvas";
+import { canvasDocs, fileDoc, isWholePath, openedElsewhere, type CanvasDoc } from "~/lib/canvas";
+import { closeTool, HIDDEN, hidePanel, isTool, keptPage, openTab, pageOf, reopened, toggleTab, type Panel, type PanelTab, type Tool } from "~/lib/panel";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile, type FileOpener } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
+import { isFresh, isOutside, tabOf } from "~/lib/appPlace";
+import { ReviewAsked } from "./details/WorktreeBar";
+import { OpenPlace } from "./OpenPlace";
 import { Requests, waitingRequests } from "./chat/Requests";
 import { QuoteButton } from "./chat/QuoteButton";
 import { SelectionLayer, type Selector } from "./chat/SelectionLayer";
@@ -98,6 +109,7 @@ import { Badge } from "./ui/badge";
 import { EditorRoom, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
+import { NameCardBody } from "./NameTip";
 import { Tip } from "./ui/tip";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "./ui/menu";
@@ -107,6 +119,8 @@ export type SessionSource = { kind: "hosted"; hosted: Hosted } | { kind: "joined
 interface SessionViewProps {
   source: SessionSource;
   title: string;
+  /** The first prompt in one line, told on hover beside the title. */
+  asked?: string | undefined;
   name: string;
   onStop: () => void;
   onRestart: () => Promise<void>;
@@ -145,15 +159,16 @@ interface SessionViewProps {
 /** Why a file a reply named did not open, in the person's language and naming the file. */
 function fileProblem(path: string, error: unknown): string {
   const code = error instanceof DaemonError ? error.code : "";
+  if (code === "no_file" && (isWholePath(path) || /^(?:~|\.\.)\//.test(path))) return t("There is no {path} on this computer: the agent named it but did not write it, or it was moved.", { path });
   if (code === "no_file") return t("There is no {path} in this folder: the agent named it but did not write it, or it was moved.", { path });
-  if (code === "binary") return t("{path} is not a text file, so it is not shown here.", { path });
-  if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
+  if (code === "protected") return t("{path} may hold keys or passwords, so Plural does not open it.", { path });
   return t("{path} could not be opened.", { path });
 }
 
-// Loads with the first terminal opened; pointing at its button starts that.
-const loadTerminal = () => import("./terminal/TerminalCard");
-const TerminalCard = lazy(loadTerminal);
+// Loads with the first terminal opened.
+const TerminalCard = lazy(() => import("./terminal/TerminalCard"));
+// The same object each time, so the list is not asked for again.
+const NO_FILE_QUERY = {};
 
 /** How long the link to watch a session lets people in. */
 const WATCHING_S = 86_400;
@@ -181,7 +196,7 @@ function Hosting({ hostLink, ...props }: SessionViewProps & { hostLink: string }
   return <Connected key={link} link={parseLink(link)} {...props} onClosed={closed} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, asked, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -202,7 +217,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onReach?.(now);
         return now;
       } catch (error) {
-        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : error instanceof Error ? error.message : String(error));
+        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : reason(error));
         return null;
       } finally {
         setReaching(false);
@@ -222,21 +237,39 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const appearance = useAppearance();
   // The question about another host's key; closed, it waits in the session.
   const [checking, setChecking] = useState(true);
-  const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 320, 280, 560);
+  const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 352, 280, 560);
   const { projection, feed, connection, invite, send } = session;
-  // The preview or the board, beside the chat.
-  const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 560, 360, 1100);
+  // The tools of the panel want more width than its pages: here the longest line of `git status` fits in the terminal.
+  const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 600, 360, 1100);
   // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
   // The ones with changes not saved yet are open again after a reload.
   const [files, setFiles] = useState<CanvasDoc[]>(() => (hosted === null ? [] : unsavedFiles(room).map(({ path, text }) => fileDoc(path, text))));
-  const [canvas, setCanvas] = useState<CanvasTab | null>(files.length > 0 ? "doc" : null);
+  const phone = usePhone();
+  const [panel, setPanel] = useState<Panel>(() => {
+    let page = null;
+    try {
+      // On a phone the panel covers the chat, so a session never opens with it.
+      if (!phone) page = pageOf(localStorage.getItem("plural.desktop.details"));
+    } catch {
+      // Opens without the panel.
+    }
+    const kept = page === null ? HIDDEN : openTab(HIDDEN, page);
+    return files.length > 0 ? openTab(kept, "doc") : kept;
+  });
+  // The wide diff, read in the place of the chat; a tool opened over it takes that room back.
+  const [diffOpen, setDiffOpen] = useState(false);
+  const showTool = useCallback((tool: Tool) => {
+    setPanel((current) => openTab(current, tool));
+    setDiffOpen(false);
+  }, []);
+  const dropTool = useCallback((tool: Tool) => setPanel((current) => closeTool(current, tool)), []);
   // The documents of the session; every client reads the same feed, so everyone gets the same ones.
   const site = useMemo(() => siteFiles(feed.items), [feed.items]);
   const docs = useMemo(() => canvasDocs(feed.items, site), [feed.items, site]);
   const [docId, setDocId] = useState<string | null>(files.at(-1)?.id ?? null);
   const openDoc = useCallback((id: string) => {
     setDocId(id);
-    setCanvas("doc");
+    showTool("doc");
   }, []);
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   // Shows the room's folder in Finder, and says so when it cannot.
@@ -251,30 +284,37 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
   const runningRef = useRef(false);
   runningRef.current = projection.state.run !== null;
-  const openFile = useMemo(
-    (): FileOpener | null =>
-      hosted === null
-        ? null
-        : (path, line, how) => {
-            void daemon()
-              .sessionFile(room, path)
-              .then((found) => {
-                const doc = fileDoc(found.path, found.truncated ? `${found.text}\n…` : found.text, line);
-                setFiles((current) => [...current.filter((item) => item.id !== doc.id), doc]);
-                if (how === "done") endEdit(room, found.path);
-                openDoc(doc.id);
-                if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
-              })
-              .catch((error: unknown) => {
-                if (how === "done") endEdit(room, path);
-                if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches, edit: how === "edit" });
-                else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
-                  notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
-                else notifyRef.current("dim", fileProblem(path, error));
-              });
-          },
-    [hosted === null, room, openDoc],
-  );
+  const itemsRef = useRef(feed.items);
+  itemsRef.current = feed.items;
+  const openFile = useMemo((): FileOpener | null => {
+    if (hosted === null) return null;
+    const open: FileOpener = (path, line, how) => {
+      void daemon()
+        .sessionFile(room, path)
+        .then((found) => {
+          const doc = fileDoc(found.path, found.truncated ? `${found.text}\n…` : found.text, line);
+          setFiles((current) => [...current.filter((item) => item.id !== doc.id), doc]);
+          if (how === "done") endEdit(room, found.path);
+          openDoc(doc.id);
+          if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
+        })
+        .catch((error: unknown) => {
+          if (how === "done") endEdit(room, path);
+          const elsewhere = openedElsewhere(itemsRef.current, path);
+          if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches, edit: how === "edit" });
+          else if (error instanceof DaemonError && error.code === "binary")
+            void shell()
+              .openFile(room, path)
+              .catch(String)
+              .then((problem) => problem !== "" && notifyRef.current("dim", t("{path} could not be opened.", { path })));
+          else if (error instanceof DaemonError && error.code === "no_file" && elsewhere !== null) open(elsewhere, line, how);
+          else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
+            notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
+          else notifyRef.current("dim", fileProblem(path, error));
+        });
+    };
+    return open;
+  }, [hosted === null, room, openDoc]);
   const shownDocs = useMemo(() => (files.length === 0 ? docs : [...docs, ...files]), [docs, files]);
   // A document that appears during the session opens for everyone; the ones already in the history wait for a click.
   const seenDocs = useRef<Set<string> | null>(null);
@@ -291,7 +331,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, [docs, projection.ready]);
   const canDraw = projection.me !== undefined && projection.me.role !== "viewer";
   const openBoard = () => {
-    if (projection.state.board.open) setCanvas("board");
+    if (projection.state.board.open) showTool("board");
     else if (canDraw) send({ type: "board.open", open: true });
     else session.notify("dim", t("The board is closed. Someone who can prompt opens it."));
   };
@@ -300,19 +340,19 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const boardSeen = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!projection.ready) return;
-    if (boardSeen.current === undefined ? projection.state.board.open : lastBoardNotice !== null && lastBoardNotice !== boardSeen.current) setCanvas("board");
+    if (boardSeen.current === undefined ? projection.state.board.open : lastBoardNotice !== null && lastBoardNotice !== boardSeen.current) showTool("board");
     boardSeen.current = lastBoardNotice;
   }, [lastBoardNotice, projection.ready]);
   useEffect(() => {
-    if (!projection.state.board.open) setCanvas((current) => (current === "board" ? null : current));
+    if (!projection.state.board.open) dropTool("board");
   }, [projection.state.board.open]);
   // A site the host starts sharing opens for everyone; one that stops sharing closes for guests.
   const previewId = projection.state.preview?.id ?? null;
   const previewSeen = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!projection.ready) return;
-    if (previewSeen.current !== undefined && previewId !== null && previewId !== previewSeen.current) setCanvas("preview");
-    if (previewId === null && projection.me?.role !== "host") setCanvas((current) => (current === "preview" ? null : current));
+    if (previewSeen.current !== undefined && previewId !== null && previewId !== previewSeen.current) showTool("preview");
+    if (previewId === null && projection.me?.role !== "host") dropTool("preview");
     previewSeen.current = previewId;
   }, [previewId, projection.ready]);
   // Offline for a while means the room is not reachable: say why and offer to start it again.
@@ -355,7 +395,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     // The engine named the folder with an id; the path is what is kept and shown, and the id is found by it.
     rememberFolderId(picked.path, picked.folder);
     setLending(room, { folder: picked.path });
-    setFlash(`Lending your ${agentLabel} in ${picked.name}`);
+    setFlash(t("Lending your {agent} in {folder}", { agent: agentLabel, folder: picked.name }));
   };
   const stopLending = () => {
     setLending(room, null);
@@ -392,7 +432,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         if (!wasOpened(local.room)) void stopRoom(local).catch(() => undefined);
       });
       send({ type: "delegation.finish", delegation_id: taskId, report: report.slice(0, 60_000) });
-      notify(title || "Plural", question ? "Your agent answered a question from the room." : "Your agent finished the task and reported back.");
+      notify(title || "Plural", question ? t("Your agent answered a question from the room.") : t("Your agent finished the task and reported back."));
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       setRuns((current) => ({ ...current, [taskId]: { lines: current[taskId]?.lines ?? [], error: text } }));
@@ -410,6 +450,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       void take(task.id, task.task, true, false);
     }
   }, [tasks.map((task) => `${task.id}:${task.status}`).join(), lending?.answers]);
+  const newerFiles = useNewerFiles(feed.items, active && hosted !== null);
+  // What can be named after "@" here besides people: the files of the session's channel.
+  const teamFiles = use(TeamFilesContext);
+  const filesChannel = useFilesChannel(room, feed.items, active);
+  const channelFiles = useFileList(filesChannel, NO_FILE_QUERY, teamFiles?.at ?? 0);
   const taskBanners =
     tasks.length > 0 ? (
       <>
@@ -468,7 +513,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (edit) putBack(entry.text);
     } catch (error) {
       takenOff.current.delete(promptId);
-      if (!quiet) setFlash(error instanceof Error ? error.message : String(error));
+      if (!quiet) setFlash(reason(error));
     } finally {
       setQueueBusy(null);
     }
@@ -541,14 +586,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const wasRunning = useRef(running);
   const knownApprovals = useRef(new Set(Object.keys(state.approvals)));
   useEffect(() => {
-    if (wasRunning.current && !running) notify(title || "Plural", "The agent finished.", undefined, prefs.sounds);
+    if (wasRunning.current && !running) notify(title || "Plural", t("The agent finished."), undefined, prefs.sounds);
     wasRunning.current = running;
   }, [running, title]);
   useEffect(() => {
     for (const [id, approval] of Object.entries(state.approvals)) {
       if (knownApprovals.current.has(id)) continue;
       knownApprovals.current.add(id);
-      if (isHost) notify(title || "Plural", `Waiting for your approval: ${approval.call.name} ${approval.call.subject}`.trim(), undefined, prefs.sounds);
+      if (isHost) notify(title || "Plural", t("Waiting for your approval: {call}", { call: `${approval.call.name} ${approval.call.subject}`.trim() }), undefined, prefs.sounds);
     }
   }, [state.approvals, isHost, title]);
   // Branching: the host forks the session before a prompt, and the app opens the copy once the room
@@ -679,7 +724,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (state.run !== null) await session.request({ type: "run.abort" });
       await session.request({ type: "session.fork", before_prompt_id: promptId });
     } catch (error) {
-      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: error instanceof Error ? error.message : String(error) }) });
+      setEditPending({ promptId, draft, busy: false, made: null, error: t("Could not start a new version: {reason}", { reason: reason(error) }) });
     }
   };
   useEffect(() => {
@@ -738,65 +783,108 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   );
   const meter = contextMeter(state);
   const others = Object.values(state.participants).filter((person) => person.id !== projection.meId);
-  const phone = usePhone();
-  const [details, setDetails] = useState<DetailsTab | null>(() => {
-    // On a phone the panel covers the chat, so a session never opens with it.
-    if (phone) return null;
+  // What the person opens and hides is kept for the next session; what a lesson or a command shows is not.
+  const movePanel = (next: Panel) => {
+    setPanel(next);
+    if (next.tab !== null && next.tab !== panel.tab) track("place_opened", { place: next.tab });
+    const page = keptPage(next);
     try {
-      return (localStorage.getItem("plural.desktop.details") as DetailsTab | null) ?? null;
-    } catch {
-      return null;
-    }
-  });
-  const showDetails = (tab: DetailsTab | null) => {
-    setDetails(tab);
-    try {
-      if (tab === null) localStorage.removeItem("plural.desktop.details");
-      else localStorage.setItem("plural.desktop.details", tab);
+      if (page === null) localStorage.removeItem("plural.desktop.details");
+      else localStorage.setItem("plural.desktop.details", page);
     } catch {
       // Only remembers whether the panel was open.
     }
-    if (tab === "trace" && session.trace === null) session.openTrace();
+    if (next.tab === "trace" && session.trace === null) session.openTrace();
   };
-  usePhoneBack(active && details !== null, () => showDetails(null));
-  usePhoneBack(active && canvas !== null, () => setCanvas(null));
+  const hideAll = () => movePanel(hidePanel(panel));
+  const showTab = (tab: PanelTab) => {
+    // The board opens for the whole room, and a closed one has to be asked for.
+    if (tab === "board") return openBoard();
+    movePanel(openTab(panel, tab));
+    if (isTool(tab)) setDiffOpen(false);
+  };
+  usePhoneBack(active && panel.tab !== null, hideAll);
+  usePhoneBack(active && diffOpen, () => setDiffOpen(false));
   // "/trace" asks for the trace from the box; the panel it shows in opens with it.
   useEffect(() => {
-    if (session.trace?.waiting) setDetails("trace");
+    if (session.trace?.waiting) setPanel((current) => openTab(current, "trace"));
   }, [session.trace?.tab, session.trace?.waiting]);
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
-  const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, panel.tab === "changes" || diffOpen);
+  // A session without git here has no such tab: one that was kept from another session shows the people instead.
+  const shown = panel.tab === "changes" && changes === null ? "people" : panel.tab;
+  const firstPage = changes === null ? "people" : "changes";
   // A lesson's step is about this session: what it points at is brought in sight, and nothing lies over it. What the
   // person had open is not forgotten: the next session opens with it.
   const lessonAt = useContext(LessonPlace);
   useEffect(() => {
     if (!active || lessonAt === null) return;
     const { place } = lessonAt;
-    if (place !== "session" && place !== "people" && place !== "changes") return;
-    setCanvas(null);
-    setDetails(place === "session" || (place === "changes" && changes === null) ? null : place);
+    if (place !== "session" && place !== "people" && place !== "changes" && place !== "tools") return;
+    setDiffOpen(false);
+    setPanel((current) => (place === "session" || (place === "changes" && changes === null) ? hidePanel(current) : openTab(current, place === "tools" ? firstPage : place)));
   }, [active, lessonAt]);
   // This person's own terminals, in the folder on this computer; a guest has no way to them (ADR 0043).
   const terminalRoom = shell().can.terminal ? (hosted?.room ?? null) : null;
   const terminals = useTerminals(terminalRoom);
-  const [terminalUsed, setTerminalUsed] = useState(terminals.shown);
-  if (terminals.shown && !terminalUsed) setTerminalUsed(true);
+  const canPreview = state.preview !== null || isHost;
+  const available: Tool[] = [...(canPreview ? ["preview" as const] : []), ...(terminalRoom !== null ? ["terminal" as const] : []), "board", ...(shownDocs.length > 0 ? ["doc" as const] : [])];
+  const lively: Tool[] = [...(state.preview !== null ? ["preview" as const] : []), ...(terminals.list.some((item) => item.busy) ? ["terminal" as const] : [])];
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
   const openDiff = (file: string | null, commit: string | null) => {
     setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
-    setCanvas("changes");
-    // Below the wide layout (@4xl, 56rem) the details float over everything, the diff too.
-    if ((root.current?.clientWidth ?? 0) < 896) showDetails(null);
+    setDiffOpen(true);
+    // Below the wide layout (@4xl, 56rem) the list floats over everything, the diff too.
+    const list = openTab(panel, "changes");
+    movePanel((root.current?.clientWidth ?? 0) < 896 ? hidePanel(list) : list);
   };
+  const openStory = () => {
+    openDiff(null, null);
+    setDiffTarget({ repo: changes?.active?.path ?? "", file: null, commit: null, told: true });
+  };
+  // What the agent was asked to open (ADR 0064). It waits until this session is on screen, and not for long.
+  const goTo = useContext(OpenPlace);
+  const [inviting, setInviting] = useState(false);
+  const [reviewAsked, setReviewAsked] = useState(false);
+  const reviewOpened = useCallback(() => setReviewAsked(false), []);
+  const idleSince = useRef(0);
+  useEffect(() => {
+    if (!running) idleSince.current = Date.now();
+  }, [running]);
+  useEffect(() => {
+    if (!active || !projection.ready || session.openings.length === 0) return;
+    // The work can be sent only once the agent is done with it.
+    const due = session.openings.filter(({ ask }) => ask.place !== "review" || !running);
+    if (due.length === 0) return;
+    session.opened(due);
+    const missing = (text: string) => session.notify("dim", text);
+    for (const opening of due) {
+      const { place, target } = opening.ask;
+      if (!isFresh(opening, Date.now(), place === "review" ? idleSince.current : 0)) continue;
+      if (isOutside(place)) goTo === null ? missing(t("This opens only in the Plural app on the host's computer.")) : goTo(place, target ?? null, opening.ask.organization ?? null);
+      else if (place === "file") openFile === null || target == null ? missing(t("Files open only on the computer where the session runs.")) : openFile(target, null);
+      else if (place === "terminal" && terminalRoom === null) missing(t("The terminal opens only in the Plural app on the host's computer."));
+      else if (place === "invite") hosted === null ? showTab("people") : setInviting(true);
+      else if ((place === "changes" || place === "chapters" || place === "review") && changes === null) missing(t("The changes show only on the computer where the session runs."));
+      else if (place === "chapters") openStory();
+      else if (place === "review") {
+        showTab("changes");
+        setReviewAsked(true);
+      } else {
+        const tab = tabOf(place);
+        if (tab !== null) showTab(tab);
+      }
+    }
+  }, [active, projection.ready, session.openings, running]);
   const openFileHistory = (path: string) => {
     changes?.setView({ tab: "history", path });
-    showDetails("changes");
+    showTab("changes");
   };
   const scroller = useRef<HTMLDivElement>(null);
-  const toggleCanvas = (tab: CanvasTab) => {
-    if (canvas === tab) setCanvas(null);
-    else if (tab === "board") openBoard();
-    else setCanvas(tab);
+  const inviteToWatch = () => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true });
+  const toggleTool = (tool: Tool) => {
+    if (panel.tab !== tool) showTab(tool);
+    else movePanel(toggleTab(panel, tool));
   };
   const [closing, setClosing] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -813,13 +901,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, []);
   // The header's toggles from the keyboard, in the session on screen only (hidden ones stay mounted).
   const root = useRef<HTMLDivElement>(null);
-  const toggleTerminal = terminalRoom === null ? null : () => showTerminals(terminalRoom, !terminals.shown);
   const shortcut = useShortcutKeys();
   useShortcuts({
-    board: () => onScreen(root.current) && toggleCanvas("board"),
-    preview: () => onScreen(root.current) && (state.preview !== null || isHost) && toggleCanvas("preview"),
-    details: () => onScreen(root.current) && showDetails(details === null ? "people" : null),
-    terminal: (event) => toggleTerminal !== null && !event.repeat && onScreen(root.current) && toggleTerminal(),
+    board: () => onScreen(root.current) && toggleTool("board"),
+    preview: () => onScreen(root.current) && canPreview && toggleTool("preview"),
+    details: () => onScreen(root.current) && movePanel(panel.tab === null ? reopened(panel, firstPage) : hidePanel(panel)),
+    terminal: (event) => terminalRoom !== null && !event.repeat && onScreen(root.current) && toggleTool("terminal"),
   });
 
   const requests = useKeepShown(waitingRequests(state, isHost, approver, projection.meId));
@@ -827,12 +914,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const editProposal = (proposal: ProposalView) => setEditingProposalId(proposal.id);
   useRequestKeys({
     root,
-    first: questioned ? "other" : requests[0],
+    waiting: questioned ? "other" : requests,
     approver,
     send,
     onEdit: editProposal,
     onType: () => root.current?.querySelector<HTMLTextAreaElement>('textarea[role="combobox"]')?.focus(),
-    onTrace: () => showDetails(details === "trace" ? null : "trace"),
+    onTrace: () => movePanel(toggleTab(panel, "trace")),
   });
 
   useEffect(() => {
@@ -841,8 +928,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const newest = feed.items.at(-1);
-  const follow = useFollowEnd(scroller, newest === undefined ? null : { id: newest.id, mine: newest.kind === "user" && newest.participantId === projection.meId }, room);
+  const ownLast = useMemo(() => feed.items.filter((item) => item.kind === "user" && item.participantId === projection.meId).at(-1)?.id ?? null, [feed.items, projection.meId]);
+  const follow = useFollowEnd(scroller, feed.items.at(-1)?.id ?? null, ownLast, room);
 
   // Switched here from another version of a message: put that message where it was on screen.
   useEffect(() => {
@@ -906,7 +993,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           quote={quote}
           reply={reply}
           restore={restore}
-          banner={<Requests state={state} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} />}
+          files={channelFiles.items ?? undefined}
+          banner={<OpenFile value={openFile}><Requests state={state} items={feed.items} requests={requests} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<NewerFileBanners newer={newerFiles} onAgain={isHost && connection === "online" ? ({ file, latest }) => submit(againPrompt(file.id, file.name, latest)) : null} /><SpendBanners state={state} isHost={isHost} compacting={projection.compacting !== null} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} onClear={() => void clearQueue()} /></>} /></OpenFile>}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -948,18 +1036,27 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             (container queries on the chat column), and the more menu carries what they said. */}
         <div className="no-drag flex min-w-0 flex-1 items-center gap-2 phone:gap-1.5">
           <BackButton />
-          {/* The whole title on hover, only when the header cut it short. */}
-          <Tip label={title} align="start" disabled={!titleClipped} className="max-w-[min(36rem,80vw)] text-pretty break-words">
-            <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
+          {/* The whole title on hover, when the header cut it short or the first prompt says more. */}
+          <Tip label={<NameCardBody title={title} asked={asked} />} align="start" disabled={!titleClipped && (!asked || asked === title)} className="max-w-[min(26rem,80vw)]">
+            <h1 className="name-fade min-w-12 shrink text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
               {title}
             </h1>
           </Tip>
           {/* By the title: the editor button's chooser arrow, invisible until hovered, would leave a gap before it at the end. */}
-          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} host={isHost} /> : null}
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
-            <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
+            <Tip
+              label={
+                <span className="flex flex-col gap-1 py-1">
+                  <span className="text-sm">{folderName(hosted.folder)}</span>
+                  <span className="text-muted-foreground">{hosted.folder}</span>
+                  <span className="text-muted-foreground">{t("Click to show it in Finder")}</span>
+                </span>
+              }
+              className="max-w-80"
+            >
+              <Badge variant="outline" className="hidden max-w-52 shrink-0 gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
@@ -982,7 +1079,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
         <div className="no-drag flex shrink-0 items-center gap-0.5">
           {others.length > 0 ? (
-            <button type="button" className="me-1.5 hidden -space-x-1.5 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @2xl/chat:flex" title={others.map((person) => `${label(state, person)} (${person.role})`).join("\n")} aria-label={t("People")} onClick={() => showDetails("people")}>
+            <button type="button" className="me-1.5 hidden -space-x-1.5 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @2xl/chat:flex" title={others.map((person) => `${label(state, person)} (${person.role})`).join("\n")} aria-label={t("People")} onClick={() => showTab("people")}>
               {others.slice(0, 4).map((person) => (
                 <Avatar key={person.id} name={label(state, person)} participant={person.id} className={cn("ring-2 ring-background", !person.connected && "opacity-40")} />
               ))}
@@ -992,12 +1089,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {isHost && hosted !== null ? (
             <div className="me-1 flex">
               <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
-                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none @max-lg/chat:w-7 @max-lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                <Button size="sm" variant="outline" data-tour="link" className="rounded-e-none @max-lg/chat:w-7 @max-lg/chat:px-0" aria-label={t("Copy link")} onClick={inviteToWatch}>
                   {reaching ? <Spinner size="xs" /> : <LinkIcon />}
                   <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
                 </Button>
               </Tip>
-            <Menu>
+            <Menu open={inviting} onOpenChange={setInviting}>
               <MenuTrigger render={<Button size="sm" variant="outline" data-tour="invites" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
                 <ChevronDownIcon className="size-3 opacity-60" />
               </MenuTrigger>
@@ -1025,32 +1122,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             </Menu>
             </div>
           ) : null}
-          {state.preview || isHost ? (
-            <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys={shortcut("preview")}>
-              <Button size="icon-sm" variant="ghost" data-tour="preview" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
-                <AppWindowIcon />
-                {state.preview ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
+          {panel.tab === null ? (
+            <Tip label={t("Session details")} keys={shortcut("details")}>
+              <Button size="icon-sm" variant="ghost" data-tour="details" aria-label={t("Session details")} aria-expanded={false} onClick={() => movePanel(reopened(panel, firstPage))}>
+                <PanelRightIcon />
+                {lively.length > 0 ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
             </Tip>
           ) : null}
-          <Tip label={state.board.open ? t("Board") : t("Open the board")} keys={shortcut("board")}>
-            <Button size="icon-sm" variant="ghost" className={cn(canvas === "board" && "bg-accent text-foreground")} aria-label={t("Board")} aria-pressed={canvas === "board"} onClick={() => toggleCanvas("board")}>
-              <PenToolIcon />
-            </Button>
-          </Tip>
-          {toggleTerminal !== null ? (
-            <Tip label={t("Terminal, only for you")} keys={shortcut("terminal")}>
-              <Button size="icon-sm" variant="ghost" data-tour="terminal" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
-                <TerminalIcon />
-                {!terminals.shown && terminals.list.some((item) => item.busy) ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
-              </Button>
-            </Tip>
-          ) : null}
-          <Tip label={t("Session details")} keys={shortcut("details")}>
-            <Button size="icon-sm" variant="ghost" data-tour="details" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
-              <PanelRightIcon />
-            </Button>
-          </Tip>
           <Menu>
             <Tip label={t("More")}>
               <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={t("More")} />}>
@@ -1070,7 +1149,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <div className="px-2 py-1.5 text-xs text-muted-foreground">{t("Hosted by {name}", { name: hostName })}</div>
                 ) : null}
                 {others.length > 0 ? (
-                  <MenuItem onClick={() => showDetails("people")}>
+                  <MenuItem onClick={() => showTab("people")}>
                     <UsersIcon /> {others.length === 1 ? t("1 other person here") : t("{count} other people here", { count: String(others.length) })}
                   </MenuItem>
                 ) : null}
@@ -1079,8 +1158,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               ) : null}
               {isHost ? (
                 <>
-                  {/* The room's settings sit beside the session, in its details, where they stay in sight. */}
-                  <MenuItem onClick={() => showDetails("people")}>
+                  {/* The room's settings sit beside the session, in its panel, where they stay in sight. */}
+                  <MenuItem onClick={() => showTab("people")}>
                     <Settings2Icon /> {t("Room settings")}
                   </MenuItem>
                   <MenuSeparator />
@@ -1091,10 +1170,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <FolderIcon /> {t("Show the folder")}
                 </MenuItem>
               ) : null}
-              <MenuItem onClick={() => showDetails("trace")}>{t("Trace of this session")}</MenuItem>
-              <MenuItem onClick={() => showDetails("skills")}>{t("Skills")}</MenuItem>
-              <MenuItem onClick={() => showDetails("plugins")}>{t("Plugins")}</MenuItem>
-              <MenuItem onClick={() => showDetails("mcp")}>{t("MCP servers")}</MenuItem>
+              <MenuItem onClick={() => showTab("trace")}>{t("Trace of this session")}</MenuItem>
+              <MenuItem onClick={() => showTab("plugins")}>{t("Plugins")}</MenuItem>
               {isHost ? (
                 <MenuItem onClick={() => (canBranch ? forkFrom(null, null, false) : send({ type: "session.fork" }))}>
                   <GitForkIcon /> {t("Fork into a new session")}
@@ -1246,7 +1323,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />
 
       {flash !== null ? (
-        <div className="pointer-events-none absolute start-0 end-(--terminal,0px) bottom-28 z-40 flex justify-center">
+        <div className="pointer-events-none absolute start-0 end-0 bottom-28 z-40 flex justify-center">
           <div className="dropdown-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs shadow-lg">
             <CheckIcon className="size-3.5 text-success" />
             {flash}
@@ -1257,82 +1334,119 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {!waiting && showsSteps(state.steps ?? [], state.run !== null) ? <StepsBar steps={state.steps ?? []} working={state.run !== null} /> : null}
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
-      {terminalRoom !== null && terminalUsed ? (
-        <Suspense fallback={null}>
-          <TerminalCard
-            room={terminalRoom}
-            active={active}
-            onQuote={connection === "online" ? (text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 })) : null}
-            onPreview={(server) => {
-              const parsed = parsePreviewInput(`localhost:${server.port}${server.path}`);
-              const now = state.preview;
-              if (parsed.ok && !(now?.url == null && now?.port === server.port && now.path === server.path)) send(parsed.command);
-              setCanvas("preview");
-            }}
-          />
-        </Suspense>
-      ) : null}
       </DropZone>
-      {canvas !== null ? (
+      {diffOpen && changes !== null ? (
         <EditorRoom value={hosted?.room ?? null}>
-        <OpenFile value={openFile}>
-        <CanvasPane
-          tab={canvas}
-          onTab={setCanvas}
-          docs={shownDocs}
-          docId={docId}
-          onDoc={setDocId}
-          site={site}
-          selectors={selectors}
-          onAsk={(text) => {
-            follow.pinned.current = true;
-            submit(text);
-          }}
-          onClose={() => setCanvas(null)}
-          width={canvasWidth}
-          onWidth={setCanvasWidth}
-          projection={projection}
-          items={feed.items}
-          isHost={isHost}
-          pictures={session.pictures}
-          fetchPicture={session.fetchPicture}
-          send={send}
-          sendPresence={session.sendPresence}
-          openPreview={session.openPreview}
-          notify={(text) => session.notify("warn", text)}
-          flash={(text) => setFlash(text)}
-          changes={changes}
-          diffTarget={diffTarget}
-          onOpenDiff={openDiff}
-          onFileHistory={openFileHistory}
-          beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
-        />
-        </OpenFile>
+          <OpenFile value={openFile}>
+            <DiffPane
+              changes={changes}
+              target={diffTarget}
+              onOpen={openDiff}
+              onHistory={openFileHistory}
+              onClose={() => setDiffOpen(false)}
+              width={canvasWidth}
+              onWidth={setCanvasWidth}
+              story={{ running: state.run !== null, ask: session.ask, onAsk: (text) => {
+                follow.pinned.current = true;
+                submit(text);
+                setFlash(t("The agent has it. Its answer comes in the chat."));
+              } }}
+              beside={shown === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
+            />
+          </OpenFile>
         </EditorRoom>
       ) : null}
-      {details !== null ? (
+      {shown !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.
-        <button type="button" tabIndex={-1} aria-hidden className="absolute inset-0 z-20 cursor-default bg-black/8 @4xl:hidden dark:bg-black/30" onClick={() => showDetails(null)} />
+        <button type="button" tabIndex={-1} aria-hidden className={cn("absolute inset-0 z-20 cursor-default bg-black/8 dark:bg-black/30", isTool(shown) ? "@2xl:hidden" : "@4xl:hidden")} onClick={hideAll} />
       ) : null}
-      {details !== null ? (
-        <DetailsPanel
-          tab={details}
-          onTab={showDetails}
-          projection={projection}
-          isHost={isHost}
-          send={send}
-          skillHits={session.skillHits}
-          trace={session.trace}
-          onTrace={session.openTrace}
-          onClose={() => showDetails(null)}
-          items={feed.items}
-          width={detailsWidth}
-          onWidth={setDetailsWidth}
-          changes={changes}
-          onOpenDiff={openDiff}
-          onSessionEnded={onStop}
-          onHandover={inChannel ? undefined : setHanding}
-        />
+      {shown !== null ? (
+        <SessionPanel
+          panel={{ ...panel, tab: shown }}
+          onTab={showTab}
+          onCloseTool={(tool) => movePanel(closeTool(panel, tool))}
+          onClose={hideAll}
+          hasChanges={changes !== null}
+          available={available}
+          running={lively}
+          width={isTool(shown) ? canvasWidth : detailsWidth}
+          onWidth={isTool(shown) ? setCanvasWidth : setDetailsWidth}
+          actions={
+            shown === "board" && state.board.open && canDraw ? (
+              <Button size="xs" variant="ghost-muted" onClick={() => send({ type: "board.open", open: false })}>
+                {t("Close for everyone")}
+              </Button>
+            ) : null
+          }
+        >
+          {!isTool(shown) ? (
+            <ReviewAsked value={{ asked: reviewAsked, onOpened: reviewOpened }}>
+            <DetailsPage
+              tab={shown}
+              onTab={showTab}
+              projection={projection}
+              isHost={isHost}
+              send={send}
+              skillHits={session.skillHits}
+              trace={session.trace}
+              onTrace={session.openTrace}
+              items={feed.items}
+              changes={changes}
+              said={shown === "changes" ? lastReply(feed) : ""}
+              onOpenDiff={openDiff}
+              onOpenStory={openStory}
+              onSessionEnded={onStop}
+              onHandover={inChannel ? undefined : setHanding}
+              onInvite={isHost && hosted !== null ? inviteToWatch : null}
+              inviting={reaching}
+            />
+            </ReviewAsked>
+          ) : shown === "terminal" ? (
+            terminalRoom === null ? null : (
+              <Suspense fallback={null}>
+                <TerminalCard
+                  room={terminalRoom}
+                  active={active}
+                  onEmpty={() => dropTool("terminal")}
+                  onQuote={connection === "online" ? (text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 })) : null}
+                  onPreview={(server) => {
+                    const parsed = parsePreviewInput(`localhost:${server.port}${server.path}`);
+                    const now = state.preview;
+                    if (parsed.ok && !(now?.url == null && now?.port === server.port && now.path === server.path)) send(parsed.command);
+                    showTool("preview");
+                  }}
+                />
+              </Suspense>
+            )
+          ) : (
+            <EditorRoom value={hosted?.room ?? null}>
+              <OpenFile value={openFile}>
+                <ToolPane
+                  tool={shown}
+                  docs={shownDocs}
+                  docId={docId}
+                  onDoc={setDocId}
+                  site={site}
+                  selectors={selectors}
+                  onAsk={(text) => {
+                    follow.pinned.current = true;
+                    submit(text);
+                  }}
+                  projection={projection}
+                  items={feed.items}
+                  isHost={isHost}
+                  pictures={session.pictures}
+                  fetchPicture={session.fetchPicture}
+                  send={send}
+                  sendPresence={session.sendPresence}
+                  openPreview={session.openPreview}
+                  notify={(text) => session.notify("warn", text)}
+                  flash={(text) => setFlash(text)}
+                />
+              </OpenFile>
+            </EditorRoom>
+          )}
+        </SessionPanel>
       ) : null}
       {changes !== null ? <DiscardDialog changes={changes} /> : null}
       <RestoreDialog

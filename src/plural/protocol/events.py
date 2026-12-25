@@ -9,6 +9,7 @@ from plural.protocol.models import (
     AccessRequestView,
     AdmissionMode,
     AgentView,
+    AppPlace,
     ApprovalDecision,
     ApprovalView,
     AskKind,
@@ -51,6 +52,7 @@ from plural.protocol.models import (
     SkillView,
     Span,
     StepView,
+    TaskOrigin,
     TextSelection,
     ToolCallView,
     Usage,
@@ -189,6 +191,16 @@ class TraceFound(TransientEvent):
     spans: tuple[Span, ...]
     # The root span of each recent run, newest first.
     runs: tuple[Span, ...] = ()
+
+
+class AgentAnswered(TransientEvent):
+    """The answer to `agent.ask`, for whoever asked alone. It is not logged."""
+
+    type: Literal["agent.answered"] = "agent.answered"
+    request_id: str
+    text: str
+    # Why there is no answer; `text` is empty then.
+    problem: str | None = None
 
 
 class SkillsFound(TransientEvent):
@@ -387,6 +399,18 @@ class PreviewOpened(TransientEvent):
     path: str
 
 
+class AppAsked(TransientEvent):
+    """The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the
+    host. It is not logged, and changes nothing by itself."""
+
+    type: Literal["app.asked"] = "app.asked"
+    place: AppPlace
+    # A path in the workspace, or the id of a task, a file or a channel, as `place` says.
+    target: str | None = None
+    # Of the channel that `target` is.
+    organization: str | None = None
+
+
 class AttachmentData(TransientEvent):
     """A picture someone asked for with attachment.fetch, sent only to them."""
 
@@ -450,6 +474,8 @@ class PromptAccepted(EventBase):
     via: str | None = None
     display: str | None = None
     client_request_id: str | None = None
+    # The words are a team's task, which the author read and took (ADR 0057).
+    task: TaskOrigin | None = None
 
 
 class RunStarted(EventBase):
@@ -772,6 +798,7 @@ Event = Annotated[
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged
@@ -798,6 +825,7 @@ Event = Annotated[
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

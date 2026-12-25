@@ -182,7 +182,7 @@ class _Harness:
         )
 
     async def ask(
-        self, folder: Path, answer: ApprovalDecision, *, write: bool = False
+        self, folder: Path, answer: ApprovalDecision | None, *, write: bool = False
     ) -> tuple[FolderResult, ApprovalView]:
         call = ToolCallView(id="c", name="read", risk=ToolRisk.READ, subject=str(folder))
         guest = direct("p_alia", Role.PARTICIPANT)
@@ -210,6 +210,28 @@ async def test_the_host_chooses_read_write_or_nothing(folder: Path) -> None:
     result, _ = await harness.ask(folder, ApprovalDecision.REJECT)
     assert not result.granted
     assert "ask the user" in result.reason
+
+
+async def test_an_unanswered_request_is_not_called_a_refusal(folder: Path) -> None:
+    harness = _Harness()
+    result, _ = await harness.ask(folder, None)
+    assert not result.granted
+    assert "Nobody refused it" in result.reason
+
+    # Past the rejection limit too: silence is not counted as a no.
+    call = ToolCallView(id="c", name="bash", risk=ToolRisk.EXEC, subject="npm run build")
+    for _ in range(3):
+        waiting = asyncio.create_task(
+            harness.gate.check(
+                call, subject="npm run build", provenance=direct("p_alia", Role.PARTICIPANT)
+            )
+        )
+        message = await asyncio.wait_for(harness.inbox.get(), 2)
+        assert isinstance(message, ApprovalNeeded)
+        harness.registry.resolve(message.approval.id, None)
+        checked = await asyncio.wait_for(waiting, 2)
+        assert not checked.allowed
+        assert "Nobody refused it" in checked.reason
 
 
 async def test_every_request_is_asked_again_and_a_broad_folder_is_marked(folder: Path) -> None:

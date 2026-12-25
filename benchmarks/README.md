@@ -13,6 +13,9 @@ run, so another machine compares fairly, and allows three times the baseline. A 
 is measured once more before the check fails. Save a new baseline in the PR that makes something
 slower on purpose.
 
+`prompt_direct` is set by hand, not by `--save`: on 2026-12-24 CI measured the same code at 7.6 to 11.1 ms
+at the baseline's calibration, so 4.2 puts its limit at 12.6 ms, 13% over the slowest run.
+
 ## Retrieval
 
 How well a search over the team's context (ADR 0027) finds the page an agent needs. No model and

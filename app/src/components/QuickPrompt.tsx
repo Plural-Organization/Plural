@@ -3,6 +3,7 @@ import { ArrowUpIcon, CheckIcon, CornerDownLeftIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { cn } from "~/lib/utils";
 import { sendPrompt, useMission, type Card } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
@@ -84,7 +85,7 @@ export function QuickPrompt({ open, preferred, onClose, onOpen }: { open: boolea
       onClose();
     } catch (error) {
       // The text stays in the box for another try; the host's reason says what went wrong.
-      const reason = error instanceof Error ? error.message.trim() : "";
+      const reason = error instanceof Error ? heard(error.message.trim()) : "";
       setProblem(reason ? t("Could not send: {reason}", { reason }) : t("Could not send. Try again."));
     } finally {
       setBusy(false);

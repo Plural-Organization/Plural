@@ -57,19 +57,23 @@ def _near(text: str, old: str) -> str:
     return ""
 
 
+def replace_each(text: str, edits: tuple[Replacement, ...]) -> str:
+    for index, edit in enumerate(edits, start=1):
+        try:
+            text = replace(text, edit)
+        except ToolError as error:
+            prefix = f"edit {index}: " if len(edits) > 1 else ""
+            raise ToolError(f"{prefix}{error}; nothing was changed") from None
+    return text
+
+
 async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> ToolResult:
     path = ctx.workspace.resolve(raw_path, write=True)
     async with ctx.locks(path):
         data = await ctx.backend.read_file(path)
         ctx.stamps.check(path, data)
         before = data.decode()
-        after = before
-        for index, edit in enumerate(edits, start=1):
-            try:
-                after = replace(after, edit)
-            except ToolError as error:
-                prefix = f"edit {index}: " if len(edits) > 1 else ""
-                raise ToolError(f"{prefix}{error}; nothing was changed") from None
+        after = replace_each(before, edits)
         await ctx.write_file(path, data, after.encode())
     diff = unified_diff(ctx.workspace.relative(path), before, after)
     problems = await ctx.problems(path, before, after)

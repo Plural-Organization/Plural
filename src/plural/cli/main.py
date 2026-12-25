@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, cast
 
 import typer
 
@@ -298,6 +298,19 @@ def host(
         raise typer.Exit(1) from error
 
 
+# What a warm host has loaded before it knows its room. The last two are what a host loads late, and
+# most of its start: the code sandbox with its agent library, and the MCP client.
+WARMED: Final = (
+    "plural.host.account_gate",
+    "plural.host.bootstrap",
+    "plural.host.control",
+    "plural.host.hub",
+    "plural.host.takeover",
+    "plural.agent.providers.code_mode",
+    "mcp",
+)
+
+
 @app.command(hidden=True)
 def warm() -> None:
     """Load what a host needs, then wait for the daemon to say which host to be.
@@ -308,13 +321,7 @@ def warm() -> None:
     """
     import importlib
 
-    for module in (
-        "plural.host.account_gate",
-        "plural.host.bootstrap",
-        "plural.host.control",
-        "plural.host.hub",
-        "plural.host.takeover",
-    ):
+    for module in WARMED:
         importlib.import_module(module)
 
     line = bytearray()

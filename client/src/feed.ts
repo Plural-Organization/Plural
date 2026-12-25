@@ -99,6 +99,12 @@ export function lastReply(feed: Feed): string {
   return parts.join("\n\n");
 }
 
+/** What a person is called: also one who was put out, whose messages stay. */
+function personName(state: SessionState, id: string): string {
+  const participant = state.participants[id];
+  return participant ? label(state, participant) : (state.departed[id] ?? id);
+}
+
 function replace(items: FeedItem[], id: string, change: (item: FeedItem) => FeedItem): FeedItem[] {
   return items.map((item) => (item.id === id ? change(item) : item));
 }
@@ -106,8 +112,7 @@ function replace(items: FeedItem[], id: string, change: (item: FeedItem) => Feed
 export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
   const state = projection.state;
   const nameOf = (participantId: string | null): string => {
-    const participant = state.participants[participantId ?? ""] ?? projection.departed.get(participantId ?? "");
-    return participant ? label(state, participant) : (participantId ?? "system");
+    return participantId === null ? "system" : personName(state, participantId);
   };
   const note = (tone: Tone, text: string): Feed => withNotice(feed, tone, text);
 
@@ -311,7 +316,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
         }),
       };
       if (event.reason === "aborted") {
-        return withNotice(settled, "warn", "run aborted");
+        return withNotice(settled, "dim", "The agent was stopped");
       }
       if (event.reason === "error" || event.reason === "limit") {
         return withNotice(
@@ -490,10 +495,7 @@ function chatItem(
   state: SessionState,
   meId: string | null,
 ): FeedItem {
-  const nameOf = (participantId: string): string => {
-    const participant = state.participants[participantId];
-    return participant ? label(state, participant) : participantId;
-  };
+  const nameOf = (participantId: string): string => personName(state, participantId);
   return {
     kind: "chat",
     id: entry.id,
@@ -531,6 +533,12 @@ function loadHistory(
   for (const [messageId, text] of Object.entries(streaming)) {
     items.push({ kind: "assistant", id: messageId, text, streaming: true });
   }
+  // The host closed or failed while the agent was answering: the half that was shown is in no log, so say it was cut.
+  const last = state.transcript.at(-1);
+  if (state.run === null && Object.keys(streaming).length === 0 && last !== undefined && (last.kind === "prompt" || last.kind === "tool") && !queued.has(last.id)) {
+    counter += 1;
+    items.push({ kind: "notice", id: `h${counter}`, tone: "warn", text: "the agent stopped before it finished this answer", code: "cut" });
+  }
   for (const entry of state.chat) {
     items.push(chatItem(entry, state, meId));
   }
@@ -555,7 +563,7 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
         kind: "user",
         id: entry.id,
         participantId: entry.author_id ?? "",
-        name: author ? label(state, author) : (entry.author_id ?? "system"),
+        name: entry.author_id ? personName(state, entry.author_id) : "system",
         role: author?.role ?? "participant",
         viaProposal: false,
         ...promptText(entry.text, entry.via, entry.display),

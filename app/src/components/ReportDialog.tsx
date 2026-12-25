@@ -23,7 +23,7 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (o
 function Form({ about }: { about: string }) {
   const [text, setText] = useState(unsent.text);
   const [withDetails, setWithDetails] = useState(true);
-  const [answerable, setAnswerable] = useState(true);
+  const [answerable, setAnswerable] = useState(false);
   const [phase, setPhase] = useState<"writing" | "sending" | "sent">("writing");
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {

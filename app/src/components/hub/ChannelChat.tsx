@@ -4,12 +4,13 @@ import { Popover } from "@base-ui/react/popover";
 import { ListSkeleton } from "../ui/skeleton";
 import { LayoutGridIcon, SquareTerminalIcon, ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmileIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type SharedRoom, type Topic } from "@plural/client";
+import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type SharedRoom, type TeamTask, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
+import { roomActivity } from "../chat/work";
 import { MAX_VOICE_MS, prepare, record, type Pending, type Recording } from "~/state/attachments";
-import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
+import { changeDraft, forgetProblems, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
 import { Attachments, PendingTray, RecordingBar } from "./Attachments";
@@ -32,6 +33,15 @@ import { nameOf, PersonAvatar, PersonPopover } from "./people";
 import { roomState } from "~/lib/roomState";
 import { useMission } from "~/state/mission";
 import { useVisits } from "~/state/roomVisits";
+import { useFileList } from "~/state/files";
+import { useTaskList } from "~/state/tasks";
+import { TaskReading } from "./tasks/TaskReading";
+import { FilesTab, type FilesHost } from "./files/FilesTab";
+import { FileLinkButton } from "./files/parts";
+import { FreeWork } from "./tasks/FreeWork";
+import { TasksTab, type TaskHost } from "./tasks/TasksTab";
+import { handedTo, waitingHandoff } from "~/lib/tasks";
+import { Segmented } from "../ui/segmented";
 
 // Messages of one author closer than this read as one group.
 const GROUP_MS = 7 * 60_000;
@@ -67,6 +77,7 @@ const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", 
 /** Who a message can mention: the people here, and Plural (ADR 0033). */
 type Mentionable = Pick<OrgMember, "account_id" | "name">;
 const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
+const NO_QUERY = {};
 // A channel this quiet still offers its first moves at its start.
 const QUIET = 10;
 
@@ -114,6 +125,8 @@ function Body({ text, people, mentions }: { text: string; people: ChatPeople; me
             return <em key={key}>{plain(part.text, 0)}</em>;
           case "strike":
             return <s key={key} className="text-muted-foreground">{plain(part.text, 0)}</s>;
+          case "file":
+            return <FileLinkButton key={key} id={part.id} name={part.text} />;
           case "link":
             // Only http and https reach here; it opens in the browser, never inside the app.
             return <a key={key} href={part.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 hover:no-underline">{part.text}</a>;
@@ -349,8 +362,8 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
   const loaded = state.threads[thread];
   const items = loaded?.items ?? [];
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
-  const newest = items.at(-1);
-  const follow = useFollowEnd(box, newest === undefined ? null : { id: newest.id, mine: newest.author_account_id === people.me }, thread);
+  const ownLast = useMemo(() => items.filter((item) => item.author_account_id === people.me).at(-1)?.id ?? null, [items, people.me]);
+  const follow = useFollowEnd(box, items.at(-1)?.id ?? null, ownLast, thread);
 
   // An older page, read in above, keeps the place read; the end is followed by `follow`.
   useLayoutEffect(() => {
@@ -579,7 +592,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
           />
         ) : (
         <div className="flex items-end gap-2 px-3 py-2">
-          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
+          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files to the message")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
             <PaperclipIcon />
           </Button>
           <input
@@ -675,6 +688,15 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
       chat.look(thread, false);
     };
   }, [chat, thread]);
+
+  const wasLive = useRef(state.live);
+  useEffect(() => {
+    if (state.live && !wasLive.current) {
+      setProblem(null);
+      forgetProblems();
+    }
+    wasLive.current = state.live;
+  }, [state.live]);
 
   const typing = typers(state, thread, now);
   useEffect(() => {
@@ -875,7 +897,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
     });
   const doing = (room: SharedRoom) => {
     const card = cardOf.get(room.id);
-    return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room.activity ?? room.title ?? t("New session"));
+    return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (roomActivity(room.activity) ?? room.title ?? t("New session"));
   };
   const atWork = sorted.filter((member) => working(member.account_id) !== undefined);
   const rest = sorted.filter((member) => !atWork.includes(member));
@@ -952,7 +974,7 @@ function MemberList({ people, sessions }: { people: ChatPeople; sessions?: Chann
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms, tasks, files }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -967,6 +989,10 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   /** A channel's sessions, shown beside its chat with their people in place of the member list (ADR 0040). */
   /** A channel's sessions, counted by person beside its chat (ADR 0040). */
   rooms?: ChannelSessions;
+  /** The channel's tasks, beside its chat (ADR 0057); not for direct messages. */
+  tasks?: TaskHost & { shown: boolean; onShow: (shown: boolean) => void };
+  /** The channel's files (ADR 0062), under the same rule. */
+  files?: FilesHost & { shown: boolean; onShow: (shown: boolean) => void };
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
@@ -979,7 +1005,26 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const [removing, setRemoving] = useState<Topic | null>(null);
   const topics = state.topics[channel.id];
   // The topic and the member list share the column beside the chat: the list is seen only while no topic is open.
-  const membersShown = members && topic === null;
+  // Asked for with the chat on screen too: what waits for this person is counted on the tab.
+  const list = useTaskList(tasks === undefined ? null : channel.id, { list: "now" }, state.tasksAt, 100);
+  // A hub without tasks shows no tab for them.
+  const tabs = tasks !== undefined && !list.missing && (list.counts !== null || tasks.shown);
+  const tasksShown = tabs && tasks.shown && topic === null;
+  // Asked for one file only: whether this hub has files at all.
+  const probe = useFileList(files === undefined ? null : channel.id, NO_QUERY, 0, 1);
+  const hasFiles = files !== undefined && !probe.missing && (probe.items !== null || files.shown);
+  const filesShown = hasFiles && files.shown && topic === null;
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [reading, setReading] = useState<TeamTask | null>(null);
+  // A task asked for from elsewhere opens with the list, which the reading covers. Its remarks are kept.
+  const wanted = tasks?.open;
+  useEffect(() => {
+    if (wanted !== undefined) setReading(null);
+  }, [wanted]);
+  // Work anybody may go on with is said in the chat too, until somebody takes it (ADR 0063).
+  const free = tasks === undefined ? [] : (list.items ?? []).filter((task) => waitingHandoff(task)?.to == null && handedTo(task, people.me));
+  const [asked, setAsked] = useState<string | undefined>();
+  const membersShown = members && topic === null && !tasksShown && !filesShown;
   const toggleMembers = () => {
     if (topic !== null) {
       onTopic(null);
@@ -997,9 +1042,13 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   const open = topic === null ? undefined : topicOf(topic);
   const archived = channel.archived_at !== null ? t("This channel is archived") : null;
 
+  if (tasksShown && reading !== null && reading.channel_id === channel.id && tasks.read !== null) {
+    return <TaskReading key={reading.id} task={reading} people={people} folders={tasks.folders} pickFolder={tasks.pickFolder} read={tasks.read} tasksAt={state.tasksAt} onClose={() => setReading(null)} />;
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
+      <header className="drag-region @container flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
         <BackButton />
         {direct ? direct.face(22) : <HashIcon className="size-5 shrink-0 text-muted-foreground" />}
         <h1 className="min-w-0 truncate text-sm font-semibold">{channel.name}</h1>
@@ -1014,9 +1063,29 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
             <p className="min-w-0 truncate text-xs text-muted-foreground phone:hidden">{channel.description}</p>
           </>
         ) : null}
+        {tabs || hasFiles ? (
+          <div className="no-drag shrink-0 [&_button]:flex-none [&_button]:px-3 @max-[34rem]:[&_button]:px-2">
+            <Segmented
+              label={t("What of the channel is shown")}
+              value={tasksShown ? "tasks" : filesShown ? "files" : "chat"}
+              options={[{ id: "chat", label: t("Chat") }, ...(tabs ? [{ id: "tasks", label: t("Tasks"), count: { value: list.counts?.waiting_for_me ?? 0, title: t("Tasks offered to you") } }] : []), ...(hasFiles ? [{ id: "files", label: t("Files") }] : [])]}
+              onChange={(id) => {
+                if (topic !== null) onTopic(null);
+                if (id === "files") files?.onShow(true);
+                else if (id === "tasks") tasks?.onShow(true);
+                else (files ?? tasks)?.onShow(false);
+              }}
+            />
+          </div>
+        ) : null}
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
+          {tasksShown && archived === null ? (
+            <Button size="sm" className="me-1.5" title={t("New task")} onClick={() => setCreatingTask(true)}>
+              <PlusIcon /> <span className="phone:sr-only @max-[34rem]:sr-only">{t("New task")}</span>
+            </Button>
+          ) : null}
           {direct ? null : (
             <Button size="icon-sm" variant="ghost" title={t("Channel pages")} aria-label={t("Channel pages")} onClick={() => onContext(null)}>
               <BookOpenIcon />
@@ -1045,11 +1114,20 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
-          <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
-            <UsersIcon />
-          </Button>
+          {tasksShown || filesShown ? null : (
+            <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
+              <UsersIcon />
+            </Button>
+          )}
         </div>
       </header>
+      {tasksShown ? (
+        <TasksTab key={channel.id} channel={channel} people={people} host={asked === undefined ? tasks : { ...tasks, open: asked, onOpened: () => setAsked(undefined) }} list={list} at={state.tasksAt} writable={archived === null} creating={creatingTask} onCreating={setCreatingTask} onRead={setReading} />
+      ) : filesShown ? (
+        <FilesTab key={channel.id} channel={channel} people={people} host={files} at={state.filesAt} contextAt={state.contextAt} writable={archived === null} />
+      ) : (
+      <>
+      {free.length > 0 && topic === null ? <FreeWork tasks={free} people={people} onOpen={(id) => { setAsked(id); tasks?.onShow(true); }} /> : null}
       <div className="relative flex min-h-0 flex-1">
         <ChatPane
           chat={chat}
@@ -1150,6 +1228,8 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           <MemberList people={people} sessions={direct ? undefined : rooms} />
         ) : null}
       </div>
+      </>
+      )}
       {starting !== null ? (
         <NewTopicDialog
           from={starting.from}

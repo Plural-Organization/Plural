@@ -17,6 +17,8 @@ from plural.protocol.models import (
 )
 
 COMPOUND_SHELL: Final = re.compile(r"[;&|`$<>()\n]")
+# The scheme and host of a page's address, as written: a plain host, so nothing in it is a wildcard.
+SITE: Final = re.compile(r"(?i:https?)://[A-Za-z0-9.-]+(?::[0-9]+)?(?=[/?#]|$)")
 PLAN_MODE: Final = (
     "plan mode is on, so nothing may change yet. Keep researching with read-only tools, then "
     "reply with a concrete plan and wait for the host to approve it"
@@ -97,17 +99,54 @@ def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
 # host. A guest may not be in the organization at all (a room link reaches anyone), so a run a
 # guest started asks the host before it reads or adds to them, as for a change.
 TEAM_CONTENT: frozenset[str] = frozenset(
-    {"context_search", "context_read", "context_propose", "channel_read"}
+    {
+        "context_search",
+        "context_read",
+        "context_propose",
+        "channel_read",
+        "task_list",
+        "file_list",
+        "file_read",
+        "file_save",
+    }
 )
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
 HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
+# Reading the web. A mode that lets commands run unasked answers for these too, as a command could
+# open the same page.
+WEB: frozenset[str] = frozenset({"web_search", "web_fetch"})
 # What outlives the run: the host answers for each one, in every mode. A yes to what this run does
 # is not a yes to what every later session of the project reads.
 STANDING: Final[Mapping[str, str]] = {
     "remember": "every later session here will read it",
     "skill_install": "later sessions will follow it",
+    "task_create": "the whole channel will read it as the host's own",
+    "task_attach": "the whole channel will open it as the host's own",
+    "task_hand_over": "the work leaves this computer, and the whole channel will read the note",
+    "task_decline": "the colleague will be told that the host said no",
+    "file_send": "the whole channel will open it as the host's own",
+    "task_change": "the whole channel will see it as the host's own act",
+    "file_note": "the whole channel will read it as the host's own",
+    "channel_send": "the whole channel will read it as the host's own",
+    "inbox_answer": "a colleague will read it as the host's own",
 }
+# The host's own inbox and screen, and what is done in their name by a word: a guest's words never
+# reach these, not even with the host's yes, in any mode or with any trust.
+HOST_OWN: frozenset[str] = frozenset(
+    {
+        "open_in_plural",
+        "inbox_list",
+        "inbox_answer",
+        "task_change",
+        "file_note",
+        "channel_send",
+    }
+)
+HOST_OWN_REFUSED: Final = (
+    "only a run the host started may do this: it is the host's own inbox, screen or name in a "
+    "channel. Say so, and the host can ask for it"
+)
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.
 HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
@@ -146,6 +185,8 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="connects a server to this computer")
+    if invocation.name in HOST_OWN and is_guest_originated(provenance):
+        return Decision(action=PolicyAction.DENY, reason=HOST_OWN_REFUSED)
     # Only bash runs its subject: a sub-agent's or a teammate's task is prose that may speak of it.
     if invocation.name == "bash" and (harm := destroys(invocation.subject)) is not None:
         # Like a protected file: no mode, rule or trust carries it past the host. No pattern is
@@ -166,6 +207,8 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
     if policy.mode is PermissionMode.SANDBOX and invocation.name == "bash":
         # The box is why commands go unasked: out of it, a trusted participant's asks too.
         unlocked = invocation.boxed
+    if invocation.name in WEB:
+        unlocked = _web_unasked(policy, mode, provenance)
     if action is PolicyAction.ASK and unlocked:
         action, reason = (
             (PolicyAction.ALLOW, "trusted participant")
@@ -188,6 +231,16 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
             action, reason = PolicyAction.ASK, "compound shell command"
     suggested = suggest_patterns(invocation) if action is PolicyAction.ASK else ()
     return Decision(action=action, reason=reason, suggested_patterns=suggested)
+
+
+def _web_unasked(policy: Policy, mode: PermissionMode, provenance: Provenance) -> bool:
+    """Whether the mode lets a run read the web. What a guest asks for could carry what the agent
+    has read here out in an address, so auto mode covers the host's own runs only."""
+    if policy.mode is PermissionMode.SANDBOX:
+        return False  # what runs unasked there has no network
+    if mode is PermissionMode.DANGER:
+        return provenance.origin is not Origin.INBOX
+    return mode is PermissionMode.AUTO and not is_guest_originated(provenance)
 
 
 def team_content_unasked(policy: Policy, provenance: Provenance) -> bool:
@@ -223,6 +276,15 @@ def _changes_things(invocation: ToolInvocation, action: PolicyAction) -> bool:
 
 
 def suggest_patterns(invocation: ToolInvocation) -> tuple[str, ...]:
+    """What "for the session" remembers. The same page or search is seldom asked for twice, so it is
+    the page's whole site, and every search."""
+    if invocation.name == "web_search":
+        return ("*",)
+    if invocation.name == "web_fetch" and (site := SITE.match(invocation.subject)) is not None:
+        whole = f"{site[0]}/*"
+        if invocation.subject.startswith(f"{site[0]}/"):
+            return (whole,)
+        return (invocation.subject, whole)
     if invocation.risk is not ToolRisk.EXEC:
         return (invocation.subject,)
     if COMPOUND_SHELL.search(invocation.subject):

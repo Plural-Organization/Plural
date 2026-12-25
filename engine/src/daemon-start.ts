@@ -57,6 +57,18 @@ function lastLine(path: string): string {
 export async function ensureDaemon(options: StartOptions = {}): Promise<string | null> {
   const socket = options.socket ?? daemonSocketPath();
   if (await daemonAnswers(socket)) return null;
+  const until = Date.now() + (options.waitMs ?? 15_000);
+  for (;;) {
+    const problem = await startOnce(socket, options, until);
+    if (problem !== "again") return problem;
+  }
+}
+
+/** How long a daemon that found another one starting leaves it to answer, before one more is tried. */
+const ANOTHER_ONE_MS = 1000;
+
+/** One try at a daemon, until `until`. "again": it stepped back for another that then did not answer, as one that is just ending does. */
+async function startOnce(socket: string, options: StartOptions, until: number): Promise<string | null> {
   const [command, ...prefix] = options.command ?? hostCommand();
   // An older daemon holds the usual port and has no socket: this one takes another, so the web client
   // keeps the one it knows.
@@ -88,13 +100,17 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
     exited = 1;
   });
   child.unref();
-  const until = Date.now() + (options.waitMs ?? 15_000);
+  let steppedBack: number | null = null;
   while (Date.now() < until) {
     if (await daemonAnswers(socket)) return null;
     // An exit without an error is a daemon that found another one starting: that one is waited for.
     if (exited !== null && exited !== 0) {
       const said = lastLine(log);
       return said === "" ? `Plural's engine stopped right after it started (exit ${exited}).` : `Plural's engine did not start: ${said}`;
+    }
+    if (exited === 0) {
+      steppedBack ??= Date.now();
+      if (Date.now() - steppedBack >= ANOTHER_ONE_MS) return "again";
     }
     await pause(100);
   }

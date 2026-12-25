@@ -5,7 +5,7 @@
     "long_conversation": 6.888,
     "replay_per_1k_events": 6.563,
     "host_start": 39.011,
-    "prompt_direct": 3.401,
+    "prompt_direct": 4.2,
     "prompt_relayed": 4.013,
     "fanout_10_guests": 1.027
   }

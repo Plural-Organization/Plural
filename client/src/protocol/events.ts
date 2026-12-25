@@ -104,6 +104,34 @@ export type BriefingSharing = "off" | "ask" | "team";
  */
 export type DequeueReason = "delivered" | "cancelled" | "dropped";
 /**
+ * A part of the app the agent opens for the host (ADR 0064).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AppPlace".
+ */
+export type AppPlace =
+  | "terminal"
+  | "preview"
+  | "board"
+  | "changes"
+  | "chapters"
+  | "review"
+  | "trace"
+  | "people"
+  | "invite"
+  | "connectors"
+  | "skills"
+  | "rules"
+  | "file"
+  | "task"
+  | "tasks"
+  | "team_file"
+  | "team_files"
+  | "context"
+  | "chat"
+  | "inbox"
+  | "settings";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AskKind".
  */
@@ -231,6 +259,7 @@ export interface EventsSchema {
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged
@@ -257,6 +286,7 @@ export interface EventsSchema {
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified
@@ -535,6 +565,18 @@ export interface SkillView {
   hidden: boolean;
   name: string;
   scope: SkillScope;
+}
+/**
+ * The answer to `agent.ask`, for whoever asked alone. It is not logged.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AgentAnswered".
+ */
+export interface AgentAnswered {
+  problem: string | null;
+  request_id: string;
+  text: string;
+  type: "agent.answered";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -935,6 +977,19 @@ export interface PreviewOpened {
   type: "preview.opened";
 }
 /**
+ * The agent asks the host's own app to open a part of itself (ADR 0064), sent only to the
+ * host. It is not logged, and changes nothing by itself.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "AppAsked".
+ */
+export interface AppAsked {
+  organization: string | null;
+  place: AppPlace;
+  target: string | null;
+  type: "app.asked";
+}
+/**
  * What a plugin command shows the person who ran it, and nobody else. It is not logged.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1055,6 +1110,7 @@ export interface PromptAccepted {
   display: string | null;
   prompt_id: string;
   provenance: Provenance;
+  task: TaskOrigin | null;
   text: string;
   type: "prompt.accepted";
   via: string | null;
@@ -1070,6 +1126,21 @@ export interface Provenance {
   mixed: boolean;
   origin: Origin;
   read_only: boolean;
+}
+/**
+ * The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;
+ * this says whose words they are.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "TaskOrigin".
+ */
+export interface TaskOrigin {
+  author_name: string;
+  id: string;
+  number: number;
+  text_version: number;
+  title: string;
+  written_by: "person" | "agent";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1789,6 +1860,9 @@ export interface SessionState {
   delegations: {
     [k: string]: DelegationView;
   };
+  departed: {
+    [k: string]: string;
+  };
   fast_agent: string;
   /**
    * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
@@ -1977,6 +2051,7 @@ export interface EventRecord {
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
+    | AgentAnswered
     | SkillsFound
     | TraceFound
     | AgentChanged
@@ -2003,6 +2078,7 @@ export interface EventRecord {
     | AttachmentData
     | PreviewChanged
     | PreviewOpened
+    | AppAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

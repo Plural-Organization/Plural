@@ -1,5 +1,5 @@
 // The person's inbox across organizations (ADR 0026): what is still waiting, and putting an item to work.
-import type { Command, HubInboxItem } from "@plural/client";
+import type { Command, HubInboxItem, TeamTask } from "@plural/client";
 type InboxStart = Extract<Command, { type: "inbox.start" }>;
 
 const OPEN: ReadonlySet<string> = new Set(["new", "seen", "accepted"]);
@@ -32,6 +32,16 @@ export const unseenCount = (items: readonly HubInboxItem[], now: number): number
 export function arrivals(before: ReadonlySet<string> | null, items: readonly HubInboxItem[], now: number): { fresh: HubInboxItem[]; ids: Set<string> } {
   const found = unseen(items, now);
   return { fresh: before === null ? [] : found.filter((item) => !before.has(item.id)), ids: new Set(found.map((item) => item.id)) };
+}
+
+/** The tasks others offered since the last look. `before` null is the first one, which announces nothing. */
+export function newOffers(before: ReadonlySet<string> | null, offers: readonly TeamTask[]): TeamTask[] {
+  return before === null ? [] : offers.filter((task) => !before.has(task.id) && (task.handoff?.waits === true || task.offered_by !== task.offered_to));
+}
+
+/** The work this person was asked to look at since the last look, told like a new offer. */
+export function newReviews(before: ReadonlySet<string> | null, reviews: readonly TeamTask[]): TeamTask[] {
+  return before === null ? [] : reviews.filter((task) => !before.has(task.id));
 }
 
 /** The command that puts an item to work in a room, as work or as a read-only draft of a reply. */

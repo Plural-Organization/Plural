@@ -13,6 +13,10 @@ from plural.storage.session_lock import SessionLock
 
 ROOM_ID: Final = re.compile(r"^r_[0-9A-Za-z_-]{4,64}$")
 TITLE_CHARS: Final = 80
+# How much of the first prompt is told beside the title, which is often shorter.
+ASKED_CHARS: Final = 2000
+# The name the agent gave the session; a title a person chose wins over it.
+NAME: Final = "name"
 # The title of a session nobody has prompted or named.
 UNTITLED: Final = "(no prompt yet)"
 # The hub channel a host remembers sharing a session in; empty or absent: the session is private.
@@ -36,6 +40,12 @@ class SessionInfo(BaseModel):
 
     room: str
     title: str
+    # The first prompt in one line, cut only when very long; empty before there is one.
+    asked: str = ""
+    # A person or the agent named it, so the title is not just the first prompt.
+    named: bool = False
+    # A person chose the title.
+    titled: bool = False
     workspace: str | None
     host_name: str | None
     created_at: datetime
@@ -69,14 +79,20 @@ def session_path(data_dir: Path, room: str) -> Path:
 
 # The note an imported session's first prompt starts with (storage.imports): not what was asked.
 _CONTINUED: Final = re.compile(r"^\[Continued from [^\]\n]*\]\s*")
+# A prompt links to a file of a channel (ADR 0062); a title has only its name.
+_FILE_LINK: Final = re.compile(r"\[([^\]\n]+)\]\(plural-attachment:[\w-]+\)")
 
 
 def _one_line(text: str) -> str:
     # A prompt that opens with a quote is named by its own first line.
     lines = [entry.strip() for entry in text.splitlines() if entry.strip()]
     line = next((entry for entry in lines if not entry.startswith(">")), lines[0] if lines else "")
-    line = line.lstrip("> ").strip()
-    return line if len(line) <= TITLE_CHARS else f"{line[: TITLE_CHARS - 1]}…"
+    line = _FILE_LINK.sub(r"\1", line.lstrip("> ").strip())
+    return _clipped(line, TITLE_CHARS)
+
+
+def _clipped(line: str, limit: int) -> str:
+    return line if len(line) <= limit else f"{line[: limit - 1]}…"
 
 
 def _scalar(db: sqlite3.Connection, query: str, *arguments: object) -> object:
@@ -105,7 +121,9 @@ def read_session(path: Path) -> SessionInfo | None:
             return None
         prompt = _scalar(
             db,
-            "SELECT json_extract(payload, '$.text') FROM events "
+            # What was typed, when the text also carries a skill's instructions.
+            "SELECT COALESCE(json_extract(payload, '$.display'), json_extract(payload, '$.text')) "
+            "FROM events "
             "WHERE type = 'prompt.accepted' ORDER BY seq LIMIT 1",
         )
         prompts = _scalar(db, "SELECT COUNT(*) FROM events WHERE type = 'prompt.accepted'")
@@ -115,10 +133,13 @@ def read_session(path: Path) -> SessionInfo | None:
             "WHERE type = 'participant.joined'",
         )
         said = _CONTINUED.sub("", prompt) if isinstance(prompt, str) else ""
-        title = meta.get("title") or _one_line(said)
+        name = meta.get("title") or meta.get(NAME)
         return SessionInfo(
             room=path.stem,
-            title=title or UNTITLED,
+            title=name or _one_line(said) or UNTITLED,
+            asked=_clipped(" ".join(_FILE_LINK.sub(r"\1", said).split()), ASKED_CHARS),
+            named=bool(name),
+            titled=bool(meta.get("title")),
             workspace=meta.get("workspace"),
             host_name=meta.get("host_name"),
             created_at=datetime.fromisoformat(meta.get("created_at") or first),
@@ -256,6 +277,9 @@ def fork_session(
             cut = _scalar(writer, "SELECT ts FROM events WHERE seq = ?", before_seq)
             writer.execute("DELETE FROM events WHERE seq >= ?", (before_seq,))
             writer.execute("DELETE FROM snapshots WHERE seq >= ?", (before_seq,))
+            if not _scalar(writer, "SELECT 1 FROM events WHERE type = 'prompt.accepted' LIMIT 1"):
+                # Cut before its first prompt, it is named by the one that comes instead.
+                writer.execute("DELETE FROM meta WHERE key = ?", (NAME,))
             if isinstance(cut, str):
                 # The trace of what ran from the cut on goes with it.
                 since = int(datetime.fromisoformat(cut).timestamp() * 1000)

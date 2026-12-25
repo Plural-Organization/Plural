@@ -5,6 +5,7 @@ import { connectComputer, ForeignRelay, pairingFragment, parseLink, parsePairing
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { lang, t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { HOSTED_APP, webLink } from "~/lib/joinLink";
 import { agoPhrase, daemon, shell } from "~/platform";
 import { deviceFingerprint, deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "~/shell/computers";
@@ -20,13 +21,20 @@ const POLL_MS = 3000;
 export function remoteMessage(error: unknown): string {
   if (error instanceof ForeignRelay) return t("This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.", { host: error.host });
   if (error instanceof RemoteError && error.code === "not_paired") return t("This computer no longer knows this device. Pair them again.");
-  return error instanceof Error ? error.message : t("Something went wrong. Try again.");
+  return error instanceof Error ? heard(error.message) : t("Something went wrong. Try again.");
 }
 
 /** The settings page: this computer first, then the computers this browser is paired with. */
 export function Computers({ setup, onOpen }: { setup: Setup; onOpen: (link: JoinLink) => void }) {
   return (
-    <Page title="Computers" note="Control a computer of yours from this browser, or let another device control this one. A stolen sign-in alone reaches nothing: pairing is confirmed on the computer.">
+    <Page
+      title="Devices"
+      note={
+        shell().can.remote
+          ? "Control a computer of yours from this browser, or let another device control this one. A stolen sign-in alone reaches nothing: pairing is confirmed on the computer."
+          : "Let another device of yours control this computer. A stolen sign-in alone reaches nothing: pairing is confirmed on the computer."
+      }
+    >
       {setup.account?.linked !== true ? <Outcome tone="muted">{t("Sign in to Plural first, under Account.")}</Outcome> : <Signed setup={setup} onOpen={onOpen} />}
     </Page>
   );
@@ -50,7 +58,7 @@ function ThisComputer({ email, ready }: { email: string | null; ready: boolean }
   const [problem, setProblem] = useState<string | null>(null);
   const [pairing, setPairing] = useState<Pairing | null>(null);
 
-  const fail = useCallback((error: unknown) => setProblem(error instanceof DaemonError ? daemonMessage(error, email) : t("Something went wrong. Try again.")), [email]);
+  const fail = useCallback((error: unknown) => setProblem(error instanceof DaemonError ? heard(daemonMessage(error, email)) : t("Something went wrong. Try again.")), [email]);
   const refresh = useCallback(() => daemon().remoteStatus().then(setStatus).catch(fail), [fail]);
 
   useEffect(() => {
@@ -233,7 +241,7 @@ function PairedComputers({ onOpen }: { onOpen: (link: JoinLink) => void }) {
           </Button>
         </Row>
       )}
-      {computers.length === 0 && pairing === null ? <Row title="No computer is paired with this browser." note="On the computer, open Plural, turn remote access on under Computers and choose “Pair a device”." /> : null}
+      {computers.length === 0 && pairing === null ? <Row title="No computer is paired with this browser." note="On the computer, open Plural, turn remote access on under Devices and choose “Pair a device”." /> : null}
       {computers.map((item) => (
         <Row key={item.machine} media={<MonitorIcon className="size-4 text-muted-foreground" />} title={item.name} badge={item.machine === selected ? <span className="rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{t("open")}</span> : null}>
           {item.machine === selected ? null : (
@@ -377,7 +385,7 @@ function RemoteComputer({ computer, onOpen }: { computer: PairedComputer; onOpen
             </Row>
           ))}
           {found.projects.length === 0 ? (
-            <Row title="Start a session" note={t("Share a folder on {name} first, under Computers.", { name: computer.name })} />
+            <Row title="Start a session" note={t("Share a folder on {name} first, under Devices.", { name: computer.name })} />
           ) : chosen === null ? (
             <Row title="Start a session" note={t("No agent is ready on {name}. Set one up there.", { name: computer.name })} />
           ) : (

@@ -298,3 +298,16 @@ async def test_code_that_fails_shows_no_picture_and_says_so(tmp_path: Path) -> N
     assert result.is_error
     assert result.images == ()
     assert "because the code failed" in result.content
+
+
+async def test_the_code_may_name_every_argument_of_a_tool(tmp_path: Path) -> None:
+    """`context` is also what the wrapper around a tool is given."""
+    code = 'out = await grep(pattern="alpha", path="a.txt", context=2)\n"alpha" in out'
+    provider = FakeProvider([use_tool("run_code", code=code), reply("done")])
+    loop, code_mode = await folded_loop(tmp_path, provider, StubGate())
+    try:
+        events = await collect(loop, turn("go"))
+    finally:
+        await code_mode.close()
+    end = next(event for event in events if isinstance(event, ToolEnd))
+    assert end.result.content == "true"

@@ -6,6 +6,7 @@ import { Description, Input, Label, TextField } from "@heroui/react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, PlugZapIcon, SendIcon, UserPlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { daemon, reason, shell } from "~/platform";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -114,7 +115,7 @@ function ChatApp({ app, onChanged }: { app: BridgeProvider; onChanged: () => Pro
     <Section title={app.label} aside={<StateBadge app={app} />} note={app.summary || undefined}>
       {app.configured && app.state === "failed" && app.error ? (
         <div className="px-4 py-3">
-          <Outcome tone="danger">{app.error}</Outcome>
+          <Outcome tone="danger">{heard(app.error)}</Outcome>
         </div>
       ) : null}
       {app.configured && app.state === "idle" ? (

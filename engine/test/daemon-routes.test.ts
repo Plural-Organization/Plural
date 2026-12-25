@@ -16,6 +16,7 @@ describe("what a page may ask of the daemon", () => {
       ["GET", "/v1/sessions/r_01HZX/worktree"],
       ["POST", "/v1/sessions/r_01HZX/worktree"],
       ["DELETE", "/v1/sessions/r_01HZX/worktree"],
+      ["POST", "/v1/sessions/r_01HZX/review"],
       ["POST", "/v1/imports/claude-code%3Aabc/open"],
       ["DELETE", "/v1/agent/key/anthropic"],
       ["POST", "/v1/bridges/telegram/test"],
@@ -69,6 +70,13 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("DELETE", "/v1/hub/context/ctx_1/history")).toBeNull();
   });
 
+  test("a channel's tasks take one list or a search, in the order the client writes them", () => {
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/tasks?list=later&mine=1&repo=github.com%2Facme%2Fweb&cursor=41&limit=20")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/tasks?q=refund+%26+mail")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/tasks?list=all")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/tasks?q=a&x=1")).toBeNull();
+  });
+
   test("an attachment and a profile with its pictures may be larger than other requests", () => {
     expect(routeOf("POST", "/v1/hub/channels/ch_1/attachments")?.maxBytes).toBeGreaterThan(5 * 1024 * 1024 * 4 / 3);
     expect(routeOf("PATCH", "/v1/hub/me/profile")?.maxBytes).toBeGreaterThan(600_000);
@@ -101,7 +109,11 @@ describe("what a page may ask of the daemon", () => {
 
   test("a long wait is allowed only where a program is waited for", () => {
     const slow = ROUTES.filter((route) => route.timeoutMs > 3 * 60_000).map((route) => `${route.method} ${route.pattern.source}`);
-    expect(slow.length).toBe(3);
+    expect(slow.length).toBe(7);
+    expect(routeOf("POST", "/v1/sessions/r_1/task-handover")?.timeoutMs).toBeGreaterThan(5 * 60_000);
+    expect(routeOf("POST", "/v1/tasks/tsk_1/change")?.timeoutMs).toBeGreaterThan(5 * 60_000);
+    expect(routeOf("POST", "/v1/sessions/r_1/review")?.timeoutMs).toBeGreaterThan(5 * 60_000);
+    expect(routeOf("POST", "/v1/tasks/tsk_1/take")?.timeoutMs).toBeGreaterThan(5 * 60_000);
     expect(routeOf("POST", "/v1/rooms/takeover")?.timeoutMs).toBeGreaterThan(15 * 60_000);
     expect(routeOf("POST", "/v1/agent/install")?.timeoutMs).toBe(15 * 60_000);
     expect(routeOf("POST", "/v1/github/clone")?.timeoutMs).toBeGreaterThan(10 * 60_000);
@@ -132,6 +144,11 @@ describe("the shared client and the list agree", () => {
     () => daemon.rooms(),
     () => daemon.startRoom("f", ""),
     () => daemon.takeOverRoom("f", "l"),
+    () => daemon.takeTask("tsk_1", { folder: "f", textVersion: 1 }),
+    () => daemon.taskWork("tsk_1", "f"),
+    () => daemon.remarkOnTask("tsk_1", "a", [{ path: "p", line: 1, old: false, text: "x" }]),
+    () => daemon.watchEvents("ch_1", { repo: "github.com/acme/shop", checks: true }),
+    () => daemon.unwatchEvents("ch_1", "wat_1"),
     () => daemon.stopRoom("r"),
     () => daemon.setRoomAgent("r", agent),
     () => daemon.setRoomRelay("r", true),
@@ -143,6 +160,11 @@ describe("the shared client and the list agree", () => {
     () => daemon.worktree("r"),
     () => daemon.mergeWorktree("r"),
     () => daemon.discardWorktree("r"),
+    () => daemon.outgoingTask("r"),
+    () => daemon.pullRequest("r"),
+    () => daemon.pullRequestFailures("r"),
+    () => daemon.sendTask("r", { title: "T", text: "", files: "f0" }),
+    () => daemon.handOverTask("r", { toAccount: null, note: "", files: "f0" }),
     () => daemon.imports("f_abc"),
     () => daemon.openImport("codex:1"),
     () => daemon.agentCatalog(),
@@ -246,6 +268,28 @@ describe("the shared client and the list agree", () => {
     () => hub.deleteContext("ctx_1"),
     () => hub.contextHistory("ctx_1"),
     () => hub.searchContext("org_1", "auth tokens", "ch_1"),
+    () => hub.taskInbox(),
+    () => hub.tasks("ch_1", { list: "later", mine: true, repo: "github.com/acme/web", cursor: "41", limit: 20 }),
+    () => hub.task("tsk_1"),
+    () => hub.taskWatches("ch_1"),
+    () => hub.watchEvents("ch_1", { repo: "github.com/acme/shop", checks: true }),
+    () => hub.unwatchEvents("wat_1"),
+    () => hub.addTask("ch_1", { title: "Refunds" }, "idempotency-12"),
+    () => hub.changeTask("tsk_1", { textVersion: 1, text: "More" }),
+    () => hub.linkTask("tsk_1", { branch: "plural/t1" }),
+    () => hub.addTaskFile("tsk_1", { id: "att_1" }),
+    () => hub.removeTaskFile("tsk_1", "att_1"),
+    () => hub.actOnTask("tsk_1", { verb: "take", textVersion: 1 }, "idempotency-13"),
+    () => hub.taskStory("tsk_1"),
+    () => hub.tellTask("tsk_1", { title: "T", chapters: [{ title: "C", pieces: ["p"] }] }),
+    () => hub.files("ch_1", { query: "план 1", madeBy: "agent", cursor: "50", limit: 20 }),
+    () => hub.file("att_1"),
+    () => hub.addFile("ch_1", "att_1"),
+    () => hub.addFileVersion("att_1", { attachment: "att_2", baseVersion: 1, resolves: ["fnt_1"] }),
+    () => hub.deleteFile("att_1"),
+    () => hub.addFileNote("att_1", { version: 1, body: "Why?", quote: "one" }, "idempotency-14"),
+    () => hub.resolveFileNote("att_1", "fnt_1", true),
+    () => hub.deleteFileNote("att_1", "fnt_1"),
     () => hub.inbox(),
     () => hub.sentInbox(),
     () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
@@ -255,6 +299,7 @@ describe("the shared client and the list agree", () => {
   const otherRoutes: (() => Promise<unknown>)[] = [
     () => daemon.setRoomRelay("r", false),
     () => hub.context({ channel: "ch_1" }, "proposed"),
+    () => hub.attachment("att_1", true),
     () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders");

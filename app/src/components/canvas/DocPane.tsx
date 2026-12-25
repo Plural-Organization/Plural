@@ -1,16 +1,17 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
 import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "lucide-react";
-import { memo, use, useEffect, useRef, useState } from "react";
+import { memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
-import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
+import { fileName, isWholePath, lineCount, type CanvasDoc } from "~/lib/canvas";
 import { reason, shell } from "~/platform";
 import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit } from "~/state/fileEdits";
 import { CodeLine, useHighlight } from "../chat/CodeBlock";
 import { DiffView } from "../chat/DiffView";
 import { OpenFile } from "../chat/FileLink";
 import { Markdown } from "../chat/Markdown";
+import { useSmoothText } from "../chat/smoothText";
 import { SelectionLayer, type Selector } from "../chat/SelectionLayer";
 import { Button } from "../ui/button";
 import { EditorRoom, OpenInEditor } from "../OpenInEditor";
@@ -46,11 +47,14 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
     setCopied(false);
   }, [doc.id, doc.line]);
 
-  // Follow the end while the agent is still writing.
-  useEffect(() => {
+  // Follow the end while the agent is still writing. A document's text grows between its pieces too (see `LiveText`).
+  const follow = useCallback(() => {
     const element = body.current;
-    if (element && doc.live) element.scrollTop = element.scrollHeight;
-  }, [doc.text, doc.live]);
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+  useEffect(() => {
+    if (doc.live) follow();
+  }, [doc.text, doc.live, follow]);
 
   const copy = () => {
     void shell().copy(doc.text);
@@ -99,7 +103,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
           </>
         ) : (
           <>
-            {openFile !== null && doc.path && !doc.live ? (
+            {openFile !== null && doc.path && !doc.live && (file === null || !isWholePath(file)) ? (
               <Button size="xs" variant="ghost-muted" onClick={() => openFile(doc.path!, doc.line ?? null, "edit")}>
                 <PencilIcon />
                 {t("Edit")}
@@ -155,15 +159,35 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
             {doc.kind === "diff" ? (
               <DiffView text={doc.text} fallbackPath={doc.path} className="m-3" bodyClassName="" />
             ) : doc.kind === "text" ? (
-              <Markdown text={doc.text} streaming={doc.live} className="mx-auto max-w-3xl px-5 py-4" />
+              <LiveText key={doc.id} text={doc.text} live={doc.live} onGrow={follow} />
+            ) : doc.id.startsWith("file:") ? (
+              <CodeLines text={doc.text} name={doc.path ?? (doc.lang || null)} line={doc.line} />
             ) : (
-              <CodeLines text={doc.text} name={doc.live ? null : (doc.path ?? (doc.lang || null))} line={doc.line} />
+              <LiveCode key={doc.id} text={doc.text} live={doc.live} name={doc.path ?? (doc.lang || null)} line={doc.line} onGrow={follow} />
             )}
           </div>
         </div>
       )}
     </>
   );
+}
+
+/** A document, written at an even pace while the agent writes it. */
+function LiveText({ text, live, onGrow }: { text: string; live: boolean; onGrow: () => void }) {
+  const { shown, revealing } = useSmoothText(text, live);
+  useLayoutEffect(() => {
+    if (revealing) onGrow();
+  }, [shown, revealing, onGrow]);
+  return <Markdown text={shown} streaming={live || revealing} className="mx-auto max-w-3xl px-5 py-4" />;
+}
+
+/** Code, written at the same pace; its colours come when it is whole. */
+function LiveCode({ text, live, name, line, onGrow }: { text: string; live: boolean; name: string | null; line: number | undefined; onGrow: () => void }) {
+  const { shown, revealing } = useSmoothText(text, live);
+  useLayoutEffect(() => {
+    if (revealing) onGrow();
+  }, [shown, revealing, onGrow]);
+  return <CodeLines text={shown} name={live || revealing ? null : name} line={line} />;
 }
 
 /** Code in its colours with its line numbers, the line a reply named marked. */
@@ -174,12 +198,19 @@ const CodeLines = memo(function CodeLines({ text, name, line }: { text: string; 
     <table className="my-3 border-collapse font-mono text-xs leading-relaxed">
       <tbody>
         {lines.map((content, index) => (
-          <tr key={index} data-line={index + 1} className={cn(line === index + 1 && "bg-primary/12")}>
-            <td className="w-0 ps-4 pe-4 text-right align-top text-muted-foreground/55 tabular-nums select-none">{index + 1}</td>
-            <td className="pe-4 whitespace-pre text-foreground/90">{content === "" ? " " : <CodeLine text={content} tokens={tokens?.[index]} />}</td>
-          </tr>
+          <CodeRow key={index} number={index + 1} content={content} tokens={tokens?.[index]} marked={line === index + 1} />
         ))}
       </tbody>
     </table>
+  );
+});
+
+// Of its own, so that code being written draws only the line that grew.
+const CodeRow = memo(function CodeRow({ number, content, tokens, marked }: { number: number; content: string; tokens: ComponentProps<typeof CodeLine>["tokens"]; marked: boolean }) {
+  return (
+    <tr data-line={number} className={cn(marked && "bg-primary/12")}>
+      <td className="w-0 ps-4 pe-4 text-right align-top text-muted-foreground/55 tabular-nums select-none">{number}</td>
+      <td className="pe-4 whitespace-pre text-foreground/90">{content === "" ? " " : <CodeLine text={content} tokens={tokens} />}</td>
+    </tr>
   );
 });

@@ -3,6 +3,8 @@ import {
   createHub,
   fetchHubTransport,
   HubError,
+  taskStart,
+  type TeamTask,
   type HubReply,
   type HubRequest,
   type HubTransport,
@@ -230,5 +232,64 @@ describe("Hub fetch transport", () => {
       .catch((caught: unknown) => caught)) as HubError;
     expect(error).toBeInstanceOf(HubError);
     expect([error.status, error.code]).toEqual([0, "unreachable"]);
+  });
+
+  it("lists what the caller's inbox shows of tasks, and nothing on a hub that cannot", async () => {
+    const found = { offered: [{ id: "tsk_1" }], reviews: [], news: [] };
+    const listing = recording(() => ({ status: 200, body: found }));
+    expect(await listing.hub.taskInbox()).toEqual(found);
+    expect(listing.sent).toEqual([{ method: "GET", path: "/v1/tasks/inbox" }]);
+    expect(await recording(() => ({ status: 404, body: {} })).hub.taskInbox()).toBeNull();
+    await expect(recording(() => ({ status: 502, body: {} })).hub.taskInbox()).rejects.toThrow();
+  });
+
+  it("maps a channel's tasks to the v1 contract", async () => {
+    const { sent, hub } = recording();
+    await hub.updateChannel("org_1", "ch_1", { goal: null, repos: [{ id: "github.com/acme/web", base: "main" }] });
+    await hub.tasks("ch/1");
+    await hub.tasks("ch_1", { list: "later", mine: true, repo: "github.com/acme/web", cursor: "41", limit: 20 });
+    await hub.tasks("ch_1", { query: "refund & mail" });
+    await hub.addTask("ch_1", { title: "Refunds" }, "task-request");
+    await hub.addTask("ch_1", { title: "Mail", writtenBy: "agent", offerTo: "a_bob", after: ["tsk_1"] }, "mail-request");
+    await hub.changeTask("tsk/1", { textVersion: 2, repo: null });
+    await hub.linkTask("tsk_1", { branch: "plural/t1-refunds", roomId: null });
+    await hub.actOnTask("tsk_1", { verb: "take", textVersion: 3 }, "take-request");
+    await hub.actOnTask("tsk_1", { verb: "offer", toAccount: null }, "offer-request");
+    await hub.actOnTask("tsk_1", { verb: "ask_review", toAccount: "a_bob" }, "ask-request");
+    await hub.actOnTask("tsk_1", { verb: "move", shelf: "now" }, "move-request");
+    await hub.actOnTask("tsk_1", { verb: "give_back" }, "back-request");
+
+    const actions = { method: "POST", path: "/v1/tasks/tsk_1/actions" };
+    expect(sent).toEqual([
+      { method: "PATCH", path: "/v1/orgs/org_1/channels/ch_1", body: { goal: null, repos: [{ id: "github.com/acme/web", base: "main" }] } },
+      { method: "GET", path: "/v1/channels/ch%2F1/tasks?list=now" },
+      { method: "GET", path: "/v1/channels/ch_1/tasks?list=later&mine=1&repo=github.com%2Facme%2Fweb&cursor=41&limit=20" },
+      { method: "GET", path: "/v1/channels/ch_1/tasks?q=refund+%26+mail" },
+      { method: "POST", path: "/v1/channels/ch_1/tasks", body: { title: "Refunds", text: "" }, idempotencyKey: "task-request" },
+      {
+        method: "POST",
+        path: "/v1/channels/ch_1/tasks",
+        body: { title: "Mail", text: "", written_by: "agent", offer_to: "a_bob", after: ["tsk_1"] },
+        idempotencyKey: "mail-request",
+      },
+      { method: "PATCH", path: "/v1/tasks/tsk%2F1", body: { text_version: 2, repo: null } },
+      { method: "PATCH", path: "/v1/tasks/tsk_1/links", body: { branch: "plural/t1-refunds", room_id: null } },
+      { ...actions, body: { verb: "take", text_version: 3 }, idempotencyKey: "take-request" },
+      { ...actions, body: { verb: "offer", to_account: null }, idempotencyKey: "offer-request" },
+      { ...actions, body: { verb: "ask_review", to_account: "a_bob" }, idempotencyKey: "ask-request" },
+      { ...actions, body: { verb: "move", shelf: "now" }, idempotencyKey: "move-request" },
+      { ...actions, body: { verb: "give_back" }, idempotencyKey: "back-request" },
+    ]);
+  });
+});
+
+it("starts a taken task as the person's own prompt, and says whose words it is", () => {
+  const task = { id: "tsk_1", number: 12, title: "Refunds", text: "Add a button", text_version: 3, written_by: "agent" } as TeamTask;
+  expect(taskStart(task, "Aigerim", "sandbox", "start-1")).toEqual({
+    type: "task.start",
+    task: { id: "tsk_1", number: 12, title: "Refunds", text_version: 3, author_name: "Aigerim", written_by: "agent" },
+    text: "Add a button",
+    mode: "sandbox",
+    client_request_id: "start-1",
   });
 });

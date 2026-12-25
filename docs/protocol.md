@@ -31,14 +31,17 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
   list, change a role or billing role, remove or leave; `agent_writes_context` lets that member's
   agents write the channels' context without review (owner, or an admin as for sharing, ADR 0027);
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
-- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
-  it (owner or admin);
+- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, say its
+  `goal` and the `repos` its tasks are about, or archive it (owner or admin);
 - `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
   list (without codes), create and revoke invites (owner or admin);
 - `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
-- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub.
+- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub;
+- `GET|POST /v1/channels/{channel}/tasks`, `GET|PATCH /v1/tasks/{task}`,
+  `PATCH /v1/tasks/{task}/links`, `GET|PUT /v1/tasks/{task}/story` and `POST /v1/tasks/{task}/actions` — a channel's tasks (below);
+- `GET /v1/tasks/inbox` — what the caller's inbox shows of tasks, in every organization.
 
 Organization rules:
 
@@ -59,6 +62,119 @@ Organization rules:
 - Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
   publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
   channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Tasks (ADR 0057). Every member of the organization reads and adds them; anybody else gets `404`. On
+the public fake only so far:
+
+- A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
+  action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,
+  `ask_review`, `reviewed`, `hand_over`, `keep`, `take_over`, `untake`,
+  `resume`, `done`, `drop`, `reopen`, `move`, `archive`, `restore`. One that does not fit the state is
+  `409 bad_state`.
+- `take` names the `text_version` the person read. `409 text_changed` when the title, text or
+  repository changed since, `409 already_taken` for the second of two, `409 waits` while a task named in
+  `after` is not done. Nothing takes a task but this request.
+- `PATCH` edits a task that is not closed, by any member, and names the `text_version` it started from.
+  Only the taker changes the links. `room_id` is taken only for the taker's own open room in the
+  channel, and is shown only while the room stays open to the channel.
+- A task nobody has taken is on the shelf `now` or `later`; a new one goes to `later` unless it is
+  offered to somebody or says `now`. What was left in `later` for 30 days is archived, unless another
+  task waits for it. `GET …/tasks?list=now|later|done|archived` reads one list, newest first, with
+  `mine=1`, `repo=`, `limit` and `cursor`; `q=` searches all of them, dropped and archived ones too.
+  `counts` are of the whole channel.
+- When a member leaves, what they had taken is open again.
+- `hand_over` (`to_account`, null for whoever takes it first; optional `note` and `files`, how many the work
+  changes) offers a `taken` task or one in `review` with its work (ADR 0063). Only the taker does it, not to
+  themselves (`422 own_work`). `handoff` then holds it with `waits: true` and the task stays theirs. `take` by
+  whom it is for passes the task with its state, branch and pull request; `room_id` is cleared, and `waits`
+  becomes false. `decline`, by the one named, and `keep`, by the taker, end it. `take_over` (`text_version`) is an owner's
+  or an admin's, and clears `handoff`. `untake` undoes one's own `take` or `take_over` when no session came of it:
+  who had it has it again. `last_from` is who the last act took the task from, and null after any other.
+- `ask_review` (`to_account`, null to withdraw) names a colleague as the task's `reviewer`; only the taker
+  does it, while the task is in `review`, and not of themselves (`422 own_work`). `reviewed` is that
+  colleague's word that they looked; it clears `reviewer`, as leaving `review` does, and approves nothing.
+- `last_verb`, `last_by` and `last_at` say what was last done with a task. An edit, a link and `ask_review`
+  change none of them.
+- `GET /v1/tasks/inbox` answers `offered` and `reviews`, at most 100 each, and `news`, at most 20, the latest
+  first, archived channels left out. `offered`, with what is handed to the caller by name, waits for the caller's answer and `reviews` for their look.
+  `news` are tasks the caller wrote or took that somebody else took, took over, declined, gave back, sent for review,
+  looked at, closed or dropped in the last 7 days, and the caller's own that closed with a pull request; one
+  that is in the other two is not told here too. The inbox shows these tasks themselves, not inbox items: one
+  that somebody else took leaves `offered` by itself. A hub without the route (404 or 405) has none of it.
+- `PUT /v1/tasks/{task}/story` keeps the work told in chapters (ADR 0060): only the taker puts it, while the
+  task is `taken` or in `review`, and it replaces the one before. Every member reads it; `404 no_story` when
+  there is none. `pieces` name parts of the change by a digest of their lines, never the lines themselves. It
+  changes nothing of the task, and is told with an event of the task. A hub without the route has no stories.
+- Reading a colleague's work is the daemon's `POST /v1/tasks/{task}/change` (`folder`): it fetches the task's
+  branch and its base into that clone, checks nothing out, and answers with `path`, `base` and `head`.
+  `POST /v1/tasks/{task}/remarks` (`head`, `remarks` of `path`, `line`, `old`, `text`) puts remarks on the
+  pull request as one review that only comments. Both are for the desktop app alone.
+- `via` names the assistant outside Plural a task was added from, as that app calls itself. The hub sets
+  it; a task made through these routes has none.
+- `files` are attachments of the task's channel (ADR 0026: at most 5 MB each), at most 10 a task, each with
+  who added it, when, and `made_by` `person` or `agent`. They are uploaded to the channel first and named in
+  `POST …/tasks` or `POST /v1/tasks/{task}/files` (`id`, `made_by`) by who uploaded them. Any member adds
+  one to a task that is not closed; `DELETE /v1/tasks/{task}/files/{attachment}` is for who added it, the
+  task's author, an owner or an admin. Neither changes `text_version`. `422 bad_attachment` (not in this
+  channel, or somebody else's), `409 attachment_sent` (already in a message, a page or a task),
+  `409 too_many_files`.
+- Taking one to work on it here is the daemon's `POST /v1/tasks/{task}/take` (`folder`, `text_version`,
+  optional `agent`, `relay_on_request`, `over` to take it over; the apps on this computer only). It fetches the base branch from
+  the remote of the folder that is the task's repository, takes the task on the hub, makes a worktree and
+  starts a private room in it (ADR 0058). Before the hub gave the task nothing is changed; when the room
+  does not start, the task is given back, or goes to who had it. The answer is the room with `task`, `branch`, `base` and
+  `continued`. The client then sends `task.start`.
+- Sending its work for review is the daemon's `POST /v1/sessions/{room}/review` (`title`, `text`, `files`;
+  the apps on this computer only). `GET` first shows what would go: `commits`, `uncommitted` and `files`,
+  which names that list; `commits` leaves out those the pull request has already, and `sent` of
+  `GET /v1/sessions/{room}/worktree` says that all of it is there. When the list is another one by then the answer is `409 files_changed`. It commits,
+  merges the base as the remote has it now, pushes the branch, opens a pull request with `gh` where it is
+  signed in, links both to the task and moves it to `review`. `409 conflicts`: nothing was pushed. The
+  answer has `task`, `pull_request` and `page`, where one is opened by hand. It may be sent again.
+- Handing it over is the daemon's `POST /v1/sessions/{room}/task-handover` (`note`, `to_account`, `files` as
+  above; the apps on this computer only). It commits and pushes as sending for review does, but does not merge the
+  base, links the branch and sends `hand_over`. The answer has `task`.
+- `GET /v1/sessions/{room}/pull-request` says how that pull request stands, read with the person's `gh`:
+  `state`, `head`, `checks` (`none`, `running`, `failed` once none runs, `passed`), `failed`, `remarks`
+  (threads and requests for changes that nobody resolved, without those the person answered last), the
+  `task`, and `as_pushed`, whether the session's folder holds just what was pushed. `GET
+  /v1/sessions/{room}/pull-request/failures` gives the end of the logs of the checks that failed. Both are
+  for the apps on this computer only. `409 no_pull_request`, `409 not_yours`, `503 github_unread`. The app
+  asks once a minute while it is open; it gives a failure to the agent as a prompt, sends the repair
+  through `review`, and closes the task (`done`) once its pull request is merged.
+- A channel's files (ADR 0062) are its attachments that a message, a page or a task has, and those added at
+  `POST /v1/channels/{channel}/files` (`attachment`, `made_by`, `room_id`): an upload of the sender's to that
+  channel, used nowhere yet (`422 bad_attachment`, `409 attachment_sent`). Voice messages and direct messages
+  have none. `GET …/files` lists them, the latest changed first, with `q=`, `made_by=person|agent`, `limit`
+  and `cursor`. A hub without the route (404 or 405) has no files.
+- A file's `id` is the id of its first attachment and stays; `GET /v1/files/{file}` takes the id of any
+  version and answers with all versions and notes. `GET /v1/attachments/{attachment}?latest=1` gives the
+  bytes of the last version, which is what a link to a file means.
+- `POST /v1/files/{file}/versions` adds a version made from `base_version`. If that is not the last one the
+  answer is `409 file_changed`. `resolves` names the notes it answers. The same attachment sent again gets the
+  same answer. A file with a second version stays when the message, page or task it came with goes.
+- `POST /v1/files/{file}/notes` (`version`, `body`, and `quote` or `point`, a place in a picture as parts of
+  its width and height) writes a note; `PATCH …/notes/{note}` (`resolved`) is for any member, `DELETE` for its
+  author, an owner or an admin.
+- `DELETE /v1/files/{file}` is for who added it, an owner or an admin; `409 file_in_use` while a message, a
+  page or a task has any version of it.
+- The stream tells of a file added, a version and a note as `file`, and of a deleted one as `removed` with
+  `what: "file"`. A file that came with a message, a page or a task is told of by their own events.
+- An owner or admin may have events on GitHub suggest tasks (ADR 0061). `PUT /v1/channels/{channel}/watches`
+  (`repo`, one of the channel's on GitHub; `checks`, `issues`, `label`, `language`) sets what one repository
+  suggests, and replaces what was asked before. Its answer has the `watch` and the `hook`: the `url`, `secret`
+  and `events` GitHub's webhook takes. The secret is in no other answer and stays the same when asked again.
+  `GET` on the same path lists the watches for every member, with `heard_at`, when GitHub last sent
+  something; `DELETE /v1/watches/{watch}` ends one, as taking the repository off the channel does.
+- What an event suggests is a `proposed` task on `now` with a `trigger`: `kind` (`check` or `issue`), `url`,
+  `label`, `by`, `outside`. Its `created_by` is who set the watch, but it is not listed as theirs and is
+  never news to them. Any member may `drop` it while it is `proposed`. It is `dropped` by the hub, with no
+  `last_verb`, when the check passes or the issue is closed, and archived when nobody answered for 30 days.
+- The apps on a computer set a watch with the daemon's `PUT /v1/channels/{channel}/watches`, which also adds
+  the webhook with the person's `gh`. The answer is the `watch` and `hook`: null when GitHub took it, else
+  what to add by hand, with the `page` for it. `DELETE /v1/channels/{channel}/watches/{watch}` removes both;
+  `disconnected` is false when the webhook stayed on GitHub. Both are for the apps on this computer only.
+- Changes are told as `task` events, also of a task whose `waits_for` changed because another closed.
 
 Shared rooms:
 
@@ -171,7 +287,7 @@ Prompt mode: `session.set_prompt_mode` (host only) appends `session.prompt_mode_
 
 Chat mode: `session.set_chat_mode` (host only) appends `session.chat_mode_changed`; `SessionState.chat_mode` is `mention` (a plain message is `chat.send` to the room and the agent reads it; a message that tags `@plrl` is a `prompt.submit`) or `all` (every message is a prompt, `/team` is chat the agent does not see). The clients choose between `chat.send` and `prompt.submit` from the mode. A new session starts in `mention`; a state without the field, from a session older than the mode, is `all`, and `plural host --chat` overrides the stored mode at start.
 
-Permission mode: `session.set_permission_mode` (host only) appends `session.permission_mode_changed`; `SessionState.permission_mode` is `default` (edits and commands ask), `accept_edits` (writes are allowed), `sandbox` (writes are allowed, and so is `bash` while it runs in the host's sandbox; a call with `outside_sandbox` asks; a host takes this mode only when its `session.welcome` says `sandbox: true`), `plan` (writes and commands that are not allowed by a rule are denied, and each prompt carries a plan-mode note to the agent) `auto` (the host's own writes and commands are allowed) or `danger` (like `auto`, and the guest-turn taint is lifted too, so writes and commands a guest started are allowed). Deny rules apply in every mode; the guest-turn taint applies in every mode but `danger`. Folders outside the workspace and protected paths are asked or refused by their own gate, in every mode. A host that continues its own session after a restart keeps the mode it had, except `danger`, which goes back to `default` on every start; a host handed the room by another one (ADR 0019) starts in `default`. Trusted participants: `trusted.set` (host only: `participant_id`, `enabled`; only a connected `participant`) appends `trusted.changed`, and `SessionState.trusted` lists them. A run whose provenance names one of them, that is not an inbox item and not `mixed` (a second guest's prompt joined it), is evaluated as in `danger` mode; `plan` still holds. Leaving, a role change, a revoke, a handover and every host start drop the trust.
+Permission mode: `session.set_permission_mode` (host only) appends `session.permission_mode_changed`; `SessionState.permission_mode` is `default` (edits and commands ask), `accept_edits` (writes are allowed), `sandbox` (writes are allowed, and so is `bash` while it runs in the host's sandbox; a call with `outside_sandbox` asks; a host takes this mode only when its `session.welcome` says `sandbox: true`), `plan` (writes and commands that are not allowed by a rule are denied, and each prompt carries a plan-mode note to the agent) `auto` (the host's own writes, commands, `web_fetch` and `web_search` are allowed) or `danger` (like `auto`, and the guest-turn taint is lifted too, so writes, commands and web reads a guest started are allowed). Deny rules apply in every mode; the guest-turn taint applies in every mode but `danger`. Folders outside the workspace and protected paths are asked or refused by their own gate, in every mode. A host that continues its own session after a restart keeps the mode it had, except `danger`, which goes back to `default` on every start; a host handed the room by another one (ADR 0019) starts in `default`. Trusted participants: `trusted.set` (host only: `participant_id`, `enabled`; only a connected `participant`) appends `trusted.changed`, and `SessionState.trusted` lists them. A run whose provenance names one of them, that is not an inbox item and not `mixed` (a second guest's prompt joined it), is evaluated as in `danger` mode; `plan` still holds. Leaving, a role change, a revoke, a handover and every host start drop the trust.
 
 Context: `SessionState.context` holds the agent's context fill (`tokens`, `window`, `compact_at`; `window_known` is false while nobody has said how much the model takes and `window` is assumed), what it is spent on (`parts`: a `kind` such as `system`, `skills`, `tools`, `messages` or `tool_results` with the tool's `name`, and its `tokens`, estimated from length and scaled to the provider's count) and `hit`, the share of the latest request read from the provider's cache (null before one was measured), and follows `context.usage`, which the host appends after every model response, after a compaction and when the model changes. `context.compact` (host only) starts a compaction at once when the agent is idle, as a run with an empty `prompt_id`; during a run it is deferred to the next step. A transient `context.compacting` (`run_id`, `tokens_before`) marks the start of every compaction, automatic or requested, and `context.compacted` its end: the `summary`, `tokens_before` and `kept_from`, the first message kept as it is after the summary (`prompt:<prompt id>` or `call:<tool call id>`, or null when nothing was kept).
 Background commands (ADR 0055): `SessionState.background` lists the commands the agent left running (`id`, `command`, `about`, `started_at`) and follows `background.changed`. The host-only `background.stop` (`id`) stops one. When one ends, the host prompts the agent with `via` of `job`; `display` says which.
@@ -193,6 +309,8 @@ Agent: `SessionState.agent` names the agent that answers (for example `anthropic
 
 Host control channel (not part of the wire protocol): a client that started its own host with `plural host --json` keeps the host's stdin open and writes one JSON object per line, `{"id", "type": "configure" | "test" | "catalog" | "install" | "relay_on" | "relay_off", "config": {"provider", "model", "base_url", "api_key", "context_window"}}`. The host answers on stdout with `{"type": "result", "id", "ok", ...}`: `configure` swaps the provider and returns the new `agent` label, `test` makes a short real request and returns `message` or `error`. `catalog` returns the provider presets (each with the optional SDK it needs, `extra`) and `extras`, the optional model SDKs (`anthropic`, `openai`) with whether each is installed. `install` takes `"extra": "anthropic" | "openai"` and installs that SDK into the host's own environment from the pins its package declares, so a client can offer it without restarting the host. `relay_on` (with an optional `relay` address) and `relay_off` open the running room to other computers and close it, and return the `host_link` and `guest_link` it has now; the `local_link` of the `ready` line stays the same (ADR 0038). Unasked, the host also writes `{"type": "links", "host_link", "guest_link", "local_link"}` whenever its links change: when the relay is switched, and every half `token_ttl_s` when it renews the token its own links carry. Closing stdin stops the host. API keys travel only through this local pipe, never in protocol frames, argv or the log, and a key received here is added to the redactor at once.
 
+Opening a part of the app (ADR 0064): the agent's `open_in_plural` makes the host send the transient `app.asked` (`place`, an `AppPlace`; `target`: a path in the workspace, or the id of a task, a file or a channel; `organization` of that channel) to the host's own clients and to nobody else. A client that has no such place ignores it or says so. Nothing is answered.
+
 Live output: while `bash` runs, the host broadcasts the transient `tool.output` with whole lines (batched at most every 100 ms, at most 64 KB per call) after redaction; `tool.ended` still carries the complete output. Clients show the tail and must not rely on receiving every chunk.
 
 Queue: a prompt accepted while a run is active is appended to `SessionState.queue` (`prompt.accepted` with an active run) and leaves it with `prompt.dequeued` and a reason: `delivered` when the agent takes it, `cancelled` when the author or the host removes it with `queue.cancel`, `dropped` when the run is aborted or the host restarts. Its `transcript` entry moves to the end of the transcript when it is `delivered`, after what the agent did meanwhile, and is removed when it is `cancelled` or `dropped`: the conversation holds only what reached the agent, where it reached it. `now` (the default) steers the active run, the prompt reaching the agent after its current tool call; `follow_up` waits until the agent has finished its answer. The app sends `steer`, which does the same as `now`.
@@ -212,6 +330,10 @@ Lent agents: a participant (never the host) sends `helper.set` with `agent` (a l
 Questions to a lent agent: the `teammate` tool takes `kind`, `task` (the default) or `question`, and the kind travels in `DelegationView.kind`. A question is answered by reading only. The lender's client runs it in their own session with `prompt.submit` and `read_only: true`, which gives the run `Provenance.read_only`: every tool that is not read-only is denied before any rule, mode or approval. `read_only` is refused with a conflict while a run is going (joined to it, the limit would cover that run too) and where the prompt would wait as a proposal (approved, it would run without the limit). A lender may let questions through without being asked each time; that choice is kept in their client and is off until they turn it on. A task always waits for them.
 
 Sessions asking sessions: in a room shown in a channel, the agent's `ask_session` tool (asks the host by default) lists the other rooms of the organization from the hub, joins one with a room pass as the hub's member, and sends `peer.ask` (`text` up to 8,000 characters, `from_repo`). Only an organization member's connection may send it, one open ask per session. See ADR 0032. `SessionState.briefing_sharing` decides there too: `off` refuses, `ask` waits for the host's `peer.decide` (`request_id`, `allow`), `team` lets it straight in, except in `danger` permission mode, where the host always decides. `peer.asked` (`request`: `id`, `participant_id`, `name`, `from_repo`, `text`, `asked_at`) lives in `SessionState.peer_requests` until `peer.resolved` (`granted`, `decided_by`); an allowed ask becomes a follow-up prompt with `via` `session`, so that session's own rules apply to its agent, and when the run ends `peer.answered` (`to`, `text` of the run's last message, or `error`) goes back. All three go only to the host and the asking session. The asking tool streams the other session's tool calls into its own output and gives up after 30 minutes.
+
+A question aside: `agent.ask` (host only: `request_id`, `question` up to 200,000 characters) is answered by the session's own model from what the conversation holds, with no tools. Only the connection that asked gets the transient `agent.answered` (`request_id`, `text`, and `problem` when there is no answer). Neither goes into the transcript or the agent's conversation, and it may be asked while a run is going; a second question before the first is answered gets `conflict`. The app uses it to have a change told in chapters (ADR 0060).
+
+A team's task (ADR 0057, proposed): `task.start` (host only: `task` with `id`, `number`, `title`, `text_version`, `author_name`, `written_by`; `text` up to 8,000 characters; `mode` `default`, `accept_edits`, `sandbox` or `auto`, never `danger`; optional `attachments`, up to 10 ids of files sent with `file.attach`; an optional `client_request_id`) is the first prompt of a room made for a task its host read and took. It is the host's own prompt (`Provenance.origin` `direct`), so the mode and the rules hold as for anything they type; `prompt.accepted.task` keeps whose words they were. A room where something was asked already answers `conflict`.
 
 Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, the item's `kind` (optional), an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. A `draft` of a `handoff` sets `Provenance.handoff`, and the agent is told to write a handoff note (the branch and whether it is pushed, what is done and left, how to check it) instead of a reply; it stays read-only. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
 
@@ -233,7 +355,7 @@ Policy: `policy.add` / `policy.remove` (host only) append `policy.rule_added` / 
 
 Handover (ADR 0019): `host.handover_offer` (host only) appends `host.handover_offered`; the offered participant answers with `host.handover_answer` (`host.handover_accepted` or `host.handover_ended`), and the host freezes new work. The successor pulls the sealed session with `host.handover_fetch`, each part a transient `host.handover_chunk` for it alone, and says `host.handover_ready`, which is answered with a transient `host.handover_grant`: the old host's signed word for the relay (`relay.open.succession`). The new host's first event is `host.handed_over`; `SessionState.handover` is the offer in progress and `handovers` counts how often the seat moved. `session.hello` carries the count the client saw; when it differs, the host answers with a snapshot instead of replaying from `since`.
 
-Approvers: `approver.set { participant_id, enabled }` (host only, the person must be a participant) appends `approver.changed`; `SessionState.approvers` lists who may answer tool calls besides the host. `approval.respond` comes from the host or an approver; an approver may answer only `once` or `reject`, never a folder request, never an approval marked `host_only` (a command that cannot be undone), never a call their own prompt started (`forbidden`). Role changes to viewer and revocations drop the person from the list.
+Approvers: `approver.set { participant_id, enabled }` (host only, the person must be a participant) appends `approver.changed`; `SessionState.approvers` lists who may answer tool calls besides the host. `approval.respond` comes from the host or an approver; an approver may answer only `once` or `reject`, never a folder request, never an approval marked `host_only` (a command that cannot be undone), never a run that more than one guest prompted, and never a call their own prompt started unless `SessionState.trusted` lists them too and it is not an inbox item (`forbidden`). When a rule, a mode or trust the host sets now allows calls that wait, the host resolves each as `once`. Role changes to viewer and revocations drop the person from the list.
 
 Preview: `preview.set` (host only) takes `port` (1-65535), or `url` (absolute `http`/`https`, at most 2048 characters, no user name or password; `javascript:`, `data:`, `file:` and every other scheme are `invalid`), or neither to stop, plus an optional `title` (up to 80 characters; the address by default). Both at once is `invalid`. A `url` on the host's own computer (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) must be `http` and is that port and its path and query: `http://localhost:3000/docs?x=1` shares port 3000 at `/docs?x=1`. Any other `url` is a site; its host is kept in its ASCII (`xn--`) form. It appends `preview.changed`, except stopping while nothing is shared; `SessionState.preview` is a `PreviewView` (`id`, `port`, `path`, `url`, `title`, `by_agent`): either `port` and `path` (`/` by default) with `url` null, or `url` with `port` null. `by_agent` is true when the agent's `preview` tool set it. The host clears it on start. A client that knows only `port` reads a preview from an older host as `path` `/`, `url` null, `by_agent` false. `preview.open` (`preview_id`) answers the sender alone with a transient `preview.opened` (`preview_id`, `path`). For the host's server, `path` is their own link `p/{room}/{secret}/` followed by the preview's path, relative to the relay's address, which works while they are online and until the preview changes. For a site, `path` is the site's absolute `url`, so a client that resolves `path` against the relay opens the site itself; clients that know `url` load it without asking. A stale `preview_id` is `not_found`. The host passes requests under a link (from a viewer only GET and HEAD, anything else is answered with 403) to `http://localhost:<port>` with `Host`, `Origin` and `Referer` set to that address, refuses any path part that starts with a dot (`.env`, `.git`, `.npmrc`; any case; `.well-known` aside) and dev server endpoints under `/__*` and `/@fs`, answers up to 16 MB uncompressed, keeps redirects and cookies under the link, drops framing and site-wide headers, and puts a loader in HTML that runs the bridge the client posts in. Only the host's port goes through the relay: a site is never fetched by the relay or the host, each viewer's browser loads it directly, and clients send it no bridge, no names and read no messages from it. Clients show the page in a frame with its scripts running. Every preview on one relay shares its address, so pages from different sessions opened in one browser can read each other's storage and set cookies for each other: open previews only from people you trust.
 

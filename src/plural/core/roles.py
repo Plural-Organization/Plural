@@ -7,6 +7,7 @@ from plural.protocol.commands import (
     AccessDecide,
     AccessRequest,
     AdmissionSet,
+    AgentAsk,
     AgentsCreate,
     AgentsRemove,
     AgentsToggle,
@@ -78,6 +79,7 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     SkillsSwitch,
+    TaskStart,
     TraceGet,
     TrustedSet,
     TypingSet,
@@ -131,6 +133,8 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         PermissionModeSet: HOST_ONLY,
         ChatModeSet: HOST_ONLY,
         SkillsSearch: CONTRIBUTORS,
+        # It answers from the whole conversation, on the host's model and account.
+        AgentAsk: HOST_ONLY,
         TraceGet: EVERYONE,
         SkillsInstall: HOST_ONLY,
         SkillsRemove: HOST_ONLY,
@@ -168,6 +172,7 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         PeerDecide: HOST_ONLY,
         # The host says go; the prompt still runs as a guest's (core/provenance.py).
         InboxStart: HOST_ONLY,
+        TaskStart: HOST_ONLY,
         # Lending an agent is for guests: the host's own agent is the one asking.
         HelperSet: frozenset({Role.PARTICIPANT}),
         DelegationAccept: frozenset({Role.PARTICIPANT}),

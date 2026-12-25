@@ -17,7 +17,7 @@ from plural.agent.prompts import tag
 from plural.agent.tools.extra.channel_chat import ChannelChatUnavailable, ChatLine, line_text
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.org_context import Forward
-from plural.protocol.hub import ChatMessage, MessagePage, ProfilePage
+from plural.protocol.hub import Attachment, ChatMessage, MessagePage, ProfilePage
 
 log = structlog.get_logger(__name__)
 
@@ -53,8 +53,13 @@ def brief_text(lines: list[ChatLine]) -> str | None:
     return tag("channel_chat", INTRO + "\n\n" + "\n".join(kept))
 
 
+def _named(item: Attachment) -> str:
+    """The id opens it in the channel's files; a voice message is not one of them."""
+    return "a voice message" if item.kind == "audio" else f"{' '.join(item.name.split())} {item.id}"
+
+
 def _holds(line: ChatLine, words: list[str]) -> bool:
-    text = f"{line.author} {line.body}".casefold()
+    text = f"{line.author} {line.body} {' '.join(line.attachments)}".casefold()
     return all(word in text for word in words)
 
 
@@ -157,7 +162,7 @@ class ChannelChat:
                 author=self._names.get(m.author_account_id, m.author_account_id),
                 body=m.body,
                 at=m.created_at,
-                attachments=len(m.attachments),
+                attachments=tuple(_named(item) for item in m.attachments),
                 topic=m.thread_id,
             )
             for m in messages

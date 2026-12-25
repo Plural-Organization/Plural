@@ -8,18 +8,18 @@ import { cn } from "~/lib/utils";
 import { CodeLine, CopyButton, useHighlight } from "./CodeBlock";
 
 /** "+3 −1" with a five-block bar, like a code host's change summary. */
-export function DiffStats({ added, removed, className }: { added: number; removed: number; className?: string }) {
+export function DiffStats({ added, removed, bar = true, className }: { added: number; removed: number; /** The five squares, for a row with room for them. */ bar?: boolean; className?: string }) {
   const total = added + removed || 1;
   const greens = Math.round((added / total) * 5);
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-mono text-2xs tabular-nums", className)}>
       {added > 0 ? <span className="text-diff-addition-foreground">+{added}</span> : null}
       {removed > 0 ? <span className="text-diff-deletion-foreground">−{removed}</span> : null}
-      <span className="flex gap-px" aria-hidden>
+      {bar ? <span className="flex gap-px" aria-hidden>
         {Array.from({ length: 5 }, (_, index) => (
           <span key={index} className={cn("size-1.5 rounded-[1px]", index < greens ? "bg-diff-addition" : index < (removed > 0 ? 5 : greens) ? "bg-diff-deletion" : "bg-foreground/15")} />
         ))}
-      </span>
+      </span> : null}
     </span>
   );
 }

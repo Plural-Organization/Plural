@@ -69,7 +69,7 @@ function build(): Busy {
 
   for (const org of ORGS) {
     const members = [member(org.id, ME, "Demo", 0), ...Array.from({ length: org.people - 1 }, (_, index) => member(org.id, `${org.id}-p${index}`, NAMES[(index + org.id.length * 3) % NAMES.length]!, index + 1))];
-    const channels: Channel[] = org.channels.map((name, index) => ({ archived_at: null, created_at: ago(60 * 24 * 90), created_by: ME, description: null, id: `${org.id}-c${index}`, name, organization_id: org.id }));
+    const channels: Channel[] = org.channels.map((name, index) => ({ archived_at: null, created_at: ago(60 * 24 * 90), created_by: ME, description: null, goal: null, repos: [], id: `${org.id}-c${index}`, name, organization_id: org.id }));
     const rooms: Record<string, SharedRoom[]> = {};
     for (const channel of channels) {
       const count = Math.floor(rand() * (org.people > 10 ? 9 : 4));

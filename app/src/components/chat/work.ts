@@ -24,6 +24,21 @@ const VERBS: Record<string, [running: string, done: string]> = {
   glob: ["Finding files", "Found files"],
   ls: ["Listing", "Listed"],
   remember: ["Remembering", "Remembered"],
+  task_create: ["Adding a task", "Added a task"],
+  task_attach: ["Attaching files to a task", "Attached files to a task"],
+  task_hand_over: ["Handing a task over", "Handed a task over"],
+  task_decline: ["Declining a task", "Declined a task"],
+  task_list: ["Looking through the tasks", "Looked through the tasks"],
+  file_list: ["Looking through the files", "Looked through the files"],
+  file_read: ["Reading a team file", "Read a team file"],
+  file_save: ["Saving a team file", "Saved a team file"],
+  file_send: ["Sending a file", "Sent a file"],
+  open_in_plural: ["Opening in Plural", "Opened in Plural"],
+  task_change: ["Changing a task", "Changed a task"],
+  file_note: ["Leaving a note on a file", "Left a note on a file"],
+  channel_send: ["Writing to the channel", "Wrote to the channel"],
+  inbox_list: ["Looking through the inbox", "Looked through the inbox"],
+  inbox_answer: ["Answering from the inbox", "Answered from the inbox"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };
@@ -32,6 +47,20 @@ const VERBS: Record<string, [running: string, done: string]> = {
 export function verb(name: string, running: boolean): string {
   const pair = VERBS[name];
   return pair ? t(pair[running ? 0 : 1]) : name;
+}
+
+const RUNNING = /^Running (\S+)(?: ([\s\S]*))?$/;
+
+/** What a shared session is at, as its host tells the hub in English (host/hub.py): a request, a call, or the agent's own last words, which stay as they are. */
+export function roomActivity(text: string): string;
+export function roomActivity(text: string | null | undefined): string | null;
+export function roomActivity(text: string | null | undefined): string | null {
+  if (text === null || text === undefined) return null;
+  if (text === "Waits for an answer") return t("Waits for an answer");
+  const call = /^Waits for approval: ([\s\S]+)$/.exec(text)?.[1];
+  if (call !== undefined) return t("Waits for approval: {call}", { call });
+  const [, name = "", subject = ""] = RUNNING.exec(text) ?? [];
+  return name in VERBS ? `${verb(name, true)} ${subject}`.trim() : text;
 }
 
 // Calls of Claude Code and Codex that only wait on or poll another call, and the lists of steps,

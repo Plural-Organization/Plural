@@ -32,7 +32,8 @@ class ChatLine:
     author: str
     body: str
     at: datetime
-    attachments: int = 0
+    # What came with it: each file by its name and the id `file_read` opens it by (ADR 0062).
+    attachments: tuple[str, ...] = ()
     # The topic started from this message, which channel_read opens by its id.
     topic: str | None = None
 
@@ -44,7 +45,7 @@ def line_text(line: ChatLine, *, width: int = LINE_CHARS) -> str:
         body = body[: width - 1] + "…"
     extra: list[str] = []
     if line.attachments:
-        extra.append(f"{line.attachments} attachment" + ("s" if line.attachments > 1 else ""))
+        extra.append(f"with {', '.join(line.attachments)}")
     if line.topic:
         extra.append(f"topic {line.topic}")
     tail = f" ({', '.join(extra)})" if extra else ""
@@ -79,7 +80,7 @@ class ChannelReadTool(TypedTool[ReadArgs]):
         description=(
             "Read the team chat of the channel this room is shown in: the latest messages, one "
             "topic's thread, or older messages that hold some words. Oldest first, with who "
-            "wrote each and when."
+            "wrote each and when. `file_read` opens the files that came with them."
         ),
         risk=ToolRisk.READ,
         args_model=ReadArgs,

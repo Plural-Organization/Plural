@@ -887,6 +887,24 @@ code {
 }
 
 
+/* A name on one line that fades out where it does not fit, and only there: the scroll timeline exists
+   just while the text overflows. Where a browser has none, the end is an ellipsis. */
+.name-fade {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .name-fade {
+    text-overflow: clip;
+    animation: name-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes name-fade {
+  from, to { mask-image: linear-gradient(to right, black calc(100% - 1.75rem), transparent); }
+}
+
 /* The app draws its own titlebar: these areas move the window, controls inside them do not. */
 .drag-region {
   -webkit-app-region: drag;
@@ -1055,6 +1073,8 @@ body {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-foreground) 25%, transparent);
 }
 .dark .hero {
+  /* The app's own warnings inside: near-black is only for words on the full colour. */
+  --warning-foreground: var(--color-amber-400);
   --segment: color-mix(in srgb, var(--color-white) 12%, transparent);
   --default: color-mix(in srgb, var(--color-white) 7%, transparent);
 }
@@ -1495,7 +1515,7 @@ body {
 @layer components {
   /* The caret of a reply being written sits at the end of its last line, not on a row of its own
      below it, so it does not jump as the reply grows. */
-  .chat-markdown[data-streaming] > :last-child:not(ul, ol)::after,
+  .chat-markdown[data-streaming] > :last-child:not(ul, ol, button)::after,
   .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child::after {
     content: "";
     display: inline-block;
@@ -1645,27 +1665,15 @@ body {
   height: 46rem;
   border-radius: 50%;
   background: radial-gradient(circle, rgb(255 255 255 / 85%) 0%, rgb(255 255 255 / 30%) 28%, transparent 62%);
-  animation: live-breathe 14s ease-in-out infinite alternate;
 }
 .dark .live-flare {
   background: radial-gradient(circle, rgb(140 220 255 / 45%) 0%, rgb(60 140 255 / 18%) 30%, transparent 62%);
 }
 .live-ribbons {
-  filter: blur(14px);
   opacity: 0.9;
 }
 .dark .live-ribbons {
   opacity: 0.55;
-  mix-blend-mode: screen;
-}
-.live-drift-a {
-  animation: live-drift 26s ease-in-out infinite alternate;
-}
-.live-drift-b {
-  animation: live-drift 34s ease-in-out infinite alternate-reverse;
-}
-.live-drift-c {
-  animation: live-drift 41s ease-in-out infinite alternate;
 }
 /* Chrome: slow pools of polished metal with a faint oil-slick tint. */
 .live-chrome {
@@ -1753,24 +1761,6 @@ body {
   animation: live-wander-a 38s ease-in-out infinite alternate-reverse;
 }
 
-@keyframes live-drift {
-  from {
-    transform: translate3d(-4%, 2%, 0) skewY(-1.5deg);
-  }
-  to {
-    transform: translate3d(4%, -3%, 0) skewY(1.5deg);
-  }
-}
-@keyframes live-breathe {
-  from {
-    transform: scale(0.94);
-    opacity: 0.8;
-  }
-  to {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
 @keyframes live-turn {
   to {
     transform: rotate(360deg);
@@ -1936,9 +1926,11 @@ body {
 .rim-light::after {
   animation-play-state: var(--visible-animation-state, running);
 }
+/* No animation at all rather than a paused one: each paused layer still keeps its own full-size picture
+   in graphics memory, about 70 MB behind every chat on a Retina screen. */
 .live-still,
 .live-still * {
-  animation-play-state: paused;
+  animation: none;
 }
 
 /* A lesson's hint (components/Guide.tsx): the real button is ringed, a card beside it says what it is for, and
@@ -1970,4 +1962,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .guide-ring, .guide-card { animation: none; transition: none; }
   .guide-ring::after, .update-dot { animation: none; }
+}
+
+/* The words the team's notes on a file are about (components/hub/files/FileView.tsx). */
+::highlight(file-note) {
+  background-color: color-mix(in srgb, var(--warning) 28%, transparent);
+}
+::highlight(file-note-chosen) {
+  background-color: color-mix(in srgb, var(--warning) 55%, transparent);
 }

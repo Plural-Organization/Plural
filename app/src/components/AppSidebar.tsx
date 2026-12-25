@@ -14,6 +14,7 @@ import { shell, ago, folderName, type Worktree } from "~/platform";
 import { LogoMark } from "./LogoMark";
 import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { GithubMark } from "./CloneDialog";
+import { NameTip } from "./NameTip";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -23,6 +24,8 @@ import { ProviderLogo } from "./ProviderLogo";
 export interface Thread {
   room: string;
   title: string;
+  /** The first prompt in one line, for the hover. */
+  asked?: string | undefined;
   updatedAt: string;
   running: boolean;
   /** A terminal hosts it, and only there can it be stopped. */
@@ -305,6 +308,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
   const inset = `${2.25 + Math.max(0, depth - 1) * 0.875}rem`;
   return (
     <div className="group/row relative">
+      <NameTip title={thread.title} asked={thread.asked} note={thread.source !== undefined ? [t("From {agent}: opens in Plural with its history", { agent: foreignAgent(thread.source).name }), thread.continuesWith ? t("Continues with {agent}", { agent: thread.continuesWith }) : null].filter(Boolean).join(". ") : null}>
       <button
         type="button"
         data-nav
@@ -316,7 +320,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
         {thread.source !== undefined ? <ProviderLogo id={foreignAgent(thread.source).logo} label={foreignAgent(thread.source).name} size={14} /> : null}
-        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? [t("From {agent}: opens in Plural with its history", { agent: foreignAgent(thread.source).name }), thread.continuesWith ? t("Continues with {agent}", { agent: thread.continuesWith }) : null].filter(Boolean).join(". ") : undefined}>
+        <span className={cn("name-fade min-w-0 flex-1", thread.source !== undefined && "text-sidebar-foreground/65")}>
           {thread.title}
         </span>
         {branches > 0 && !open ? (
@@ -337,6 +341,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
         ) : null}
         <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0 group-focus-within/row:opacity-0">{ago(thread.updatedAt)}</span>
       </button>
+      </NameTip>
       {branches > 0 ? (
         <button
           type="button"

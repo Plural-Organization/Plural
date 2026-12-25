@@ -57,7 +57,7 @@ plural host --room <id>   # continue one from a terminal
 plural rm <id>            # delete one
 ```
 
-A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
+A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The agent names a session in a few words after its first prompt; `--title` names it yourself. Without a name the title is the first prompt.
 
 The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the host is running. After more than 24 hours away you wait at the door first: the host is asked to let you in again, and you come back as the same person.
 
@@ -78,6 +78,89 @@ The fork gets a new id, its own room link and the title you give it; open it in 
 In the desktop app, a project in the sidebar has two buttons: a new session in the folder, and a new session in its own git worktree. The second gives the session a copy of the repository on a branch of its own (`plural/…`), cut from what you have checked out, so the agent does not touch your checkout and two sessions do not write over each other. The session is listed under the same project, with a branch mark.
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing would be lost: every commit is on another branch and no file is left uncommitted. Files git ignores go with the folder. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
+
+**Read by chapter** on that tab, or "By chapter" above the changes, tells the whole work of the session as a short story instead of a list of files: what is different now, then one idea at a time with only its own code. The agent writes the words and sorts the pieces; the code is what git has. That is one question to the model, asked when you press the button, and it does not go into the chat. A piece the agent left out, or that came later, stands under "Not in the story", and tests, lock files and generated code under "Can be skimmed", so nothing is missing. Mark a chapter as read and go on; a piece that changes afterwards is unread again. Press a line number to say something about that line to the agent. The text of a pull request sent with "Send for review" starts with the story, and you can change it there. If the code has changed since the story was told, sending it has the agent tell it again, which is one more question to the model. See ADR 0060.
+
+A colleague's work is read the same way: open a task that is in review and press **Read the change**. Plural fetches the branch into your own clone of the repository only to read it; nothing is checked out or run, and your files stay as they are. If its author sent no chapters, you read it by file. Press a line's number to write a remark; the remarks wait on your computer until you press **Needs changes**, which puts them on the pull request together, in your name and with your own `gh`. **All good** tells the author that you looked. Neither approves nor blocks the pull request on GitHub. When the author sends more, only what changed is unread, and a chapter whose code changed says so until its author's agent has told it again. This needs the desktop app.
+
+## Putting a task in a channel
+
+Ask your agent, in any session: "make a task of this and put it in #checkout". It writes the text so that it can be read alone, and shows you the whole of it with the channel. Nothing is sent until you press "Add the task", in every permission mode. The task is then yours, marked as written with an agent, and a click on it opens it in the channel. Without a channel named it goes to the one the session is shown in; the agent asks when it cannot tell which one you mean. This needs a Plural server that has tasks (ADR 0057).
+
+### Files on a task
+
+A task holds up to 10 files of 5 MB each: a screenshot, a log, a mockup, a report. Add them in "New task" or in the task itself, by button, by drop or by paste, until the task is closed. Everybody in the organization can open them. Pictures, text, Markdown and HTML pages open inside Plural; the rest is downloaded. A page runs apart from Plural and cannot reach your data.
+
+Your agent can add files too: "attach the report to the task". You see their names and confirm, in every permission mode. They are marked as made by an agent. It does not send a file the session's rules keep from it, nor a text with a password or a key in it.
+
+When you take a task, its files go to your agent with it. They are marked as data from somebody else: only the task's text, which you read, counts as your request.
+
+### Files of a channel
+
+The **Files** tab of a channel holds what was sent in its chat, put on its tasks and pages, and added there by button or drop. Each file says who it is from and whether an agent made it. A file opens inside Plural with its versions and notes.
+
+- **A new version** goes under the same link. Links on pages and in the chat open the latest; older ones stay in the list of versions. If somebody added a version while you worked on yours, you are told to look at theirs first.
+- **A note** is about the whole file, about words you select, or about a place you click in a picture. Any colleague can mark it as done.
+- **Fix with an agent** (desktop app) starts a private session: your agent reads the file and its open notes, changes it in the folder you choose, and asks you before it sends the new version. The notes it answered close with that version.
+- **Add to the channel's context** puts a link to the file on a page. Agents read pages by themselves; they open other files only when asked.
+
+In a session, ask your agent for a file by name, or type `@` and pick one of the channel's files. "Send the report to #checkout" gives your result to the team; you confirm it, in every permission mode. If a colleague adds a version after your agent read the file, the session says so. This needs a Plural server that has files (ADR 0062). Direct messages have no Files tab.
+
+### Preparing a task with your agent
+
+In "New task", write one line, choose the repository and press "Prepare with your agent". Your agent reads your clone of it in a session that can change nothing and stays on your computer. It asks up to three questions that only a person can answer, then writes what to do, when it is done and where to look. If the work is more than one pull request, it offers to split it into tasks that follow each other. You read the text and create the task; until then the team sees nothing. The session is deleted afterwards. This needs the desktop app.
+
+### A task offered to you
+
+When a colleague offers you a task, Plural makes a sound and shows a system alert, and the inbox in the title bar counts it. The task stays there until you answer: "Look and take" opens the whole text, and "Not now" puts it back in the channel's "Later" list. It also goes by itself when somebody else takes it. Alerts come only while Plural is open; Settings > Alerts turns them off.
+
+### Sending a task for review
+
+A session you took a task in shows "Send for review" on its Changes tab. The window lists the commits and the files that are not committed yet, with a title and a text you can change. Nothing leaves your computer before you press the button. Plural then commits those files, merges in the newest base, pushes the branch with your own git sign-in and opens the pull request with `gh`; without `gh` it offers the page to open it on. The repository's git hooks are not run, and nothing is pushed by force. When the base conflicts, nothing is pushed and you can ask the agent to resolve it. Later changes go to the same pull request with the same button (ADR 0058).
+
+In the same window you can name a colleague who should look at it. They hear a sound, and the work waits in their inbox with a link to the pull request until they press "I looked at it", which tells you. It does not approve the pull request on GitHub, and GitHub is not told whom you asked. To ask somebody later, or somebody else, open the task's menu in the channel.
+
+### Handing a task to a colleague
+
+Press "Hand over" on the Changes tab of the task's session, or in the task itself, and choose a colleague or "Whoever takes it first". Your agent writes a note on what is done and what is left; change it as you like. Plural commits the files it lists, pushes the branch and tells the colleague. The conversation with your agent does not go with it, and the whole organization can read the note.
+
+Or say it to the agent in that session: "hand this task to Aliya", "give it to anybody". You see the note and the files, and confirm. It asks you when a name fits two people.
+
+The task is yours until they press "Take and start"; "Keep it" ends the handover. Their agent goes on from the same branch and the same pull request, and your copy can no longer push. "I can't" leaves the task with you.
+
+When somebody is away, an owner or admin can choose "Take it over" in the task's menu. Only what was pushed comes with it. The person and the channel see who took it.
+
+### Tasks from events on GitHub
+
+An owner or admin can let GitHub suggest tasks: in the channel's Tasks tab press "Events" and choose, for each repository, "A check failed on the main branch" and "A new issue" (all, or only those with a label). Plural adds the webhook with your `gh`, which needs admin rights on the repository. Without them the window shows the address and the secret, for an admin to add by hand.
+
+A suggestion stands under "Suggested" for the whole channel. **No agent starts on it by itself and it uses no tokens**: somebody accepts the task, and somebody takes it. "Not needed" removes it. A check gives one task until it is fixed; when it passes by itself, the suggestion goes away, and so does the one of an issue that was closed. Checks are those of GitHub Actions. The text of an issue is in the task only when somebody from the repository's team wrote it; from others there is the title and a link. A channel gets at most 30 suggestions a day (ADR 0061).
+
+### News of your tasks
+
+Under what waits for you, the inbox lists what others did in the last week with tasks you wrote or took: who took one, sent it for review, looked at it, gave it back or closed it. News make no sound and are not counted.
+
+### After it is sent
+
+While Plural is open, it looks once a minute at the pull request of each task you took on this computer. This needs the GitHub CLI signed in (`gh auth login`).
+
+- **A check failed:** the end of its log goes to the session that wrote the code. The agent repairs it, and Plural sends the repair to the same pull request. It tries twice, then a person has to look. The switch "Repair failed checks without asking" on the Changes tab turns this off. You get the change to look at instead of it being sent when somebody else in the session may write, when the agent made commits itself, and when it changed anything in `.github/`. In the danger zone, nothing is given to the agent.
+- **A colleague left a remark:** it shows on the Changes tab and in the inbox, and waits. "Let the agent do it" gives it to the agent; you look at the change and send it.
+- **It was merged:** the task closes by itself. A person merges it, never Plural.
+
+## Asking the agent to run Plural
+
+You do not have to know where a thing is. Write it to your agent in your own words, in any language:
+
+- "open the terminal", "show what changed", "open notes.txt", "open the browser";
+- "show me the tasks of #checkout", "close t12", "put t12 up next", "rename t12";
+- "send the report to #checkout", "leave a note on plan.md that the price is missing";
+- "write to #checkout that the build is green", "ask Bob which port he uses";
+- "what is in my inbox?", "answer Bob: 5173".
+
+What only opens on your screen opens at once. What others will see as yours asks you first, in every permission mode, and shows the whole text.
+
+Some things stay your own click: taking a task, sending work for review, inviting somebody, letting people in and what they may do, the permission mode and rules, handing over the host, merging and deleting. For most of them the agent opens the right place, and you press the button. Your inbox is not read out while anybody else is in the session. Guests cannot use any of this through your agent.
 
 ## What the agent remembers
 
@@ -204,7 +287,7 @@ From then on they are a participant: their prompts show their name, the agent st
 
 Open Plural in the browser of your phone and work with the sessions of your computer: open one that runs, continue a saved one, start a new one, and send a teammate its room link. The agent runs on the computer, so the computer has to be awake with the daemon running (`plural login` starts it). It needs an account and a relay that serves it.
 
-On the computer, open the web app, then **Settings → Computers**, under *This computer*:
+On the computer, open the web app, then **Settings → Devices**, under *This computer*:
 
 1. **Turn on.** Your computer asks in its own dialog.
 2. **Share a folder.** Your other devices see and start sessions only in shared folders, and you confirm each one.
@@ -249,7 +332,7 @@ What does not move: your model key, plugins and MCP servers (hers apply), your f
 
 ### Approvers
 
-When you step away, a run waits on a card only you can answer. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started, or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started (unless you also [trust them](#trusting-one-person)), or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
 
 ## Permission modes
 
@@ -261,10 +344,10 @@ The host decides how much the agent may do without asking. The host picks the mo
 | accept edits | Edits files without asking; commands still ask |
 | sandboxed commands (Mac) | Edits files and runs commands without asking, each command in a sandbox; one that has to leave it asks |
 | plan mode | Only reads and researches, then replies with a plan. Edits and commands are refused |
-| auto mode | Edits and runs commands without asking, as long as the run is yours |
-| danger zone | Edits and runs commands without asking, also when a guest started the run |
+| auto mode | Edits, runs commands and reads the web without asking, as long as the run is yours |
+| danger zone | Edits, runs commands and reads the web without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, except the danger zone, which goes back to the default; one handed the room by another host starts in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits, commands and web pages, even in auto mode. **For the session** on a web page allows its whole site, and on a web search every search, for every run in the session; what already waits and is now allowed goes on by itself. Pages the agent asks for at once stand on one card with one answer. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, except the danger zone, which goes back to the default; one handed the room by another host starts in the default mode.
 
 ### Sandboxed commands
 
@@ -286,7 +369,7 @@ Hosts who tire of answering for every command a guest's prompt starts can turn o
 
 #### Trusting one person
 
-To skip the Allow button for one colleague and not for everyone, open their menu in the people panel and pick **Trust: run their prompts without asking**. What their own prompts start then edits and runs on your computer as in the danger zone, while everyone else still asks. Everyone sees a *trusted* mark by their name. It does not cover a colleague's inbox item or a run someone else's prompt joined, and the same limits as the danger zone hold. Trust ends when they leave or lose write access, and when the room restarts; pick **Ask me again for their runs** to end it sooner.
+To skip the Allow button for one colleague and not for everyone, open their menu in the people panel and pick **Trust: run their prompts without asking**. What their own prompts start then edits, runs commands and reads the web on your computer as in the danger zone, while everyone else still asks. Everyone sees a *trusted* mark by their name. It does not cover a colleague's inbox item or a run someone else's prompt joined, and the same limits as the danger zone hold. Trust ends when they leave or lose write access, and when the room restarts; pick **Ask me again for their runs** to end it sooner.
 
 ## Folders outside the session
 
@@ -471,8 +554,8 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 - **General**: language, alerts, the sidebar, and whether to ask before deleting a session.
 - **Appearance**: theme and colours.
 - **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
-- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer. Agent apps are installed and signed in here too.
-- **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Computers** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
+- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, a model on this computer, or a server of your own: **API keys → Custom endpoint** takes the address of any OpenAI-compatible server, the model's name and, if the server wants one, a key. Agent apps are installed and signed in here too.
+- **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Devices** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
 

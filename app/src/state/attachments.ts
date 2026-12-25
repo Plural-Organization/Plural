@@ -2,7 +2,7 @@
 // uploaded when the message is sent, and fetched once when shown.
 import { useEffect, useState } from "react";
 import type { NewAttachment } from "@plural/client";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { hub } from "./hub";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
@@ -138,38 +138,59 @@ export function squeeze(levels: number[], steps: number): number[] {
 }
 
 const loaded = new Map<string, Promise<string>>();
+// What may stand at an address of the app: a page or a drawing opened there would run its scripts as the app.
+const HARMLESS = /^(image\/(png|jpeg|gif|webp)|audio\/[a-z0-9.+-]+)$/i;
 
-/** A local address for an attachment's bytes, fetched once per window. */
-export function useAttachment(id: string): { url: string | null; error: boolean } {
+/** A local address for an attachment's bytes, fetched once per window; with `latest`, of the last version of its file,
+ * fetched again when that number changes. */
+function addressOf(id: string, latest?: number): Promise<string> {
+  const known = latest === undefined ? id : `${id}?${latest}`;
+  let found = loaded.get(known);
+  if (found === undefined) {
+    found = hub()
+      .attachment(id, latest !== undefined)
+      .then(({ mime, data }) => {
+        const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+        return URL.createObjectURL(new Blob([bytes], { type: HARMLESS.test(mime) ? mime : "application/octet-stream" }));
+      });
+    found.catch(() => loaded.delete(known));
+    loaded.set(known, found);
+  }
+  return found;
+}
+
+export async function attachmentBytes(id: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetch(await addressOf(id))).arrayBuffer());
+}
+
+/** Downloads it under its own name. */
+export async function saveAttachment(id: string, name: string): Promise<void> {
+  const link = document.createElement("a");
+  link.href = await addressOf(id);
+  link.download = name;
+  link.click();
+}
+
+export function useAttachment(id: string, latest?: number): { url: string | null; error: boolean } {
   const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
   useEffect(() => {
     let alive = true;
-    let found = loaded.get(id);
-    if (found === undefined) {
-      found = hub()
-        .attachment(id)
-        .then(({ mime, data }) => {
-          const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-          return URL.createObjectURL(new Blob([bytes], { type: mime }));
-        });
-      found.catch(() => loaded.delete(id));
-      loaded.set(id, found);
-    }
-    found.then(
+    addressOf(id, latest).then(
       (url) => alive && setState({ url, error: false }),
       () => alive && setState({ url: null, error: true }),
     );
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, latest]);
   return state;
 }
 
 export function sizeOf(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KB`;
-  return `${Math.round(bytes / 104857.6) / 10} MB`;
+  const size = (value: number) => new Intl.NumberFormat(lang(), { maximumFractionDigits: 1 }).format(value);
+  if (bytes < 1024) return t("{size} B", { size: size(bytes) });
+  if (bytes < 1024 * 1024) return t("{size} KB", { size: size(bytes / 1024) });
+  return t("{size} MB", { size: size(bytes / 1024 / 1024) });
 }
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;

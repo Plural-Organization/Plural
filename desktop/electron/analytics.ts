@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { NOT_SENT, postReport, reportEvent, type ReportAnswer } from "../../app/src/lib/report-schema";
-import { HEARD_FROM, validate, type EventName, type HeardFrom } from "../../app/src/lib/analytics-schema";
+import { covered, HEARD_FROM, TERMS, validate, type EventName, type HeardFrom } from "../../app/src/lib/analytics-schema";
 
 // A PostHog project key is public by design: it can only send events. The web client uses the same one.
 const KEY = "phc_nVCUUk3yBXYqwPnZDFCYxu69hrnnoqqyw42UMxXmdFXC";
@@ -24,6 +24,8 @@ interface Saved {
   /** A random id for this install, replaced whenever the identity is reset. */
   installId: string;
   consent: Consent;
+  /** What the yes was given to (`TERMS`); one kept before it was written down is the first. */
+  terms: number;
   /** The account id PostHog was last told this install belongs to. */
   identified: string | null;
   firstRunSent: boolean;
@@ -32,6 +34,8 @@ interface Saved {
 
 export interface AnalyticsStatus {
   consent: Consent;
+  /** The yes was given before the notice asked about more: it is asked again, and until then only what it covers goes. */
+  outdated: boolean;
   /** False when this build or the environment turns sending off, whatever the person chose. */
   active: boolean;
   heardFrom: HeardFrom | null;
@@ -70,13 +74,14 @@ export class Analytics {
   }
 
   status(): AnalyticsStatus {
-    return { consent: this.saved.consent, active: this.allowed, heardFrom: this.saved.heardFrom };
+    return { consent: this.saved.consent, outdated: this.saved.consent === "granted" && this.saved.terms < TERMS, active: this.allowed, heardFrom: this.saved.heardFrom };
   }
 
   /** The notice's answer, or the switch in Settings. */
   setConsent(on: boolean): AnalyticsStatus {
     if (on) {
       this.saved.consent = "granted";
+      this.saved.terms = TERMS;
       this.save();
       const held = this.held;
       this.held = [];
@@ -172,7 +177,7 @@ export class Analytics {
   }
 
   private enqueue(name: EventName, properties: Record<string, string | number | boolean>, at: string): void {
-    if (!this.sending()) return;
+    if (!this.sending() || !covered(name, this.saved.terms)) return;
     this.identify();
     this.queue.push({ event: name, distinct_id: this.distinctId(), properties: { ...properties, ...this.common() }, timestamp: at });
     this.schedule();
@@ -206,12 +211,13 @@ export class Analytics {
   }
 
   private load(): Saved {
-    const fresh: Saved = { installId: randomUUID(), consent: "unknown", identified: null, firstRunSent: false, heardFrom: null };
+    const fresh: Saved = { installId: randomUUID(), consent: "unknown", terms: 1, identified: null, firstRunSent: false, heardFrom: null };
     try {
       const data = JSON.parse(readFileSync(this.file, "utf8")) as Partial<Saved>;
       return {
         installId: typeof data.installId === "string" && data.installId !== "" ? data.installId : fresh.installId,
         consent: data.consent === "granted" || data.consent === "denied" ? data.consent : "unknown",
+        terms: typeof data.terms === "number" ? data.terms : 1,
         identified: typeof data.identified === "string" ? data.identified : null,
         firstRunSent: data.firstRunSent === true,
         heardFrom: typeof data.heardFrom === "string" && (HEARD_FROM as readonly string[]).includes(data.heardFrom) ? data.heardFrom : null,

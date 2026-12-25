@@ -14,7 +14,7 @@ import { AppSidebar, type Project } from "./components/AppSidebar";
 import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
 import { railTrouble, showsRail } from "./lib/orgRail";
-import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
+import { OrgSidebar, UserPanel, type HereSession } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { BackButton, PhoneBack } from "./components/PhoneBack";
 import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
@@ -25,6 +25,7 @@ import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity, type BellTab } from "./components/TitleActivity";
 import { canShare, hub, useAccountName, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useInboxAlerts } from "./state/useInboxAlerts";
+import { useTaskFollow } from "./state/useTaskFollow";
 import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
@@ -52,8 +53,9 @@ import { pendingPairing } from "./shell/computers";
 import { openReport } from "./state/bugReport";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
+import { DaemonError, parseLink, taskStart, type ChannelFile, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { askForApp } from "./lib/openInApp";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -66,14 +68,23 @@ import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { UsageNotice } from "./components/UsageNotice";
-import { firstRunDone } from "./lib/analytics";
+import { firstRunDone, useOpened } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
+import { fileLink, fixPrompt } from "./lib/files";
 import { wordsOf } from "./lib/stickers";
+import { fileProblem, TeamFilesContext, type TeamFiles } from "./components/hub/files/parts";
+import { sendOnce } from "./state/inboxRun";
 import { cn } from "./lib/utils";
 import { hasOwnScreen, needsEngine, notReady, unknownYet, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, withFolder, listSessions, rememberedSessions, rememberFolderId, rememberSessions, readTaskIn, roomsToEnd, startMakingRoom, startRoom, stopRoom, takeTaskIn, touch } from "./state/rooms";
+import { handoverNote, sendTaskStart } from "./state/taskRun";
+import { OpenTask } from "./components/hub/tasks/AgentTasks";
+import { OpenPlace } from "./components/OpenPlace";
+import type { OutsidePlace } from "./lib/appPlace";
+import { taskProblem } from "./components/hub/tasks/parts";
+import { lastRoomOf, type TaskMode } from "./lib/tasks";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -212,10 +223,19 @@ export function App() {
   };
   // An organization's invite this tab was opened with, kept across signing in, or one a `plural://` link brought.
   const [invited, setInvited] = useState(pendingInvite);
+  // Signed in for the sake of an invite: back to it, rather than to Settings with the invite behind them.
+  const linked = setup.account?.linked === true;
+  useEffect(() => {
+    if (linked && pendingInvite() !== null) setSettings((open) => (open === "account" ? null : open));
+  }, [linked]);
   const endInvite = () => {
     forgetInvite();
     setInvited(null);
   };
+  // Whoever has the app is offered the link there; this page stays for whoever does not.
+  useEffect(() => {
+    if (browser) askForApp({ join: shared, org: invited ?? "" }, window.location, navigator, () => sessionStorage);
+  }, []);
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
   useEffect(() => {
     const take = () =>
@@ -227,6 +247,8 @@ export function App() {
           if (code !== "") {
             holdInvite(code);
             setInvited(code);
+            // The invite waits while Settings is open; one just pressed is not to wait for that.
+            setSettings(null);
             return;
           }
           const link = sharedOnLoad({ search: "", hash: `#${opened}` });
@@ -384,7 +406,8 @@ export function App() {
       project(listedUnder(session, session.workspace)).threads.push({
         room: session.room,
         ...(session.worktree === undefined ? {} : { worktree: session.worktree }),
-        title: !session.title || session.title.startsWith("(no prompt") ? "New session" : session.title,
+        title: !session.title || session.title.startsWith("(no prompt") ? t("New session") : session.title,
+        asked: session.asked,
         updatedAt: session.updated_at,
         running: running.has(session.room),
         external: running.get(session.room)?.external,
@@ -396,7 +419,7 @@ export function App() {
     for (const entry of hosted) {
       const list = project(listedUnder(entry, entry.folder)).threads;
       if (!list.some((thread) => thread.room === entry.room)) {
-        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, external: entry.external, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
+        list.unshift({ room: entry.room, title: t("New session"), updatedAt: new Date().toISOString(), running: true, external: entry.external, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
       }
     }
     // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
@@ -477,6 +500,92 @@ export function App() {
     return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
   };
 
+  // A session in which this person's agent reads their clone to write a task (ADR 0057). It is not opened, stays on
+  // this computer and goes when the task is written.
+  const prepareHost = {
+    start: async (folder: string) => {
+      if (roomsToEnd(await listHosted(), null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+      let chosen = folder;
+      const entry = await withFolder(folder, (at) => startRoom((chosen = at), null, true));
+      rememberFolder(chosen);
+      setFolders(savedFolders());
+      return { room: entry.room, link: parseLink(entry.hostLink) };
+    },
+    end: async (room: string) => {
+      await deleteSession(room);
+      setHosted((current) => current.filter((item) => item.room !== room));
+      void refresh();
+    },
+  };
+
+  // Takes a team's task as it was read and starts its session (ADR 0057). The task's own window says how it goes
+  // and stays until the session is there: fetching the base can take a while. False when the person kept what runs.
+  const takeTask = async (task: TeamTask, folder: string, mode: TaskMode, over = false): Promise<boolean> => {
+    if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
+    startingNow.current = { folder, room: null };
+    try {
+      let chosen = folder;
+      const now = listed ? hosted : await listHosted();
+      const made = await startMakingRoom(now, null, askToEnd, () => withFolder(folder, (at) => takeTaskIn((chosen = at), task, over)));
+      if (made === null) return false;
+      let said: string | null = null;
+      try {
+        const ran = await sendTaskStart(parseLink(made.room.hostLink), me?.name || "host", taskStart(made.task, memberName(made.task.text_by), mode, crypto.randomUUID()), task.files, handoverNote(made.task, memberName));
+        if (ran.mode !== mode) said = t("This computer cannot keep commands in a sandbox, so the agent asks before each one.");
+        else if (ran.left.length > 0) said = t("The agent did not get these files of the task: {names}.", { names: ran.left.join(", ") });
+      } catch (error) {
+        // The task is this person's and its session is there: only the first words are missing.
+        said = t("The session is ready, but the task's text did not reach it: {reason}. Copy it from the task and send it.", { reason: reason(error) });
+      }
+      rememberFolder(chosen);
+      setFolders(savedFolders());
+      setHosted(await listHosted());
+      setChatAt(null);
+      setActive(made.room.room);
+      setProblem(said);
+      void refresh();
+      return true;
+    } catch (error) {
+      // Room may have been made for it before it failed.
+      setHosted(await listHosted().catch(() => hosted));
+      throw error;
+    } finally {
+      startingNow.current = null;
+    }
+  };
+
+  // A private session in which this person's agent changes a team's file by the notes on it (ADR 0062). The new version
+  // goes out only on their click there. False when the person kept what runs.
+  const fixFile = async (file: ChannelFile, channel: string, folder: string, words: string): Promise<boolean> => {
+    if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
+    startingNow.current = { folder, room: null };
+    try {
+      let chosen = folder;
+      const entry = await startMakingRoom(listed ? hosted : await listHosted(), null, askToEnd, () => withFolder(folder, (at) => startRoom((chosen = at), null)));
+      if (entry === null) return false;
+      let said: string | null = null;
+      const text = fixPrompt(file, channel, words);
+      try {
+        await sendOnce(parseLink(entry.hostLink), me?.name || "host", { type: "prompt.submit", text, client_request_id: crypto.randomUUID() });
+      } catch (error) {
+        said = t("The session is ready, but the agent did not get the file: {reason}. Ask it to read {file}.", { reason: reason(error), file: file.id });
+      }
+      rememberFolder(chosen);
+      setFolders(savedFolders());
+      setHosted(await listHosted());
+      setChatAt(null);
+      setActive(entry.room);
+      setProblem(said);
+      void refresh();
+      return true;
+    } catch (error) {
+      setHosted(await listHosted().catch(() => hosted));
+      throw error;
+    } finally {
+      startingNow.current = null;
+    }
+  };
+
   // A folder the engine named with an id, picked or cloned; the path is for showing and remembering.
   const takePicked = (picked: { folder: string; path: string }): string => {
     rememberFolderId(picked.path, picked.folder);
@@ -546,6 +655,8 @@ export function App() {
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   // What to call this person where they join: the hub takes no nameless member.
   const accountName = useAccountName(invited === null ? null : who);
+  // In a room a person goes by the name colleagues know, and by the computer's only without one.
+  const roomName = organizations.data?.[0]?.me.name || accountName || me?.name || savedName();
   const joinAs = organizations.data?.[0]?.me.name || accountName || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const manages = view?.me.role === "owner" || view?.me.role === "admin";
@@ -554,7 +665,7 @@ export function App() {
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
-  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null; tasks?: true; task?: string; files?: true; file?: string } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
@@ -568,11 +679,16 @@ export function App() {
   // The inbox spans organizations; the open one's events say at once that something came (ADR 0026).
   const inbox = useInbox(who);
   const inboxAt = useChat(chat, (state) => state.inboxAt);
+  // A task may have been offered to this person, or be taken by another.
+  const tasksAt = useChat(chat, (state) => state.tasksAt);
   useEffect(() => {
-    if (inboxAt) inbox.refresh();
-  }, [inboxAt]);
+    if (inboxAt || tasksAt) inbox.refresh();
+  }, [inboxAt, tasksAt]);
   // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
   const [bellOpen, setBellOpen] = useState(false);
+  useOpened("settings", settings !== null);
+  useOpened("search", searching);
+  useOpened("notifications", bellOpen);
   const [bellTab, setBellTab] = useState<BellTab>("work");
   // The side panel: undefined is closed, null shows only the rules for senders.
   const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);
@@ -580,8 +696,11 @@ export function App() {
     setBellTab("work");
     setBellOpen(true);
   };
-  useInboxAlerts(inbox.data, openWork);
+  useInboxAlerts(inbox.data, openWork, (id) => showTaskNow.current(id));
   useRuleRunner(inbox.data, openWork);
+  // The pull requests of the tasks taken on this computer, also of sessions that are not running now.
+  const taskRooms = useMemo(() => (browser ? [] : [...new Set([...hosted, ...sessions].filter((entry) => entry.worktree?.task !== undefined).map((entry) => entry.room))]), [browser, hosted, sessions]);
+  useTaskFollow(taskRooms, (room) => openOwn(room));
   // Mentions and direct messages are heard like the inbox: a sound, and a system alert that opens the chat.
   const pingNames = useRef({ members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] });
   pingNames.current = { members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] };
@@ -625,7 +744,7 @@ export function App() {
     chatAt === null
       ? undefined
       : chatDirect !== undefined
-        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
+        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, goal: null, repos: [], created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
         : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
   // A channel that is not in this organization (archived, or left) would load for ever. One just made may not be in
   // the last answer yet, so the hub is asked once more before the chat closes.
@@ -657,6 +776,61 @@ export function App() {
     }
     chooseOrganization(id);
   };
+  // A task an agent added, from its session: it may be in another organization than the one on screen.
+  const showTask = (id: string) => {
+    void hub().task(id).then(
+      (task) => {
+        if (task.organization_id !== orgId) chooseOrganization(task.organization_id);
+        setSettings(null);
+        setMission(false);
+        setProblem(null);
+        setChatAt({ channel: task.channel_id, topic: null, tasks: true, task: task.id });
+      },
+      (error: unknown) => setProblem(taskProblem(error)),
+    );
+  };
+  const showTaskNow = useRef(showTask);
+  showTaskNow.current = showTask;
+  const openTask = useCallback((id: string) => showTaskNow.current(id), []);
+  // A file named in a chat, on a page or by an agent: any of its versions leads to it (ADR 0062).
+  const showFile = (id: string) => {
+    void hub().file(id).then(
+      ({ file }) => {
+        if (file.organization_id !== orgId) chooseOrganization(file.organization_id);
+        setSettings(null);
+        setMission(false);
+        setProblem(null);
+        setContextFor(null);
+        setChatAt({ channel: file.channel_id, topic: null, files: true, file: file.id });
+      },
+      (error: unknown) => setProblem(fileProblem(error)),
+    );
+  };
+  const showFileNow = useRef(showFile);
+  showFileNow.current = showFile;
+  const versionsAt = useChat(chat, (state) => state.versionsAt);
+  const sharedRooms = organization.data?.rooms;
+  const teamFiles = useMemo<TeamFiles | null>(
+    () => (who === null ? null : { open: (id) => showFileNow.current(id), at: versionsAt, channelOf: (room) => Object.entries(sharedRooms ?? {}).find(([, rooms]) => rooms.some((item) => item.id === room))?.[0] ?? null, taskOf: (room) => (hosted.find((entry) => entry.room === room) ?? sessions.find((entry) => entry.room === room))?.worktree?.task ?? null }),
+    [who, versionsAt, sharedRooms, hosted, sessions],
+  );
+  // What a session's agent was asked to open outside the session (ADR 0064).
+  const showOutside = (place: OutsidePlace, target: string | null, organization: string | null) => {
+    if (place === "settings") return setSettings("general");
+    if (place === "inbox") return openWork();
+    if (target === null) return;
+    if (place === "task") return showTask(target);
+    if (place === "team_file") return showFile(target);
+    if (organization !== null && organization !== orgId) chooseOrganization(organization);
+    setProblem(null);
+    if (place === "context") return setContextFor({ channel: target });
+    setSettings(null);
+    setMission(false);
+    setChatAt({ channel: target, topic: null, ...(place === "tasks" ? { tasks: true as const } : place === "team_files" ? { files: true as const } : {}) });
+  };
+  const showOutsideNow = useRef(showOutside);
+  showOutsideNow.current = showOutside;
+  const openPlace = useCallback((place: OutsidePlace, target: string | null, organization: string | null) => showOutsideNow.current(place, target, organization), []);
   const openedOrg = useRef(false);
   useEffect(() => {
     const first = organizations.data?.[0];
@@ -827,7 +1001,7 @@ export function App() {
   }, [active, hosted, joinedList]);
   const titleOf = (room: string) => {
     const raw = sessions.find((entry) => entry.room === room)?.title ?? "";
-    return !raw || raw.startsWith("(no prompt") ? "New session" : raw;
+    return !raw || raw.startsWith("(no prompt") ? t("New session") : raw;
   };
 
   // In an organization a new session asks who sees it and where; the channel on screen is offered.
@@ -855,7 +1029,11 @@ export function App() {
   };
   // The sessions this computer keeps, shared ones too, and whether it runs each now and can stop it: a terminal's it cannot.
   const here = useMemo(
-    () => new Map<string, boolean>([...sessions.map((session) => [session.room, session.running === true] as const), ...hosted.map((entry) => [entry.room, !entry.external] as const)]),
+    () => {
+      const found = new Map<string, HereSession>(sessions.map((session) => [session.room, { stoppable: session.running === true, asked: session.asked, folder: session.workspace }]));
+      for (const entry of hosted) found.set(entry.room, { folder: entry.folder, ...found.get(entry.room), stoppable: !entry.external });
+      return found;
+    },
     [sessions, hosted],
   );
   const own = useMemo(() => {
@@ -919,6 +1097,15 @@ export function App() {
     const title = listed?.item.title ?? (guest ? joinedTitle(guest) : titleOf(room));
     return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room], visits.finished[room]), go };
   };
+  // Where a task is worked on: this person's own session for it, or a colleague's that they can enter.
+  const ownRoomOf = (task: TeamTask) => lastRoomOf(task.id, [...hosted, ...sessions]);
+  const sessionOfTask = (task: TeamTask) => {
+    if (task.state !== "taken" && task.state !== "review") return null;
+    const own = ownRoomOf(task);
+    const room = task.taken_by === view?.me.account_id ? (own ?? task.room_id) : task.room_id;
+    const target = room == null ? null : roomTarget(room);
+    return target === null ? null : { open: target.go, state: target.state };
+  };
   const [switching, setSwitching] = useState<{ rooms: (SwitchRoom & { go: () => void })[]; picked: number } | null>(null);
   const switchingNow = useRef(switching);
   switchingNow.current = switching;
@@ -950,9 +1137,10 @@ export function App() {
     if (go && was !== null) was.rooms[was.picked]?.go();
   };
   const missionToggle = { open: mission, waiting, onToggle: () => (setMissionChannel(null), setMission((shown) => !shown)) };
+  const openOwn = (room: string) => void open(hosted.find((entry) => entry.room === room)?.folder ?? "", room);
   const openCard = (card: Card) => {
     if (card.kind === "joined") openJoined(card.room);
-    else void open(hosted.find((entry) => entry.room === card.room)?.folder ?? "", card.room);
+    else openOwn(card.room);
   };
   const missionAction = useRef<(action: string, detail?: unknown) => void>(() => undefined);
   missionAction.current = (action, detail) => {
@@ -1021,7 +1209,7 @@ export function App() {
     setProblem(null);
     setSettings(place.kind === "settings" ? place.section : null);
     setMission(place.kind === "mission");
-    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic } : null);
+    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic, ...(place.tasks ? { tasks: true as const } : {}) } : null);
     if (place.kind === "session") setActive(place.room);
     else if (place.kind === "home") setActive(null);
   });
@@ -1160,7 +1348,7 @@ export function App() {
           <TitleActivity
             cards={cards}
             onOpen={openCard}
-            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem }}
+            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem, onTask: openTask, onRoom: openOwn }}
           />
         }
       />
@@ -1349,7 +1537,7 @@ export function App() {
                   setSettings(null);
                 }}
                 onOpenRoom={(link) => {
-                  addJoined(link, me?.name || savedName());
+                  addJoined(link, roomName);
                   openJoined(link.room);
                 }}
                 onRunSetup={() => {
@@ -1402,12 +1590,16 @@ export function App() {
               <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
                   <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
+                  <OpenPlace value={openPlace}>
+                  <OpenTask value={openTask}>
+                  <TeamFilesContext value={teamFiles}>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
                     onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
                     inChannel={sessions.find((item) => item.room === room)?.shared === true}
                     onHandedOver={() => handedOver(entry)}
                     title={titleOf(room)}
+                    asked={sessions.find((item) => item.room === room)?.asked}
                     // `||`: a browser page has no OS user name, and a hello needs one.
                     name={me?.name || "host"}
                     onStop={() => void stop(room)}
@@ -1430,6 +1622,9 @@ export function App() {
                     versions={versions}
                     active={shown}
                   />
+                  </TeamFilesContext>
+                  </OpenTask>
+                  </OpenPlace>
                   </RoomAccounts>
                 </ErrorBoundary>
               </SessionSlot>
@@ -1474,6 +1669,7 @@ export function App() {
           {channelOpen && chat !== null && view !== null && chatAt !== null && chatChannel !== undefined ? (
             <div className="absolute inset-0 z-20 flex flex-col bg-background">
               <ErrorBoundary>
+                <TeamFilesContext value={chatDirect === undefined ? teamFiles : null}>
                 <ChannelChat
                   chat={chat}
                   channel={chatChannel}
@@ -1505,7 +1701,39 @@ export function App() {
                         }
                       : undefined
                   }
+                  tasks={
+                    chatDirect === undefined
+                      ? {
+                          shown: chatAt.tasks === true,
+                          onShow: (shown) => setChatAt({ channel: chatAt.channel, topic: null, ...(shown ? { tasks: true as const } : {}) }),
+                          // Its session reaches a remote with this person's own sign-in: only the app on their computer starts one.
+                          take: shell().kind === "desktop" && !engineMissing ? takeTask : null,
+                          prepare: shell().kind === "desktop" && !engineMissing ? prepareHost : null,
+                          read: shell().kind === "desktop" && !engineMissing ? (task, folder) => readTaskIn(folder, task) : null,
+                          folders: folders.slice(0, 12),
+                          pickFolder,
+                          sessionOf: sessionOfTask,
+                          workOf: ownRoomOf,
+                          onProject: organization.refresh,
+                          open: chatAt.task,
+                          onOpened: () => setChatAt((at) => (at === null ? null : { channel: at.channel, topic: at.topic, ...(at.tasks ? { tasks: true as const } : {}) })),
+                        }
+                      : undefined
+                  }
+                  files={
+                    chatDirect === undefined
+                      ? {
+                          shown: chatAt.files === true,
+                          onShow: (shown) => setChatAt({ channel: chatAt.channel, topic: null, ...(shown ? { files: true as const } : {}) }),
+                          open: chatAt.file ?? null,
+                          onOpen: (file) => setChatAt({ channel: chatAt.channel, topic: null, files: true, ...(file === null ? {} : { file }) }),
+                          onTell: (file) => chat.send(chatAt.channel, null, { body: fileLink(file.id, file.file.name) }),
+                          fix: shell().kind === "desktop" && !engineMissing ? { folders: folders.slice(0, 12), pickFolder, start: fixFile } : null,
+                        }
+                      : undefined
+                  }
                 />
+                </TeamFilesContext>
               </ErrorBoundary>
             </div>
           ) : null}
@@ -1544,6 +1772,7 @@ export function App() {
       ) : null}
       {contextFor !== null && view !== null ? (
         <Suspense fallback={null}>
+        <TeamFilesContext value={teamFiles}>
         <ContextPanel
           organization={{ id: view.organization.id, name: view.organization.name }}
           channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
@@ -1554,6 +1783,7 @@ export function App() {
           nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
           onClose={() => setContextFor(null)}
         />
+        </TeamFilesContext>
         </Suspense>
       ) : null}
       {editingProfile && chat !== null && chatMe !== null ? (
@@ -1733,7 +1963,7 @@ export function App() {
           setJoining(open);
           if (!open) clearShared();
         }}
-        name={me?.name || savedName()}
+        name={roomName}
         initial={shared}
         joinedRooms={joinedList.map((item) => item.room)}
         onJoin={(read, name) => {
@@ -1753,7 +1983,7 @@ export function App() {
       {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
           code={invited}
-          signedIn={setup.account?.linked === true}
+          signedIn={setup.account === null && setup.connecting ? null : linked}
           name={joinAs}
           onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
           onOpen={(id) => {

@@ -13,7 +13,7 @@ vi.mock("~/platform", () => ({
   }),
 }));
 
-const { closeTerminal, onTerminalEvent, openTerminal, pickTerminal, showTerminals, stateOf } = await import("~/session/terminals");
+const { closeTerminal, onTerminalEvent, openTerminal, pickTerminal, stateOf } = await import("~/session/terminals");
 
 const SIZE = { cols: 80, rows: 24 };
 let next = 0;
@@ -63,17 +63,16 @@ describe("the terminals of a session", () => {
     expect(closed).toEqual([one]);
   });
 
-  it("goes to the neighbour when a tab closes, and closes the card with the last one", async () => {
+  it("goes to the neighbour when a tab closes, until none is left", async () => {
     const [one, two, three] = [await add("e"), await add("e"), await add("e")];
-    showTerminals("e", true);
     pickTerminal("e", two);
     closeTerminal("e", two);
     expect(stateOf("e").active).toBe(three);
     closeTerminal("e", three);
-    expect(stateOf("e")).toMatchObject({ active: one, shown: true });
+    expect(stateOf("e")).toMatchObject({ active: one });
     // The session ended: the app closes it, not the person.
     say({ type: "closed", id: one });
-    expect(stateOf("e")).toMatchObject({ active: null, shown: false, list: [] });
+    expect(stateOf("e")).toMatchObject({ active: null, list: [] });
   });
 
   it("follows what runs in each, and only there", async () => {

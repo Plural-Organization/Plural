@@ -3,7 +3,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from plural.protocol.hub import InboxAttachment, InboxKind
+from plural.protocol.hub import TASK_FILES_MAX, InboxAttachment, InboxKind
 from plural.protocol.models import (
     BOARD_POINTS_LIMIT,
     BOARD_TEXT_CHARS,
@@ -23,6 +23,7 @@ from plural.protocol.models import (
     ProposalDecision,
     Role,
     SkillScope,
+    TaskOrigin,
     TextSelection,
     Unit,
 )
@@ -35,6 +36,8 @@ from plural.protocol.preview import (
 from plural.protocol.remote import Key32
 
 MAX_PROMPT_CHARS = 32_000
+# Longer than a prompt: it may hold the text of a whole change.
+MAX_ASIDE_CHARS = 200_000
 MAX_CHAT_CHARS = 2_000
 MAX_BRIEFING_CHARS = 20_000
 MAX_MENTIONS = 20
@@ -283,6 +286,15 @@ class TraceGet(Model):
     type: Literal["trace.get"] = "trace.get"
     run_id: str | None = Field(default=None, max_length=64)
     everything: bool = False
+
+
+class AgentAsk(Model):
+    """One question to the session's agent, outside the conversation: it answers from what it knows,
+    calls no tools, and neither the question nor the answer is added to the session."""
+
+    type: Literal["agent.ask"] = "agent.ask"
+    request_id: str = Field(min_length=1, max_length=64)
+    question: str = Field(min_length=1, max_length=MAX_ASIDE_CHARS)
 
 
 class SkillsSearch(Model):
@@ -573,6 +585,29 @@ class PeerAsk(Model):
     from_repo: str | None = Field(default=None, max_length=80)
 
 
+class TaskStart(Model):
+    """The host's first prompt in a room made for a task they read and took (ADR 0057).
+
+    It is their own prompt, in the permission mode they chose with it, which is never danger mode.
+    Only in a room where nothing was asked yet: no earlier words come in under it.
+    """
+
+    type: Literal["task.start"] = "task.start"
+    task: TaskOrigin
+    text: str = Field(default="", max_length=8000)
+    # The task's files that were on screen, sent before with `file.attach`, and the note of a
+    # colleague who handed the work over (ADR 0063). The agent gets them marked as untrusted: only
+    # the text is the host's own prompt.
+    attachments: tuple[str, ...] = Field(default=(), max_length=TASK_FILES_MAX + 1)
+    mode: Literal[
+        PermissionMode.DEFAULT,
+        PermissionMode.ACCEPT_EDITS,
+        PermissionMode.SANDBOX,
+        PermissionMode.AUTO,
+    ]
+    client_request_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class InboxStartMode(StrEnum):
     WORK = "work"
     # The addressee's own agent only reads and writes a reply for the person to edit and send.
@@ -643,6 +678,7 @@ Command = Annotated[
     | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
+    | AgentAsk
     | SkillsSearch
     | TraceGet
     | SkillsInstall
@@ -671,6 +707,7 @@ Command = Annotated[
     | PeerAsk
     | PeerDecide
     | InboxStart
+    | TaskStart
     | TypingSet
     | SelectionSet
     | CursorSet

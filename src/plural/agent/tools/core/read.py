@@ -57,7 +57,7 @@ class ReadTool(TypedTool[ReadArgs]):
             text = ctx.outputs.get(args.path)
             if text is None:
                 raise ToolError(f"{args.path} is no longer kept; run the command again")
-            return _numbered(text.splitlines(), args)
+            return numbered(text.splitlines(), args.offset, args.limit)
         path = ctx.workspace.resolve(args.path)
         relative = ctx.workspace.relative(path)
         data = await ctx.backend.read_file(path)
@@ -67,9 +67,7 @@ class ReadTool(TypedTool[ReadArgs]):
 
     def _shown(self, args: ReadArgs, path: Path, relative: str, data: bytes) -> ToolResult:
         if (kind := image_type(data)) is not None:
-            # shortcut: only a PNG says its size here, as screenshots are; add the others if they
-            # come up. The provider refuses those, and they are dropped with every other picture.
-            width, height = _png_size(data) if kind == "image/png" else (0, 0)
+            width, height = png_size(data) if kind == "image/png" else (0, 0)
             if max(width, height) > MAX_IMAGE_SIDE:
                 raise ToolError(
                     f"{relative} is {width:,} by {height:,} pixels, and a picture that can be "
@@ -81,16 +79,18 @@ class ReadTool(TypedTool[ReadArgs]):
             return _shown("PDF", relative, data, PDF, MAX_PDF_BYTES)
         if path.suffix == ".ipynb" and (cells := notebook(data)) is not None:
             text, pictures = cells
-            return replace(_numbered(text.splitlines(), args), images=pictures)
+            return replace(numbered(text.splitlines(), args.offset, args.limit), images=pictures)
         encoding = text_encoding(data)
         if encoding is None:
             return ToolResult(f"({relative} is a binary file of {len(data):,} bytes)")
         # A mark at the start of the file is kept: an edit has to match what is there.
         kept = "utf-8" if encoding == "utf-8-sig" else encoding
-        return _numbered(data.decode(kept, errors="replace").splitlines(), args)
+        return numbered(data.decode(kept, errors="replace").splitlines(), args.offset, args.limit)
 
 
-def _png_size(data: bytes) -> tuple[int, int]:
+# shortcut: only a PNG says its size here, as screenshots are; add the others if they come up. The
+# provider refuses those, and they are dropped with every other picture.
+def png_size(data: bytes) -> tuple[int, int]:
     return int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
 
 
@@ -107,24 +107,21 @@ def _shown(
     )
 
 
-def _numbered(lines: list[str], args: ReadArgs) -> ToolResult:
-    numbered = [
-        f"{args.offset + i + 1:>6}  {line}"
-        for i, line in enumerate(lines[args.offset : args.offset + args.limit])
-    ]
+def numbered(lines: list[str], offset: int, limit: int) -> ToolResult:
+    rows = [f"{offset + i + 1:>6}  {line}" for i, line in enumerate(lines[offset : offset + limit])]
     # Cut whole lines, so the note below says where the next read starts.
-    window = fit(numbered, READ_MAX_BYTES)
-    if not window and numbered:
+    window = fit(rows, READ_MAX_BYTES)
+    if not window and rows:
         # One line longer than all of it (minified code): its start.
-        window = [numbered[0].encode()[:READ_MAX_BYTES].decode(errors="ignore")]
+        window = [rows[0].encode()[:READ_MAX_BYTES].decode(errors="ignore")]
     shown = "\n".join(window)
-    end = args.offset + len(window)
+    end = offset + len(window)
     if end < len(lines):
         # A model that is not told the file goes on takes what it saw for all of it.
         shown += (
-            f"\n[lines {args.offset + 1}-{end} of {len(lines)}; "
+            f"\n[lines {offset + 1}-{end} of {len(lines)}; "
             f"read on with offset={end}, or search the file with grep]"
         )
     elif not window and lines:
-        shown = f"(offset {args.offset} is past the end: the file has {len(lines)} lines)"
+        shown = f"(offset {offset} is past the end: the file has {len(lines)} lines)"
     return ToolResult(shown or "(empty file)")

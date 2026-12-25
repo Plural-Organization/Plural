@@ -21,8 +21,10 @@ import {
   type TraceFound,
   type Tone,
 } from "@plural/client";
-import { alertMention, alertNotice, flagTitle } from "../lib/alert";
+import { alertMention, alertNotice, flagTitle, mentionText } from "../lib/alert";
 import { t } from "../i18n";
+import type { Opening } from "~/lib/appPlace";
+import { heard } from "~/i18n/heard";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom, trustKey } from "../lib/saved";
@@ -31,6 +33,8 @@ import { hostDevice, offeredDevice } from "../shell/computers";
 import { entered, joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
+import { RunClock } from "../lib/runClock";
+import { modelFamily } from "../lib/analytics-schema";
 
 // What a closed session view knew, kept for the room so that opening it again (after the host was
 // stopped to make room for another, or the view was remounted) resumes from the last event
@@ -91,6 +95,8 @@ export interface SessionView {
   skillHits: { query: string; hits: SkillHit[] } | null;
   // The last copy of this session the host made, for the host's app to open.
   forked: Forked | null;
+  // What the agent asked to open in this app and has not been opened yet, oldest first.
+  openings: Opening[];
 }
 
 export interface Forked {
@@ -114,6 +120,8 @@ export interface Session extends SessionView {
   send: (command: Command) => void;
   /** Like send, but the caller hears whether the host took it; nothing goes to the feed. */
   request: (command: Command) => Promise<void>;
+  /** Asks the agent outside the conversation, as the host (`agent.ask`); rejects with why there is no answer. */
+  ask: (question: string) => Promise<string>;
   fetchPicture: (attachmentId: string) => void;
   /** A picture this app already has the bytes of (one the person just attached), so the message
    * shows it at once; the session takes over the object URL and frees it when it closes. */
@@ -125,6 +133,8 @@ export interface Session extends SessionView {
   // Presence that may fail quietly: a host from an older release does not know it.
   sendPresence: (command: Command) => boolean;
   notify: (tone: Tone, text: string) => void;
+  /** These were opened, or are not to be any more. */
+  opened: (openings: readonly Opening[]) => void;
   clearInvite: () => void;
   openTrace: (tab?: TraceTab) => void;
   closeTrace: () => void;
@@ -134,13 +144,17 @@ export interface Session extends SessionView {
 
 // How long a change waits for a frame before the listeners hear of it anyway (a hidden window).
 const FLUSH_FALLBACK_MS = 100;
+// The next words of a reply, or of a command's output, are heard of this often: the chat writes them out at its own
+// pace (components/chat/smoothText.ts), so drawing the whole session for every piece would show nothing sooner.
+const WORDS_EVERY_MS = 80;
 
 export class SessionStore {
-  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null, openings: [] };
   private readonly asked = new Set<string>();
   /** The invites this app asked the host for and has not been given yet. */
   private readonly invites = new Set<string>();
   private replied = false;
+  private readonly clock = new RunClock();
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
@@ -196,6 +210,8 @@ export class SessionStore {
     const off = client.onStatus((connection) => {
       if (connection !== "online") {
         this.clearPreviewRequests();
+        // The answer goes to the connection that asked.
+        for (const id of [...this.questions.keys()]) this.answered(id, "", "The connection was lost before the agent answered.");
         // A picture fetch may have been lost with the socket. The feed asks again after the reconnect; that
         // retry is not a duplicate request.
         this.asked.clear();
@@ -210,6 +226,7 @@ export class SessionStore {
             return;
           }
           if (event.type === "session.welcome") {
+            this.clock.welcomed();
             this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
             // A session this computer hosts opens by its own link: its pass would only push out one of a joined session.
@@ -227,28 +244,36 @@ export class SessionStore {
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
-            const who = author ? label(client.projection.state, author) : "someone";
+            const who = author ? label(client.projection.state, author) : t("someone");
             alertMention(who, event.to !== null);
             // A system alert too, so a mention is seen with the window behind others; the sound is alertMention's.
-            notify(event.to !== null ? `${who} wrote to you` : `${who} mentioned you`, event.text.slice(0, 200), undefined, true);
+            notify(mentionText(who, event.to !== null), event.text.slice(0, 200), undefined, true);
           }
           if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
             // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.
-            alertNotice("The host is offered to you");
+            alertNotice(t("The host is offered to you"));
           }
           if (client.projection.me?.role === "host") {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
-              alertNotice(`${label(client.projection.state, event.participant)} joined`);
+              alertNotice(t("{name} joined", { name: label(client.projection.state, event.participant) }));
               track("guest_joined", { people: peopleIn(client.projection) });
             } else if (event.type === "join.requested" || event.type === "approval.requested") {
               // The agent's sound for what waits is useAgentSounds' (state/agentSounds.ts); the tab still says so.
-              flagTitle("A request needs your attention");
+              flagTitle(t("A request needs your attention"));
             } else if (event.type === "access.requested" || event.type === "briefing.requested" || event.type === "proposal.created") {
-              alertNotice("A request needs your attention");
+              alertNotice(t("A request needs your attention"));
             }
+          }
+          if (event.type === "agent.answered") {
+            this.answered(event.request_id, event.text, event.problem ?? null);
+            continue;
           }
           if (event.type === "plugin.asked") {
             this.update({ asks: [...this.view.asks, event] });
+            continue;
+          }
+          if (event.type === "app.asked") {
+            this.update({ openings: [...this.view.openings, { ask: event, at: Date.now() }] });
             continue;
           }
           if (event.type === "trace.found") {
@@ -307,6 +332,12 @@ export class SessionStore {
             this.replied = true;
             if (firstReply(this.link.room)) track("agent_replied");
           }
+          // Counted by the host's app, as the replies are.
+          if (event.type === "run.started") this.clock.begin(event.run_id);
+          if (event.type === "run.ended") {
+            const seconds = this.clock.end(event.run_id);
+            if (client.projection.me?.role === "host") track("agent_run_ended", { result: event.reason, model_family: modelFamily(client.projection.state.agent), people: peopleIn(client.projection), ...(seconds === null ? {} : { seconds }) });
+          }
           if (event.type === "invite.created" && this.invites.delete(event.client_request_id ?? "")) {
             this.update({ invite: { link: event.link, role: event.role, expiresAt: event.expires_at, reusable: event.reusable } });
           }
@@ -315,7 +346,7 @@ export class SessionStore {
           if (event.type === "attachment.added" && note?.kind === "notice") {
             this.update({ feed, attachNotes: { ...this.view.attachNotes, [note.id]: event.attachment.id } });
           } else {
-            this.update({ feed });
+            this.update({ feed }, event.type === "message.delta" || event.type === "tool.output");
           }
         }
       } catch (error) {
@@ -375,6 +406,22 @@ export class SessionStore {
     );
   };
 
+  private readonly questions = new Map<string, { resolve: (text: string) => void; reject: (error: Error) => void }>();
+
+  readonly ask = (question: string): Promise<string> => {
+    const id = crypto.randomUUID();
+    const answer = new Promise<string>((resolve, reject) => this.questions.set(id, { resolve, reject }));
+    this.request({ type: "agent.ask", request_id: id, question }).catch((error: Error) => this.answered(id, "", error.message));
+    return answer;
+  };
+
+  private answered(id: string, text: string, problem: string | null): void {
+    const question = this.questions.get(id);
+    this.questions.delete(id);
+    if (problem === null) question?.resolve(text);
+    else question?.reject(new Error(problem));
+  }
+
   private presence = true;
 
   readonly sendPresence = (command: Command): boolean => {
@@ -431,6 +478,8 @@ export class SessionStore {
 
   readonly notify = (tone: Tone, text: string): void => this.update({ feed: withNotice(this.view.feed, tone, text) });
 
+  readonly opened = (openings: readonly Opening[]): void => this.update({ openings: this.view.openings.filter((opening) => !openings.includes(opening)) });
+
   readonly clearInvite = (): void => this.update({ invite: null });
 
   // The panel opens at once and fills in when the host answers.
@@ -450,23 +499,34 @@ export class SessionStore {
 
   readonly address = (): string | null => this.client?.address ?? null;
 
-  private update(changes: Partial<SessionView>): void {
+  private update(changes: Partial<SessionView>, words = false): void {
     // The view is current at once (callers read it back); only the listeners wait for the next frame.
     this.view = { ...this.view, ...changes };
-    if (this.flushing !== null) return;
-    // A streaming reply sends many events a frame: one render per frame. A hidden window gets no
+    const pending = this.flushing;
+    // Anything but words does not wait for them.
+    if (pending !== null && (words || pending.kind === "frame")) return;
+    if (pending !== null) clearTimeout(pending.timer);
+    const wait = words ? this.flushedAt + WORDS_EVERY_MS - performance.now() : 0;
+    if (wait > 0) {
+      this.flushing = { kind: "words", timer: setTimeout(this.flush, wait) };
+      return;
+    }
+    // Many events can come in one frame: one render per frame. A hidden window gets no
     // frames, so a timer stands in and mission control and the tray still hear of the change.
-    const flush = () => {
-      if (this.flushing === null) return;
-      if (this.flushing.frame !== null) cancelAnimationFrame(this.flushing.frame);
-      clearTimeout(this.flushing.timer);
-      this.flushing = null;
-      this.listeners.forEach((listener) => listener());
-    };
-    this.flushing = { frame: typeof requestAnimationFrame === "function" ? requestAnimationFrame(flush) : null, timer: setTimeout(flush, FLUSH_FALLBACK_MS) };
+    this.flushing = { kind: "frame", frame: typeof requestAnimationFrame === "function" ? requestAnimationFrame(this.flush) : null, timer: setTimeout(this.flush, FLUSH_FALLBACK_MS) };
   }
 
-  private flushing: { frame: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  private readonly flush = (): void => {
+    if (this.flushing === null) return;
+    if (this.flushing.kind === "frame" && this.flushing.frame !== null) cancelAnimationFrame(this.flushing.frame);
+    clearTimeout(this.flushing.timer);
+    this.flushing = null;
+    this.flushedAt = performance.now();
+    this.listeners.forEach((listener) => listener());
+  };
+
+  private flushing: { kind: "words"; timer: ReturnType<typeof setTimeout> } | { kind: "frame"; frame: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  private flushedAt = -WORDS_EVERY_MS;
 
   private fatal = false;
   private viaChannel = false;
@@ -530,7 +590,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
       stop();
     };
   }, [store]);
-  return { ...view, send: store.send, request: store.request, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
+  return { ...view, send: store.send, request: store.request, ask: store.ask, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, opened: store.opened, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.
@@ -560,36 +620,36 @@ export function messageOf(error: unknown): string {
   if (error instanceof CommandRejected) {
     // An older host does not know a newer command and answers with its validation dump.
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
-      return "The host runs an older Plural that does not have this yet. Run the host from a newer version.";
+      return t("The host runs an older Plural that does not have this yet. Run the host from a newer version.");
     }
     const changed = /^(\S+) has changed since it was shown;/.exec(error.error.message);
     if (changed) return t("The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.", { name: changed[1]! });
-    return error.error.message;
+    return heard(error.error.message);
   }
-  return error instanceof Error ? error.message : String(error);
+  return heard(error instanceof Error ? error.message : String(error));
 }
 
 // The host words a refusal for any client, a terminal's line among them.
 function asSentence(text: string): string {
   const trimmed = text.trim();
-  if (trimmed === "") return "The host did not let you in.";
-  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?]$/.test(trimmed) ? "" : "."}`;
+  if (trimmed === "") return t("The host did not let you in.");
+  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?。]$/.test(trimmed) ? "" : "."}`;
 }
 
 function describe(error: CommandRejected, viaTeam: boolean): string {
   // Someone joining through a team holds no invite, and a knock is answered in the host's words: the host says what is really wrong.
-  if (error instanceof JoinRefused) return asSentence(error.error.message);
+  if (error instanceof JoinRefused) return asSentence(heard(error.error.message));
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
-    return error.error.message;
+    return heard(error.error.message);
   }
   switch (error.error.code) {
     case "unauthorized":
-      return "This link no longer works: it expired or the host reset it. Ask the host for a new one.";
+      return t("This link no longer works: it expired or the host reset it. Ask the host for a new one.");
     case "forbidden":
-      return "The host removed you from this room.";
+      return t("The host removed you from this room.");
     case "version_mismatch":
-      return "The host runs a different version of Plural. Update one side and try again.";
+      return t("The host runs a different version of Plural. Update one side and try again.");
     default:
-      return error.error.message;
+      return heard(error.error.message);
   }
 }

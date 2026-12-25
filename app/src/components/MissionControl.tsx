@@ -7,11 +7,17 @@ import { PersonAvatar } from "./hub/people";
 import { OrgFace } from "./OrgRail";
 import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { warningsOf } from "~/lib/approvals";
+import { askedFile } from "~/lib/files";
+import { askedFiles, askedHandover, askedTasks } from "~/lib/taskCalls";
+import { AskedFileCard } from "./hub/files/parts";
+import { AskedFileList, AskedHandoverCard, AskedTaskList } from "./hub/tasks/AgentTasks";
 import { cn } from "~/lib/utils";
 import { useStrayClicks } from "~/session/shownRequest";
 import { useShortcutKeys } from "~/state/shortcuts";
 import { agoPhrase, shell } from "~/platform";
+import { roomActivity } from "./chat/work";
 import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type CardApproval, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
@@ -238,7 +244,7 @@ export function MissionControl({
                       <PersonAvatar profile={undefined} account={room.owner_account_id} name={shared.nameOf(room.owner_account_id)} size={22} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{room.title ?? t("New session")}</span>
-                        <span className="block truncate text-2xs text-muted-foreground">{[shared.nameOf(room.owner_account_id), room.status === "running" || room.status === "waiting" ? room.activity || t("Running") : t(room.status)].filter(Boolean).join(" · ")}</span>
+                        <span className="block truncate text-2xs text-muted-foreground">{[shared.nameOf(room.owner_account_id), room.status === "running" || room.status === "waiting" ? roomActivity(room.activity) || t("Running") : t(room.status)].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className={cn("size-1.5 shrink-0 rounded-full", room.status === "running" || room.status === "waiting" ? "bg-success" : room.status === "offline" ? "bg-muted-foreground/30" : "bg-muted-foreground/60")} />
                     </button>
@@ -430,7 +436,7 @@ function useAnswer() {
     setBusy(true);
     setFailed(null);
     send()
-      .catch((error: unknown) => setFailed(error instanceof Error && error.message.trim() ? t("Could not send: {reason}", { reason: error.message.trim() }) : t("Could not send. Try again.")))
+      .catch((error: unknown) => setFailed(error instanceof Error && error.message.trim() ? t("Could not send: {reason}", { reason: heard(error.message.trim()) }) : t("Could not send. Try again.")))
       .finally(() => setBusy(false));
   };
   return { busy, failed, answer };
@@ -448,16 +454,28 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: CardA
   const { busy, failed, answer } = useAnswer();
   const stray = useStrayClicks();
   // The whole command, never a clipped line: this is what the person allows.
+  const tasks = askedTasks(approval.call);
+  const file = askedFile(approval.call);
+  const files = askedFiles(approval.call);
+  const handover = askedHandover(approval.call);
   const subject = approval.folder ? approval.folder.folder : callText(approval.call).trim();
   return (
     <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
       <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
         <ShieldAlertIcon className="size-3.5" />
-        {approval.folder ? t("Wants to open a folder") : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
+        {approval.folder ? t("Wants to open a folder") : tasks !== null ? (tasks.channel === null ? t("Wants to add tasks to its channel") : t("Wants to add tasks to #{channel}", { channel: tasks.channel })) : file !== null ? (file.file !== null ? t("Wants to send a new version of a team file") : file.channel === null ? t("Wants to send a file to its channel") : t("Wants to send a file to #{channel}", { channel: file.channel })) : handover !== null ? (handover.to === null ? t("Wants to hand a task to whoever takes it first") : t("Wants to hand a task over to {name}", { name: handover.to })) : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
       </p>
       {approval.askedBy !== null ? <p className="text-2xs text-muted-foreground">{t("{who}'s prompt started this run", { who: approval.askedBy })}</p> : null}
-      {subject ? (
+      {tasks !== null ? (
+        <AskedTaskList asked={tasks} />
+      ) : file !== null ? (
+        <AskedFileCard asked={file} onLook={null} />
+      ) : files !== null ? (
+        <AskedFileList asked={files} />
+      ) : handover !== null ? (
+        <AskedHandoverCard asked={handover} />
+      ) : subject ? (
         <pre tabIndex={0} aria-label={t("Full command")} className="max-h-40 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-2xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 outline-none ring-1 ring-foreground/8 focus-visible:ring-2 focus-visible:ring-ring">{subject}</pre>
       ) : null}
       {warningsOf(approval).map((warning) => (

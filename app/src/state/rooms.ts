@@ -1,8 +1,8 @@
 // The rooms this computer hosts and the sessions it keeps, as the screens know them, asked of the daemon through
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
-import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom } from "@plural/client";
-import { daemon, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
+import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type SessionWorktree, type StartedRoom, type TaskWork, type TeamTask } from "@plural/client";
+import { daemon, reason, shell, type Hosted, type SavedSession, type Worktree } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
@@ -30,7 +30,7 @@ function toWorktree(found: SessionWorktree | undefined): { worktree?: Worktree }
   if (found === undefined) return {};
   const repo = found.repo.path ?? found.repo.name;
   ids.set(repo, found.repo.id);
-  return { worktree: { branch: found.branch, base: found.base, repo } };
+  return { worktree: { branch: found.branch, base: found.base, repo, ...(found.task === undefined ? {} : { task: found.task }) } };
 }
 
 /** The folder a session is listed under: its own, or for one in a worktree the repository's. */
@@ -82,6 +82,7 @@ function toSession(row: Row): SavedSession {
   return {
     room: row.room,
     title: row.title,
+    ...(row.asked ? { asked: row.asked } : {}),
     // The daemon's own name for the folder (symlinks resolved) when it is there, so a session and a room in it agree.
     // A page is told no path (ADR 0022): there the folder's name stands for it, as in a room it hosts.
     workspace: row.project?.path ?? row.workspace ?? row.project?.name ?? null,
@@ -148,6 +149,23 @@ export const requireSharing = (): Promise<void> => daemon().requireSharing();
 /** Whether this computer's host can limit who sees a room, and keep a private one under an organization. */
 export const takesAudience = async (): Promise<boolean> => (await daemon().status())?.audience === true;
 
+async function folderId(folder: string): Promise<string> {
+  // A remembered session names a folder the engine has not named yet: its list does.
+  if (!ids.has(folder)) await listSessions();
+  const id = ids.get(folder);
+  if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
+  return id;
+}
+
+/** Takes a team's task as it was read, and starts its room in a worktree of the clone in `folder` (ADR 0057, 0058). */
+export async function takeTaskIn(folder: string, task: TeamTask, over = false): Promise<{ room: Hosted; task: TeamTask }> {
+  const taken = await daemon().takeTask(task.id, { folder: await folderId(folder), textVersion: task.text_version, relayOnRequest: true, over });
+  return { room: toHosted(taken, folder), task: taken.task };
+}
+
+/** Fetches a colleague's work into the clone in `folder`, to be read (ADR 0060). */
+export const readTaskIn = async (folder: string, task: TeamTask): Promise<TaskWork> => daemon().taskWork(task.id, await folderId(folder));
+
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
@@ -163,10 +181,7 @@ export async function startRoom(folder: string, resume: string | null, local = f
     const options = { ...(channel === undefined ? {} : { channel }), ...kept, relayOnRequest };
     return toHosted(await (isForeign(resume) ? daemon().openImport(resume, options) : daemon().resumeSession(resume, options)), folder);
   }
-  // A remembered session names a folder the engine has not named yet: its list does.
-  if (!ids.has(folder)) await listSessions();
-  const id = ids.get(folder);
-  if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
+  const id = await folderId(folder);
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
 }
 
@@ -224,7 +239,7 @@ async function endRooms(rooms: readonly Hosted[]): Promise<void> {
  * never stopped behind their back. `ask` names the sessions that would end and answers yes or no; a no
  * starts nothing and returns null. The engine has no place until they have ended, so they end first.
  */
-export async function startMakingRoom(hosted: readonly Hosted[], keep: string | null, ask: (ending: Hosted[]) => Promise<boolean>, begin: () => Promise<Hosted>): Promise<Hosted | null> {
+export async function startMakingRoom<T = Hosted>(hosted: readonly Hosted[], keep: string | null, ask: (ending: Hosted[]) => Promise<boolean>, begin: () => Promise<T>): Promise<T | null> {
   const ending = roomsToEnd(hosted, keep);
   if (ending.length > 0) {
     if (!(await ask(ending))) return null;
@@ -250,6 +265,6 @@ export async function setRoomAgent(room: string, catalog: Catalog, preset: Prese
     });
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof DaemonError ? error.message : String(error) };
+    return { ok: false, error: reason(error) };
   }
 }

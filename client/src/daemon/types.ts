@@ -1,3 +1,5 @@
+import type { TaskWatch, TaskWatchHook, TeamTask } from "../protocol/hub";
+
 export interface DaemonStatus {
   version: string;
   linked: boolean;
@@ -15,6 +17,108 @@ export interface SessionWorktree {
   base: string;
   /** The repository folder it was cut from: the session is listed with that folder's others. */
   repo: DaemonProject;
+  /** The team's task it was made for; `base` is then the remote's branch. */
+  task?: string;
+}
+
+/** Taking a team's task: the clone to work in, and the version of the text that was read. */
+export interface TakeOptions {
+  folder: string;
+  textVersion: number;
+  /** An admin takes it from who has it. */
+  over?: boolean;
+  agent?: AgentChoice;
+  relayOnRequest?: boolean;
+}
+
+/** The room a taken task got, on a branch of its own. Its first prompt is still to be sent: `taskStart`. */
+export interface TakenTask extends StartedRoom {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The branch holds work somebody pushed for this task before. */
+  continued: boolean;
+}
+
+/** Events that now suggest tasks. `hook` is there when this person's `gh` could not tell GitHub: `page` is where to add it by hand. */
+export interface WatchedEvents {
+  watch: TaskWatch;
+  hook: (TaskWatchHook & { page: string }) | null;
+}
+
+/** What sending a session's task for review would push. Looking at it sends nothing. */
+export interface OutgoingTask {
+  task: TeamTask;
+  branch: string;
+  base: string;
+  /** The base as git names it in the session's folder, such as `origin/main`. */
+  upstream: string;
+  /** The subjects of the commits, oldest first; with a pull request, those it does not have yet. */
+  commits: string[];
+  /** Files that are committed first. */
+  uncommitted: string[];
+  /** Names that list; sending says which one was seen, and no other files are committed. */
+  files: string;
+  /** Whether a pull request can be opened from here, or only its page offered. */
+  opens: boolean;
+}
+
+/** A task that was sent for review. */
+export interface SentTask {
+  task: TeamTask;
+  pull_request: string | null;
+  /** The page to open the pull request on by hand; null for a repository that is not on GitHub. */
+  page: string | null;
+}
+
+/** The work on a colleague's task, fetched to be read: the clone it is in, and the commits it is between. */
+export interface TaskWork {
+  path: string;
+  base: string;
+  head: string;
+}
+
+/** What is said about a line of a change; `old` is one that was removed. */
+export interface LineRemark {
+  path: string;
+  line: number;
+  old: boolean;
+  text: string;
+}
+
+/** What a reviewer wrote on a pull request and nobody resolved. Written by others: show it as text. */
+export interface PullRemark {
+  id: string;
+  author: string;
+  text: string;
+  url: string;
+  path: string | null;
+  line: number | null;
+}
+
+export interface FailedCheck {
+  name: string;
+  url: string | null;
+}
+
+/** How the pull request of a session's task stands on GitHub. */
+export interface PullStanding {
+  url: string;
+  number: number;
+  state: "open" | "closed" | "merged";
+  head: string;
+  /** `failed` only once nothing runs any more. */
+  checks: "none" | "running" | "failed" | "passed";
+  failed: FailedCheck[];
+  remarks: PullRemark[];
+  task: TeamTask;
+  /** The session's folder holds what was pushed and nothing else. */
+  as_pushed: boolean;
+}
+
+export interface CheckFailure extends FailedCheck {
+  /** The end of its log; null for a check that keeps it elsewhere. */
+  output: string | null;
 }
 
 /** A text file of the folder a session works in. */
@@ -31,8 +135,14 @@ export interface SessionFile {
 export interface WorktreeStanding {
   branch: string;
   base: string;
+  /** The base as git looks it up in the session's folder: a full ref, or a commit. An older daemon leaves it out. */
+  base_ref?: string;
   /** Commits on its branch that the base does not have. */
   ahead: number;
+  /** Set for the work on a team's task: it goes to the others for review and is not merged here (ADR 0058). */
+  task?: string;
+  /** All of that is on the task's branch on the remote already; left out for a session with no task. */
+  sent?: boolean;
   /** Changes that are not committed yet. */
   dirty: boolean;
   /** Its folder is no longer there. */
@@ -114,6 +224,8 @@ export interface ForeignSession {
 export interface SavedSession {
   room: string;
   title: string;
+  /** The first prompt in one line, which the title may say shorter; an older daemon leaves it out. */
+  asked?: string;
   /** The folder's name only; the whole path is in `workspace` for the app on this computer. */
   folder: string | null;
   /** False when the folder it worked in is gone, so it cannot be continued here. */

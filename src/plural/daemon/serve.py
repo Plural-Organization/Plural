@@ -6,6 +6,7 @@ import contextlib
 import socket
 from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
+from typing import Final
 
 import structlog
 import uvicorn
@@ -15,6 +16,10 @@ from plural.daemon.channel import LOCAL, WEB, Channel, Guarded
 from plural.daemon.local import DOOR_HEADER, Door, LocalSocketError, listen, release
 
 log = structlog.get_logger(__name__)
+
+# How long a daemon that ends lets answers in progress finish. The app keeps calls open that wait
+# up to half a minute for news, and an update would stand still for as long.
+LAST_ANSWERS_S: Final = 2
 
 
 class _Port(uvicorn.Server):
@@ -61,6 +66,7 @@ class DaemonServer:
                 port=port,
                 log_level=log_level,
                 proxy_headers=False,
+                timeout_graceful_shutdown=LAST_ANSWERS_S,
             ),
             self._stop_socket,
         )
@@ -107,7 +113,11 @@ class DaemonServer:
                     local = Guarded(local, DOOR_HEADER, self._door.secret)
                 self._local = _Socket(
                     uvicorn.Config(
-                        local, log_level=self._level, lifespan="off", proxy_headers=False
+                        local,
+                        log_level=self._level,
+                        lifespan="off",
+                        proxy_headers=False,
+                        timeout_graceful_shutdown=LAST_ANSWERS_S,
                     )
                 )
                 self._local_task = asyncio.create_task(self._local.serve(sockets=[self._door.sock]))

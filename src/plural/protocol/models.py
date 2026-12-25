@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Final, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -178,6 +178,18 @@ class Provenance(Model):
     handoff: bool = False
     # Another guest's prompt joined the run: no one guest's trust covers it any more.
     mixed: bool = False
+
+
+class TaskOrigin(Model):
+    """The task of a team that a prompt came from (ADR 0057). Who took it is the prompt's author;
+    this says whose words they are."""
+
+    id: str = Field(min_length=1, max_length=64)
+    number: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=200)
+    text_version: int = Field(ge=1)
+    author_name: str = Field(min_length=1, max_length=80)
+    written_by: Literal["person", "agent"] = "person"
 
 
 class Usage(Model):
@@ -568,6 +580,32 @@ class BoardView(Model):
     strokes: tuple[BoardStroke, ...] = ()
 
 
+class AppPlace(StrEnum):
+    """A part of the app the agent opens for the host (ADR 0064)."""
+
+    TERMINAL = "terminal"
+    PREVIEW = "preview"
+    BOARD = "board"
+    CHANGES = "changes"
+    CHAPTERS = "chapters"
+    REVIEW = "review"
+    TRACE = "trace"
+    PEOPLE = "people"
+    INVITE = "invite"
+    CONNECTORS = "connectors"
+    SKILLS = "skills"
+    RULES = "rules"
+    FILE = "file"
+    TASK = "task"
+    TASKS = "tasks"
+    TEAM_FILE = "team_file"
+    TEAM_FILES = "team_files"
+    CONTEXT = "context"
+    CHAT = "chat"
+    INBOX = "inbox"
+    SETTINGS = "settings"
+
+
 class CursorSurface(StrEnum):
     BOARD = "board"
     # A site the agent wrote, shown in the canvas: x runs across its width and y down the page, both
@@ -780,6 +818,8 @@ class SessionState(Model):
     )
     briefings_imported: tuple[BriefingImportView, ...] = ()
     participants: dict[str, Participant] = Field(default_factory=dict[str, Participant])
+    # The names of who was put out, by id: what they wrote stays, also in a branch of the session.
+    departed: dict[str, str] = Field(default_factory=dict[str, str])
     proposals: dict[str, ProposalView] = Field(default_factory=dict[str, ProposalView])
     approvals: dict[str, ApprovalView] = Field(default_factory=dict[str, ApprovalView])
     questions: dict[str, QuestionView] = Field(default_factory=dict[str, QuestionView])

@@ -23,9 +23,9 @@ The host decides what the agent may do.
 - The **permission mode** (ask before changes, accept edits, plan mode, auto mode, danger mode) sets what the agent does without asking. Only the host changes it.
 - Anything outside it waits for the host: allow once, allow for the session, reject, or block. Each request shows the tool and its target, and long ones must be opened in the session before they can be allowed, including from the menu bar.
 - An approval to open a folder outside the project grants read access only.
-- **Rules** in session details list what is allowed and refused without asking, and the host can remove them.
+- **Rules**, under Agent in the panel beside the chat, list what is allowed and refused without asking, and the host can remove them.
 - Guests cannot answer approvals. A guest's prompt can be held for the host's review, and a new guest can be made to knock before joining.
-- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy in the Crew tab: ask me, allow, or off.
+- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy under Agent, Helpers: ask me, allow, or off.
 
 ## The window
 
@@ -35,6 +35,7 @@ The `BrowserWindow` runs with `contextIsolation: true`, `sandbox: true` and `nod
 - **Opening links.** `plural:open-url` opens only `https://` addresses on `t.me`, `plrl.host`, `docs.plrl.host`, `github.com` and `skills.sh`.
 - **`plural://` links.** Only the installed app takes the scheme, never a development build. A link is read only for `#join=` (a session) or `#org=` (an organization's invite), at most 4096 characters, and fills in the join form or shows the invite: nothing joins until the person presses Join. A session link is read like a pasted one, so a room behind another relay is still refused.
 - **Revealing folders.** `plural:reveal` and `plural:open-in-editor` take a room, not a path: the daemon says which folder that room works in, and only that folder (or a file inside it) is shown in Finder, without opening anything in it, or opened in an editor.
+- **Files the chat names.** The host can open a file the chat names also from outside the session's folder, to read. The daemon reads it for the apps on this computer only, nothing of it goes to the room, and what is protected (`.env`, `~/.ssh`, keychains) stays closed. It cannot be changed from there. A file that is not text opens in the program the computer has for it when it is a document, a picture, a sound or a video (`plural:open-file`, `electron/documents.ts`); anything else, such as a script, an app or an archive, is only shown in its folder.
 - **Deleting a session** accepts only a room id of the exact form `r_` plus 26 characters.
 - **The clipboard** is read only when the join dialog opens, to offer a link you just copied, and at most 4096 characters.
 - **Content Security Policy.** The built page allows scripts from the app itself only (`script-src 'self'`, no inline script), frames from `http:` and `https:` only, no plugins (`object-src 'none'`), and no `<base>` (`base-uri 'none'`). A `javascript:` address therefore cannot run with access to `window.plural`.

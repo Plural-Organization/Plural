@@ -45,6 +45,14 @@ def give_back_library_path() -> None:
         os.environ["LD_LIBRARY_PATH"] = before
 
 
+def let_go_of_the_apps_files() -> None:
+    """On Linux a program the desktop app starts gets the app's open files and connections too.
+    The daemon outlives the app: it would hold the files of an app that was updated or removed, and
+    keep the window of one that crashed on the screen."""
+    if sys.platform == "linux" and sys.argv[1:2] == ["daemon"]:
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+
+
 def trust_bundled_certificates() -> None:
     import certifi
 
@@ -128,6 +136,7 @@ if __name__ == "__main__":
 
         main()
         raise SystemExit(0)
+    let_go_of_the_apps_files()
     give_back_library_path()
     trust_bundled_certificates()
     use_bundled_monty()

@@ -34,6 +34,12 @@ from plural.security.paths import real_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
 
+# Nobody said no, so the agent may go on, but asking again would only make it wait again.
+UNANSWERED: Final = (
+    "nobody answered this request in time, so it was not done. Nobody refused it either. Do not "
+    "ask for it again now: go on without it if you can, and say plainly what was left undone"
+)
+
 OUTSIDE: Final = (
     "It would run outside the sandbox: with the network, and with all your account can reach."
 )
@@ -68,6 +74,8 @@ class HostPolicyGate:
         self._clock = clock
         self._timeout = timedelta(seconds=timeout_s)
         self._rejections = RejectionLedger(rejection_limit)
+        # The calls that wait only because the rules asked, by approval.
+        self._asking: dict[str, tuple[ToolInvocation, Provenance]] = {}
 
     @property
     def policy(self) -> Policy:
@@ -81,6 +89,14 @@ class HostPolicyGate:
 
     def use_trusted(self, trusted: frozenset[str]) -> None:
         self._policy = self._policy.with_trusted(trusted)
+
+    def settled(self) -> tuple[str, ...]:
+        """The approvals that still wait though the policy, changed since, now allows them."""
+        return tuple(
+            approval_id
+            for approval_id, (invocation, provenance) in self._asking.items()
+            if evaluate(self._policy, invocation, provenance).action is PolicyAction.ALLOW
+        )
 
     def begin_run(self) -> None:
         self._rejections.reset()
@@ -113,6 +129,8 @@ class HostPolicyGate:
             return FolderResult(True, True, "the host opened the folder for reading and writing")
         if answer is ApprovalDecision.READ:
             return FolderResult(True, False, "the host opened the folder for reading only")
+        if answer is None:
+            return FolderResult(False, False, f"{folder} stays closed: {UNANSWERED}")
         return FolderResult(False, False, f"the host did not open {folder}. {FINAL}")
 
     async def check(
@@ -186,11 +204,16 @@ class HostPolicyGate:
             ),
         )
         waiter = self._registry.open(approval.id)
+        if verdict is None:
+            self._asking[approval.id] = (invocation, provenance)
         self._inbox.put(ApprovalNeeded(approval))
         try:
             answer = await waiter
         finally:
+            self._asking.pop(approval.id, None)
             self._registry.discard(approval.id)
+        if answer is None:
+            return GateResult(allowed=False, reason=UNANSWERED, asked=True)
         if answer is ApprovalDecision.REJECT:
             self._rejections.record(invocation)
             return GateResult(allowed=False, reason=f"rejected by the host. {FINAL}", asked=True)

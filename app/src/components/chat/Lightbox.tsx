@@ -4,7 +4,7 @@ import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ExternalLinkIcon, XIco
 import { useState } from "react";
 import { t } from "~/i18n";
 import { isMacPlatform } from "~/lib/utils";
-import { shell } from "~/platform";
+import { reason, shell } from "~/platform";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -45,7 +45,7 @@ export function Lightbox({ state, onIndex, onClose }: { state: LightboxState | n
         if (saved !== null) setNote(t("Saved to {path}", { path: saved }));
       }
     } catch (error) {
-      setNote(error instanceof Error ? error.message : String(error));
+      setNote(reason(error));
     } finally {
       setBusy(null);
     }

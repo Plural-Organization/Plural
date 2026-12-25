@@ -35,6 +35,7 @@ from plural.protocol.hub import (
     ConversationCreate,
     ConversationEvent,
     ConversationPage,
+    FileEvent,
     Ground,
     HubEvent,
     HubEventPage,
@@ -57,6 +58,7 @@ from plural.protocol.hub import (
     ReactionToggle,
     RemovedEvent,
     RoomRequestEvent,
+    TaskEvent,
     Topic,
     TopicCreate,
     TopicEvent,
@@ -107,6 +109,10 @@ def _subject(event: HubEvent) -> tuple[str, str] | None:
             return event.kind, event.consent.id
         case InboxEvent():
             return event.kind, event.item.id
+        case TaskEvent():
+            return event.kind, event.task.id
+        case FileEvent():
+            return event.kind, event.file.id
         case RemovedEvent():
             return event.kind, event.id
         case TypingEvent():
@@ -446,14 +452,21 @@ class Chat:
         return self.hub._json(attachment, 201)
 
     def opened(self, attachment_id: str) -> bool:
-        """Whether a message sent the file or a page shows it; until then it is its uploader's."""
-        return attachment_id in self.sent_files or self.hub.context.shows(attachment_id)
+        """Whether a message sent the file, a page shows it, a task has it or it is in the
+        channel's files; until then it is its uploader's."""
+        return (
+            attachment_id in self.sent_files
+            or self.hub.context.shows(attachment_id)
+            or self.hub.tasks.holds(attachment_id)
+            or self.hub.files.holds(attachment_id)
+        )
 
     def release(self, files: Iterable[str]) -> None:
-        """Forget what a deleted message or page had, except what another page or message has."""
+        """Forget what a deleted message, page or task had, except what another of them has."""
         for name in files:
             if not self.opened(name):
                 self.files.pop(name, None)
+                self.hub.files.forget(name)
 
     async def attachment(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -463,6 +476,8 @@ class Chat:
         self._channel(found[0].channel_id, account)
         if found[2] != account and not self.opened(found[0].id):
             raise self._error(404, "not_found", "attachment not found")
+        if request.query_params.get("latest") == "1":
+            found = self.files[self.hub.files.latest(found[0].id)]
         return self.hub._json(
             AttachmentData(
                 id=found[0].id, mime=found[0].mime, data=base64.b64encode(found[1]).decode()

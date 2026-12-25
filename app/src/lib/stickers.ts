@@ -39,9 +39,9 @@ export function stickerOf(text: string): Sticker | null {
   return STICKERS.find((sticker) => sticker.id === id) ?? null;
 }
 
-/** A message's text where only words fit (a reply, a notice, a title): a sticker is its word. */
+/** A message's text where only words fit (a reply, a notice, a title): a sticker is its word, a link to a file its name. */
 export function wordsOf(text: string): string {
-  return stickerOf(text)?.word ?? text;
+  return stickerOf(text)?.word ?? text.replace(/\[([^\]\n]+)\]\(plural-attachment:[A-Za-z0-9_-]+\)/g, "$1");
 }
 
 /** How wide the halo is, in cells. */

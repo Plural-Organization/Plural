@@ -7,6 +7,8 @@ export type Preset = AgentProvider;
 export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
+import { trackTeam } from "~/lib/analytics";
 import { clientFor } from "~/lib/client-info";
 import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
@@ -18,11 +20,15 @@ export interface Worktree {
   base: string;
   /** The repository folder it was cut from: the session is listed there, not under its own folder. */
   repo: string;
+  /** The team's task it was made for (ADR 0058). */
+  task?: string;
 }
 
 export interface SavedSession {
   room: string;
   title: string;
+  /** The first prompt in one line; an older engine does not say. */
+  asked?: string;
   workspace: string | null;
   host_name: string | null;
   created_at: string;
@@ -155,6 +161,19 @@ export interface CommitDetail extends Commit {
   files: ChangedFile[];
 }
 
+/** One file of a session's work, with its whole change since the work began. */
+export interface WorkFile extends ChangedFile {
+  text: string;
+  /** `text` ends early, or was not read: it is too long. */
+  cut: boolean;
+}
+
+export interface Work {
+  /** The commit it is compared with. */
+  since: string;
+  files: WorkFile[];
+}
+
 export interface Stash {
   sha: string;
   subject: string;
@@ -248,6 +267,10 @@ export interface PluralDesktop {
   gitCommitDetail(room: string, repo: string, sha: string): Promise<CommitDetail>;
   gitCommitDiff(room: string, repo: string, sha: string, path: string, from: string | null): Promise<FileDiff>;
   /** As the last commit has the file, or as it was before a commit. */
+  /** All the session did since `base` (a full ref or a commit; null is the last commit), committed or not. */
+  gitWork(room: string, repo: string, base: string | null): Promise<Work>;
+  /** A colleague's work between two commits, once `taskWork` fetched it. */
+  gitBetween(base: string, head: string): Promise<Work>;
   gitBlame(room: string, repo: string, path: string, before: string | null): Promise<Blame>;
   gitStashes(room: string, repo: string): Promise<Stash[]>;
   /** Puts every change aside, new files too. */
@@ -270,6 +293,8 @@ export interface PluralDesktop {
   paste(): Promise<string>;
   /** Shows the folder of a room hosted here in Finder. */
   reveal(room: string): Promise<string>;
+  /** Opens a file a session's chat names that is not text in the program this computer has for it, or shows it in its folder; "" when it did. */
+  openFile(room: string, path: string): Promise<string>;
   /** The code editors installed on this computer. */
   editors(): Promise<{ id: string; name: string; icon?: string | null }[]>;
   /** Opens the folder of a room hosted here, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */
@@ -340,6 +365,8 @@ export type TerminalOpened = { ok: true; terminal: TerminalInfo } | { ok: false;
 
 export interface AnalyticsStatus {
   consent: "unknown" | "granted" | "denied";
+  /** The yes was given before the notice asked about more: only what it covered is sent until it is asked again. */
+  outdated: boolean;
   active: boolean;
   heardFrom: string | null;
 }
@@ -416,14 +443,20 @@ export function clientInfo(): ClientInfo {
 
 /** The daemon's calls, the same everywhere: through the main process in the app, over loopback in a browser. */
 export function daemon(): Daemon {
-  return createDaemon(forwardTransport((request) => shell().daemon(request)));
+  return createDaemon(
+    forwardTransport(async (request) => {
+      const reply = await shell().daemon(request);
+      trackTeam(request, reply.status);
+      return reply;
+    }),
+  );
 }
 
-/** Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */
+/** What went wrong, in the app's language where it is known. Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */
 export function reason(error: unknown): string {
-  if (error instanceof DaemonError) return daemonMessage(error);
+  if (error instanceof DaemonError) return heard(daemonMessage(error));
   const text = error instanceof Error ? error.message : String(error);
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  return heard(text.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
 }
 
 export function folderName(path: string): string {

@@ -23,6 +23,13 @@ test("another session starts in the repository the list named, in a worktree whe
   expect(startCall).toHaveBeenLastCalledWith("f_shop", "", { relayOnRequest: true, worktree: true });
 });
 
+test("a task's work that is on its branch already is said to be sent", () => {
+  const at = { branch: "plural/t1", base: "main", ahead: 2, dirty: false, gone: false, task: "tsk_1" };
+  expect(standingText({ ...at, sent: true })).toBe("All of it is sent for review");
+  expect(standingText({ ...at, sent: true }, false)).toBe("All of it is pushed");
+  expect(standingText({ ...at, sent: false })).toBe("2 commits ahead of main");
+});
+
 test("what there is to merge is said in words", () => {
   const at = (ahead: number, dirty: boolean, gone = false) => standingText({ branch: "plural/x", base: "main", ahead, dirty, gone });
   expect(at(0, false)).toBe("From main. Nothing to merge yet");

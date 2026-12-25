@@ -339,6 +339,15 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             status, refused = await daemon.local("GET", f"{context}?status=deleted")
             assert (status, refused["error"]["code"]) == (400, "bad_request")
 
+            # Tasks go through, one list at a time.
+            tasks = f"/v1/hub/channels/{channel['id']}/tasks"
+            once = {"Idempotency-Key": "add-one-task"}
+            status, task = await daemon.local("POST", tasks, {"title": "Mail"}, headers=once)
+            assert (status, task["title"]) == (200, "Mail"), task
+            status, page = await daemon.local("GET", f"{tasks}?list=later&mine=1&limit=5")
+            assert [item["id"] for item in page["items"]] == [task["id"]], page
+            assert (await daemon.local("GET", f"{tasks}?list=all"))[0] == 400
+
             billing = f"/v1/hub/orgs/{org}/billing"
             status, plan = await daemon.local("GET", billing)
             assert (status, plan["available"]) == (200, False)
@@ -527,6 +536,7 @@ async def test_a_session_in_a_worktree_is_listed_with_its_repository_merged_and_
         assert (await daemon.local("GET", path))[1] == {
             "branch": listed["worktree"]["branch"],
             "base": "main",
+            "base_ref": "refs/heads/main",
             "ahead": 0,
             "dirty": False,
             "gone": False,

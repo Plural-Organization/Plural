@@ -74,6 +74,32 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "messages/{id}"),
     ("DELETE", "messages/{id}"),
     ("POST", "messages/{id}/reactions"),
+    # Tasks of a channel (ADR 0057). One that needs a session is taken at `/v1/tasks/{id}/take`.
+    ("GET", "channels/{id}/tasks"),
+    ("POST", "channels/{id}/tasks"),
+    ("GET", "tasks/inbox"),
+    ("GET", "tasks/{id}"),
+    ("PATCH", "tasks/{id}"),
+    ("PATCH", "tasks/{id}/links"),
+    ("POST", "tasks/{id}/actions"),
+    ("GET", "tasks/{id}/story"),
+    ("PUT", "tasks/{id}/story"),
+    ("POST", "tasks/{id}/files"),
+    ("DELETE", "tasks/{id}/files/{id}"),
+    # The files of a channel (ADR 0062).
+    ("GET", "channels/{id}/files"),
+    ("POST", "channels/{id}/files"),
+    ("GET", "files/{id}"),
+    ("DELETE", "files/{id}"),
+    ("POST", "files/{id}/versions"),
+    ("POST", "files/{id}/notes"),
+    ("PATCH", "files/{id}/notes/{id}"),
+    ("DELETE", "files/{id}/notes/{id}"),
+    # Which events suggest tasks (ADR 0061). The app sets one at `/v1/channels/{id}/watches`, where
+    # GitHub is told of it too.
+    ("GET", "channels/{id}/watches"),
+    ("PUT", "channels/{id}/watches"),
+    ("DELETE", "watches/{id}"),
     # Direct messages (plan stage 2): their chat uses the channel routes with their id.
     ("GET", "orgs/{id}/conversations"),
     ("POST", "orgs/{id}/conversations"),
@@ -123,6 +149,12 @@ QUERY = {
     "before": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
     "status": re.compile(r"active|proposed|archived"),
     "channel": re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}"),
+    "list": re.compile(r"now|later|done|archived"),
+    "mine": re.compile(r"1"),
+    "latest": re.compile(r"1"),
+    "made_by": re.compile(r"person|agent"),
+    "repo": re.compile(r"[a-z0-9._~:/-]{1,300}"),
+    "limit": re.compile(r"[0-9]{1,3}"),
     "q": re.compile(r"[^\x00-\x1f\x7f]{1,400}"),
 }
 # The hub holds the event stream open for up to 30 seconds; its forward waits a little longer.

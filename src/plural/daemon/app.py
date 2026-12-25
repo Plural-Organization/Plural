@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
@@ -25,10 +26,12 @@ from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.github import GitHub
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
+from plural.daemon.pulls import LineRemark
 from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
 from plural.daemon.remote.store import RemoteStore, RemoteStoreError
 from plural.daemon.rooms import Rooms
+from plural.daemon.tasks import TaskDesk
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
@@ -37,7 +40,7 @@ from plural.host.hub import HubClient
 from plural.host.system import computer_user
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
-from plural.protocol.hub import RoomVisibility
+from plural.protocol.hub import RoomVisibility, TaskWatchPut
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.replay import ReplayGuard
@@ -103,6 +106,45 @@ class StartRoom(Placed, RelayUse):
         if self.local and self.channel is not None:
             raise ValueError("a room that stays here is not shared")
         return self
+
+
+TASK_ID = re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}")
+
+
+class TakeTask(RelayUse):
+    folder: str  # the person's clone of the task's repository
+    # The version of the task's text they read.
+    text_version: int = Field(ge=1)
+    agent: Choice | None = None
+    # An admin takes it from who has it.
+    over: bool = False
+
+
+class ReadChange(BaseModel):
+    folder: str  # the person's clone of the task's repository
+
+
+class GiveRemarks(BaseModel):
+    # The commit they read.
+    head: str = Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+    remarks: tuple[LineRemark, ...] = Field(min_length=1, max_length=50)
+
+
+class SendForReview(BaseModel):
+    # The pull request's words, as the person saw them.
+    title: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    text: str = Field(default="", max_length=20_000)
+    # Which list of uncommitted files they saw: those go along, and no others.
+    files: str = Field(max_length=64)
+
+
+class HandOver(BaseModel):
+    # What is done and what is left, as the person saw it.
+    note: str = Field(default="", max_length=8_000)
+    # A colleague's account; null is whoever takes it first.
+    to_account: str | None = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # As for `SendForReview`.
+    files: str = Field(max_length=64)
 
 
 class BridgeSave(BaseModel):
@@ -191,6 +233,7 @@ class Daemon:
         self._key = key
         self._folders = folders
         self._github = github
+        self._tasks = TaskDesk(accounts, operations, github)
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
@@ -320,6 +363,56 @@ class Daemon:
             worktree=body.worktree,
         )
         return JSONResponse(room, 201)
+
+    async def take_task(self, request: Request) -> Response:
+        """Takes a task of a team and starts a session for it. It reaches a remote with the
+        person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        task = _hub_id(request, "task")
+        body = await _body(request, TakeTask)
+        folder = self._folders.get(body.folder)
+        if folder is None:
+            raise Problem(400, "unknown_folder", "choose the folder again")
+        started = await self._tasks.take(
+            task,
+            body.text_version,
+            folder,
+            name=self.person(request),
+            choice=body.agent or self._agent.current(),
+            relay_on_request=body.relay_on_request,
+            over=body.over,
+        )
+        return JSONResponse(started, 201)
+
+    async def task_change(self, request: Request) -> Response:
+        """Fetches the work on a task to read it. It reaches a remote with the person's own
+        sign-in, as `take_task` does."""
+        _require_local(request)
+        body = await _body(request, ReadChange)
+        folder = self._folders.get(body.folder)
+        if folder is None:
+            raise Problem(400, "unknown_folder", "choose the folder again")
+        return JSONResponse(await self._tasks.change(_hub_id(request, "task"), folder))
+
+    async def task_remarks(self, request: Request) -> Response:
+        """Writes on GitHub in the person's name: for the apps on this computer only."""
+        _require_local(request)
+        body = await _body(request, GiveRemarks)
+        return JSONResponse(
+            await self._tasks.remark(_hub_id(request, "task"), body.head, body.remarks), 201
+        )
+
+    async def watch_events(self, request: Request) -> Response:
+        """Has events of a repository suggest tasks in a channel (ADR 0061). It sets up a webhook
+        with the person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        asked = await _body(request, TaskWatchPut)
+        return JSONResponse(await self._tasks.watch(_hub_id(request, "channel"), asked))
+
+    async def unwatch_events(self, request: Request) -> Response:
+        _require_local(request)
+        channel, watch = _hub_id(request, "channel"), _hub_id(request, "watch")
+        return JSONResponse(await self._tasks.unwatch(channel, watch))
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
@@ -557,9 +650,46 @@ class Daemon:
             return Response(status_code=204)
         return JSONResponse(await self._operations.worktree(room))
 
+    async def session_review(self, request: Request) -> Response:
+        """What a session's task would show the others; POST sends it to them. It pushes with the
+        person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        room = str(request.path_params["room"])
+        if request.method == "GET":
+            return JSONResponse(await self._tasks.outgoing(room))
+        body = await _body(request, SendForReview)
+        title = " ".join(body.title.split())
+        sent = await self._tasks.send_for_review(
+            room, files=body.files, title=title, text=body.text
+        )
+        return JSONResponse(sent)
+
+    async def session_task_handover(self, request: Request) -> Response:
+        """Gives the session's task to a colleague with the work so far (ADR 0063). It pushes with
+        the person's own sign-in: for the apps on this computer only."""
+        _require_local(request)
+        body = await _body(request, HandOver)
+        room = str(request.path_params["room"])
+        return JSONResponse(
+            await self._tasks.hand_over(
+                room, files=body.files, note=body.note, to_account=body.to_account
+            )
+        )
+
+    async def session_pull_request(self, request: Request) -> Response:
+        """How the pull request of a session's task stands; what others wrote there is private to
+        the person: for the apps on this computer only."""
+        _require_local(request)
+        return JSONResponse(await self._tasks.pull_request(str(request.path_params["room"])))
+
+    async def session_failures(self, request: Request) -> Response:
+        """The end of the logs of its failed checks."""
+        _require_local(request)
+        return JSONResponse(await self._tasks.failures(str(request.path_params["room"])))
+
     async def session_file(self, request: Request) -> Response:
-        """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
-        after its host changed it."""
+        """`?path=` a file as text, for the app to show its host; PUT writes one of the session's
+        folder back after the host changed it."""
         _require_local(request)
         if request.method == "PUT":
             asked = await _body(request, SaveFile)
@@ -577,6 +707,14 @@ class Daemon:
         self.authorize(request)
         await self._operations.stop(str(request.path_params["room"]))
         return Response(status_code=204)
+
+
+def _hub_id(request: Request, name: str) -> str:
+    """An id of the hub from the path: nothing in it can leave the path it is put in."""
+    given = str(request.path_params[name])
+    if TASK_ID.fullmatch(given) is None:
+        raise Problem(400, "bad_request", f"that is not a {name}")
+    return given
 
 
 def _require_local(request: Request) -> None:
@@ -708,10 +846,37 @@ def create_app(
                 _guarded(daemon.session_worktree),
                 methods=["GET", "POST", "DELETE"],
             ),
+            Route(
+                "/v1/sessions/{room}/review",
+                _guarded(daemon.session_review),
+                methods=["GET", "POST"],
+            ),
+            Route(
+                "/v1/sessions/{room}/task-handover",
+                _guarded(daemon.session_task_handover),
+                methods=["POST"],
+            ),
+            Route(
+                "/v1/sessions/{room}/pull-request",
+                _guarded(daemon.session_pull_request),
+            ),
+            Route(
+                "/v1/sessions/{room}/pull-request/failures",
+                _guarded(daemon.session_failures),
+            ),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
+            Route("/v1/channels/{channel}/watches", _guarded(daemon.watch_events), methods=["PUT"]),
+            Route(
+                "/v1/channels/{channel}/watches/{watch}",
+                _guarded(daemon.unwatch_events),
+                methods=["DELETE"],
+            ),
+            Route("/v1/tasks/{task}/take", _guarded(daemon.take_task), methods=["POST"]),
+            Route("/v1/tasks/{task}/change", _guarded(daemon.task_change), methods=["POST"]),
+            Route("/v1/tasks/{task}/remarks", _guarded(daemon.task_remarks), methods=["POST"]),
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),

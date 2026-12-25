@@ -356,6 +356,18 @@
           ],
           "default": null
         },
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "id": {
           "maxLength": 64,
           "minLength": 3,
@@ -372,6 +384,13 @@
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "repos": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProjectRepo"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -379,6 +398,8 @@
         "organization_id",
         "name",
         "description",
+        "goal",
+        "repos",
         "created_by",
         "created_at",
         "archived_at"
@@ -454,6 +475,183 @@
       ],
       "type": "object"
     },
+    "ChannelFile": {
+      "description": "A file the whole channel opens. Its id is the id of the attachment it began with, and stays\nwhen a new version comes, so a link to it always leads to the latest.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "open_notes": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "file",
+        "version",
+        "made_by",
+        "source",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at",
+        "open_notes"
+      ],
+      "type": "object"
+    },
+    "ChannelFileAdd": {
+      "additionalProperties": false,
+      "description": "An upload of the sender's to the channel, put nowhere yet.",
+      "properties": {
+        "attachment": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "attachment"
+      ],
+      "type": "object"
+    },
+    "ChannelFileDetail": {
+      "description": "A file with its versions, the latest first, and its notes, the oldest first.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/ChannelFile"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/FileNote"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "versions": {
+          "items": {
+            "$ref": "#/$defs/FileVersion"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file",
+        "versions",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "ChannelFilePage": {
+      "description": "The latest changed first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChannelFile"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
     "ChannelPage": {
       "properties": {
         "items": {
@@ -485,12 +683,25 @@
     },
     "ChannelUpdate": {
       "additionalProperties": false,
-      "description": "Only the fields sent change; `description: null` clears the description.",
+      "description": "Only the fields sent change; `description` and `goal` clear with null, `repos` with an\nempty list.",
       "properties": {
         "description": {
           "anyOf": [
             {
               "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
               "type": "string"
             },
             {
@@ -505,6 +716,21 @@
               "maxLength": 80,
               "minLength": 1,
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repos": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ProjectRepo"
+              },
+              "maxItems": 20,
+              "type": "array"
             },
             {
               "type": "null"
@@ -2266,6 +2492,352 @@
       ],
       "type": "string"
     },
+    "FileEvent": {
+      "description": "A file of a channel added, with a new version, or with other notes (ADR 0062). A file that\ncame with a message, a page or a task is told of by their own events.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/ChannelFile"
+        },
+        "kind": {
+          "const": "file",
+          "default": "file",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "file"
+      ],
+      "type": "object"
+    },
+    "FileNote": {
+      "description": "What somebody says about a file, or about a place in it: the words quoted, or a point.",
+      "properties": {
+        "author": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "body": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotePoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resolved_in": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "body",
+        "quote",
+        "point",
+        "author",
+        "created_at",
+        "resolved_at",
+        "resolved_by",
+        "resolved_in"
+      ],
+      "type": "object"
+    },
+    "FileNoteCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotePoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "body"
+      ],
+      "type": "object"
+    },
+    "FileNoteUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "resolved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "resolved"
+      ],
+      "type": "object"
+    },
+    "FileSource": {
+      "description": "Where a file came from: a message, a task, a page of the context, a session colleagues may\nsee, or somebody who added it to the list.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "chat",
+            "task",
+            "page",
+            "session",
+            "added"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "title",
+        "topic_id"
+      ],
+      "type": "object"
+    },
+    "FileVersion": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "number",
+        "file",
+        "made_by",
+        "by",
+        "at",
+        "room_id"
+      ],
+      "type": "object"
+    },
+    "FileVersionAdd": {
+      "additionalProperties": false,
+      "description": "`base_version` is the version it was made from. The hub refuses it when somebody added\nanother meanwhile, so nobody's version is passed over.",
+      "properties": {
+        "attachment": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "base_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "resolves": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "attachment",
+        "base_version"
+      ],
+      "type": "object"
+    },
     "Ground": {
       "description": "What one of Plural's answers rests on: a message of the chat, a context page, a connector\ncall, or a room or person it asked.",
       "properties": {
@@ -2324,12 +2896,14 @@
                 "connector_consent": "#/$defs/ConnectorConsentEvent",
                 "context": "#/$defs/ContextEvent",
                 "conversation": "#/$defs/ConversationEvent",
+                "file": "#/$defs/FileEvent",
                 "inbox": "#/$defs/InboxEvent",
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
                 "removed": "#/$defs/RemovedEvent",
                 "room_request": "#/$defs/RoomRequestEvent",
+                "task": "#/$defs/TaskEvent",
                 "topic": "#/$defs/TopicEvent",
                 "typing": "#/$defs/TypingEvent"
               },
@@ -2368,6 +2942,12 @@
               },
               {
                 "$ref": "#/$defs/InboxEvent"
+              },
+              {
+                "$ref": "#/$defs/TaskEvent"
+              },
+              {
+                "$ref": "#/$defs/FileEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -3327,6 +3907,26 @@
       "required": [
         "items",
         "before"
+      ],
+      "type": "object"
+    },
+    "NotePoint": {
+      "description": "A place in a picture, as parts of its width and height.",
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
       ],
       "type": "object"
     },
@@ -4418,6 +5018,34 @@
       },
       "type": "object"
     },
+    "ProjectRepo": {
+      "description": "A repository a channel's tasks are about, and the branch they are cut from.",
+      "properties": {
+        "base": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+@#=-]*(/[A-Za-z0-9_][A-Za-z0-9._+@#=-]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 300,
+          "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "base"
+      ],
+      "type": "object"
+    },
     "QuoteRef": {
       "description": "A piece the sender picked by hand. The host redacts secrets before it is sent.",
       "properties": {
@@ -4494,7 +5122,7 @@
       "type": "object"
     },
     "RemovedEvent": {
-      "description": "Something deleted for good: a topic with its messages, or a page of the context.",
+      "description": "Something deleted for good: a topic with its messages, a page of the context, or a file.",
       "properties": {
         "channel_id": {
           "anyOf": [
@@ -4524,7 +5152,8 @@
         "what": {
           "enum": [
             "topic",
-            "context"
+            "context",
+            "file"
           ],
           "type": "string"
         }
@@ -5400,6 +6029,1237 @@
       ],
       "type": "string"
     },
+    "TaskEvent": {
+      "description": "A task of a channel new or changed (ADR 0057).",
+      "properties": {
+        "kind": {
+          "const": "task",
+          "default": "task",
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/TeamTask"
+        }
+      },
+      "required": [
+        "kind",
+        "task"
+      ],
+      "type": "object"
+    },
+    "TaskHandoff": {
+      "description": "The work on a task handed to a colleague (ADR 0063). Until it is taken the task stays with\nwho hands it over. The note is their words and their agent's: data for the next one's agent,\nnever a part of the text that is adopted.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "waits": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by",
+        "to",
+        "note",
+        "files",
+        "at",
+        "waits"
+      ],
+      "type": "object"
+    },
+    "TaskShelf": {
+      "description": "Whether a task that nobody has taken is among the few to do next, or put by.",
+      "enum": [
+        "now",
+        "later"
+      ],
+      "type": "string"
+    },
+    "TaskState": {
+      "description": "Where a task of a channel is (ADR 0057).",
+      "enum": [
+        "proposed",
+        "open",
+        "taken",
+        "review",
+        "done",
+        "dropped"
+      ],
+      "type": "string"
+    },
+    "TaskStory": {
+      "additionalProperties": false,
+      "description": "The work on a task told in chapters by the agent that did it (ADR 0060). It holds words and\nnames of pieces, no code: the reader's app lays it over the branch, and shows what no chapter\nnames. Only who took the task puts it; every member of the organization reads it.",
+      "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "before": {
+          "default": [],
+          "items": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "chapters": {
+          "items": {
+            "$ref": "#/$defs/TaskStoryChapter"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "chapters"
+      ],
+      "type": "object"
+    },
+    "TaskStoryChapter": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "default": "",
+          "maxLength": 240,
+          "type": "string"
+        },
+        "pieces": {
+          "items": {
+            "pattern": "^[0-9a-z.]{1,40}$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "pieces"
+      ],
+      "type": "object"
+    },
+    "TaskTrigger": {
+      "description": "What happened on GitHub that a task was suggested for (ADR 0061).",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "check",
+            "issue"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "outside": {
+          "default": false,
+          "type": "boolean"
+        },
+        "url": {
+          "maxLength": 500,
+          "pattern": "^https://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "url",
+        "label",
+        "by",
+        "outside"
+      ],
+      "type": "object"
+    },
+    "TaskVerb": {
+      "description": "What a person does with a task. Every one is a person's own act: none happens by a rule.",
+      "enum": [
+        "open",
+        "offer",
+        "decline",
+        "take",
+        "give_back",
+        "review",
+        "ask_review",
+        "reviewed",
+        "resume",
+        "hand_over",
+        "keep",
+        "take_over",
+        "untake",
+        "done",
+        "drop",
+        "reopen",
+        "move",
+        "archive",
+        "restore"
+      ],
+      "type": "string"
+    },
+    "TaskWatch": {
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "checks": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "heard_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "issues": {
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "ru",
+            "kk",
+            "zh"
+          ],
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 300,
+          "pattern": "^github\\.com/[a-z0-9][a-z0-9-]*/[a-z0-9._-]*[a-z0-9_-]$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "repo",
+        "checks",
+        "issues",
+        "label",
+        "language",
+        "created_by",
+        "created_at",
+        "heard_at"
+      ],
+      "type": "object"
+    },
+    "TaskWatchHook": {
+      "description": "What GitHub is told: where to send events, and the secret it signs them with. Shown only to\nwho sets a watch up.",
+      "properties": {
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "secret": {
+          "maxLength": 128,
+          "minLength": 16,
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "secret",
+        "events"
+      ],
+      "type": "object"
+    },
+    "TaskWatchPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TaskWatch"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "TaskWatchPut": {
+      "additionalProperties": false,
+      "description": "Which events of one of the channel's repositories suggest tasks in it. One per repository:\nsent again it replaces what was asked before.",
+      "properties": {
+        "checks": {
+          "default": false,
+          "type": "boolean"
+        },
+        "issues": {
+          "default": false,
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "ru",
+            "kk",
+            "zh"
+          ],
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 300,
+          "pattern": "^github\\.com/[a-z0-9][a-z0-9-]*/[a-z0-9._-]*[a-z0-9_-]$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "type": "object"
+    },
+    "TaskWatchSaved": {
+      "properties": {
+        "hook": {
+          "$ref": "#/$defs/TaskWatchHook"
+        },
+        "watch": {
+          "$ref": "#/$defs/TaskWatch"
+        }
+      },
+      "required": [
+        "watch",
+        "hook"
+      ],
+      "type": "object"
+    },
+    "TeamTask": {
+      "description": "A piece of a channel's work. Every member of the organization reads it. Taking it makes\nits text the taker's own prompt, so `text_version` says which text that was.",
+      "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+@#=-]*(/[A-Za-z0-9_][A-Za-z0-9._+@#=-]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TeamTaskFile"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "last_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_from": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_verb": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskVerb"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offered_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "offered_to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "pattern": "^https://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "shelf": {
+          "$ref": "#/$defs/TaskShelf"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "taken_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "text_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "text_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "via": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "waits_for": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "written_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "number",
+        "title",
+        "text",
+        "text_version",
+        "repo",
+        "state",
+        "shelf",
+        "created_by",
+        "written_by",
+        "via",
+        "text_by",
+        "offered_to",
+        "offered_by",
+        "taken_by",
+        "reviewer",
+        "last_verb",
+        "last_by",
+        "last_at",
+        "last_from",
+        "handoff",
+        "after",
+        "waits_for",
+        "files",
+        "room_id",
+        "branch",
+        "pull_request",
+        "trigger",
+        "archived_at",
+        "created_at",
+        "updated_by",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "TeamTaskAction": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "shelf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskShelf"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "to_account": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verb": {
+          "$ref": "#/$defs/TaskVerb"
+        }
+      },
+      "required": [
+        "verb"
+      ],
+      "type": "object"
+    },
+    "TeamTaskCounts": {
+      "description": "How many tasks of a channel each list holds.",
+      "properties": {
+        "archived": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "done": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "later": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "now": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "waiting_for_me": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "now",
+        "later",
+        "done",
+        "archived",
+        "waiting_for_me"
+      ],
+      "type": "object"
+    },
+    "TeamTaskCreate": {
+      "additionalProperties": false,
+      "description": "A new task. It is put by for later unless it is offered to somebody or `shelf` says now.",
+      "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TeamTaskFileAdd"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "offer_to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "proposed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "shelf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskShelf"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "written_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "TeamTaskFile": {
+      "description": "A file on a task: a picture, a log, or something an agent made. It is data for whoever takes\nthe task and for their agent, never a part of the text they adopt.",
+      "properties": {
+        "added_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "added_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "added_by",
+        "made_by",
+        "added_at"
+      ],
+      "type": "object"
+    },
+    "TeamTaskFileAdd": {
+      "additionalProperties": false,
+      "description": "A file the sender uploaded to the task's channel and put nowhere yet.",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "made_by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "TeamTaskInbox": {
+      "description": "What a person's inbox shows of tasks, in every organization of theirs, the latest first.\nThese are the tasks themselves: one that somebody else took is not offered here any more.",
+      "properties": {
+        "news": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "offered": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "reviews": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "offered",
+        "reviews",
+        "news"
+      ],
+      "type": "object"
+    },
+    "TeamTaskLinks": {
+      "additionalProperties": false,
+      "description": "Where the work on a task is, said by who took it. Only the fields sent change; each clears\nwith null.",
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+@#=-]*(/[A-Za-z0-9_][A-Za-z0-9._+@#=-]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "pattern": "^https://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "TeamTaskPage": {
+      "description": "Newest first. `counts` are of the whole channel, whatever was asked for.",
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/TeamTaskCounts"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TeamTask"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "counts",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "TeamTaskUpdate": {
+      "additionalProperties": false,
+      "description": "Only the fields sent change; `repo` clears with null. `text_version` is the version that\nwas edited: when somebody changed the text meanwhile, the hub refuses.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 64,
+                "minLength": 3,
+                "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._~-]*[a-z0-9_~-][a-z0-9._~-]*)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "text_version"
+      ],
+      "type": "object"
+    },
     "Topic": {
       "description": "A thread of a channel: its own chat with a title, started on its own or from a message.",
       "properties": {
@@ -5696,6 +7556,15 @@
     "channel_create": {
       "$ref": "#/$defs/ChannelCreate"
     },
+    "channel_file_add": {
+      "$ref": "#/$defs/ChannelFileAdd"
+    },
+    "channel_file_detail": {
+      "$ref": "#/$defs/ChannelFileDetail"
+    },
+    "channel_file_page": {
+      "$ref": "#/$defs/ChannelFilePage"
+    },
     "channel_page": {
       "$ref": "#/$defs/ChannelPage"
     },
@@ -5773,6 +7642,15 @@
     },
     "conversation_page": {
       "$ref": "#/$defs/ConversationPage"
+    },
+    "file_note_create": {
+      "$ref": "#/$defs/FileNoteCreate"
+    },
+    "file_note_update": {
+      "$ref": "#/$defs/FileNoteUpdate"
+    },
+    "file_version_add": {
+      "$ref": "#/$defs/FileVersionAdd"
     },
     "ground": {
       "$ref": "#/$defs/Ground"
@@ -5927,6 +7805,42 @@
     "shared_room_update": {
       "$ref": "#/$defs/SharedRoomUpdate"
     },
+    "task_story": {
+      "$ref": "#/$defs/TaskStory"
+    },
+    "task_watch_page": {
+      "$ref": "#/$defs/TaskWatchPage"
+    },
+    "task_watch_put": {
+      "$ref": "#/$defs/TaskWatchPut"
+    },
+    "task_watch_saved": {
+      "$ref": "#/$defs/TaskWatchSaved"
+    },
+    "team_task": {
+      "$ref": "#/$defs/TeamTask"
+    },
+    "team_task_action": {
+      "$ref": "#/$defs/TeamTaskAction"
+    },
+    "team_task_create": {
+      "$ref": "#/$defs/TeamTaskCreate"
+    },
+    "team_task_file_add": {
+      "$ref": "#/$defs/TeamTaskFileAdd"
+    },
+    "team_task_inbox": {
+      "$ref": "#/$defs/TeamTaskInbox"
+    },
+    "team_task_links": {
+      "$ref": "#/$defs/TeamTaskLinks"
+    },
+    "team_task_page": {
+      "$ref": "#/$defs/TeamTaskPage"
+    },
+    "team_task_update": {
+      "$ref": "#/$defs/TeamTaskUpdate"
+    },
     "topic": {
       "$ref": "#/$defs/Topic"
     },
@@ -6032,7 +7946,25 @@
     "hub_skill_create",
     "hub_skill_update",
     "hub_skill_page",
-    "room_skills"
+    "room_skills",
+    "team_task",
+    "team_task_create",
+    "team_task_file_add",
+    "team_task_update",
+    "team_task_links",
+    "team_task_action",
+    "team_task_page",
+    "team_task_inbox",
+    "task_story",
+    "channel_file_page",
+    "channel_file_detail",
+    "channel_file_add",
+    "file_version_add",
+    "file_note_create",
+    "file_note_update",
+    "task_watch_put",
+    "task_watch_page",
+    "task_watch_saved"
   ],
   "type": "object"
 }

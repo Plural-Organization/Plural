@@ -24,10 +24,15 @@ export interface Begun {
 
 const START = /^\/v1\/rooms$/;
 const TAKE_OVER = /^\/v1\/rooms\/takeover$/;
+// Taking a task of a team starts a session for it (ADR 0058).
+const TAKE_TASK = /^\/v1\/tasks\/[^/]+\/take$/;
 const RESUME = /^\/v1\/sessions\/[^/]+\/resume$/;
 const STOP = /^\/v1\/rooms\/([^/]+)$/;
 // A discarded worktree ends its session too, and takes the folder with it (ADR 0044).
 const DELETE = /^\/v1\/sessions\/([^/]+)(?:\/worktree)?$/;
+
+/** The calls that start a room when the daemon answers 201. */
+const starts = (path: string): boolean => [START, TAKE_OVER, TAKE_TASK, RESUME].some((route) => route.test(path));
 
 /** What a call says about the rooms of this computer, whoever started them; null when it says nothing. */
 export type RoomChange = { kind: "started" | "stopped" | "deleted"; room: string } | { kind: "running"; rooms: string[] };
@@ -35,7 +40,7 @@ export type RoomChange = { kind: "started" | "stopped" | "deleted"; room: string
 export function roomChange({ method, path }: Asked, reply: Reply): RoomChange | null {
   if (typeof method !== "string" || typeof path !== "string") return null;
   const body = reply.body as { room?: unknown; rooms?: unknown } | undefined;
-  if (method === "POST" && (reply.status === 200 || reply.status === 201) && (START.test(path) || TAKE_OVER.test(path) || RESUME.test(path))) {
+  if (method === "POST" && (reply.status === 200 || reply.status === 201) && starts(path)) {
     return typeof body?.room === "string" ? { kind: "started", room: body.room } : null;
   }
   if (method === "GET" && reply.status === 200 && START.test(path) && Array.isArray(body?.rooms)) {
@@ -46,6 +51,25 @@ export function roomChange({ method, path }: Asked, reply: Reply): RoomChange | 
   if (stopped !== undefined) return { kind: "stopped", room: decodeURIComponent(stopped) };
   const deleted = DELETE.exec(path)?.[1];
   return deleted === undefined ? null : { kind: "deleted", room: decodeURIComponent(deleted) };
+}
+
+const WORK = /^\/v1\/tasks\/[^/]+\/change$/;
+
+/** Colleagues' work the daemon fetched to be read (ADR 0060), and the clone each is in: the page names only its commits. */
+export class FetchedWork {
+  private readonly folders = new Map<string, string>();
+
+  observe({ method, path }: Asked, reply: Reply): void {
+    if (method !== "POST" || typeof path !== "string" || !WORK.test(path) || reply.status !== 200) return;
+    const { path: folder, base, head } = (reply.body ?? {}) as { path?: unknown; base?: unknown; head?: unknown };
+    if (typeof folder === "string") this.folders.set(`${String(base)} ${String(head)}`, folder);
+  }
+
+  folder(base: string, head: string): string {
+    const found = this.folders.get(`${base} ${head}`);
+    if (found === undefined) throw new Error("that work was not fetched here");
+    return found;
+  }
 }
 
 export class StartedHere {
@@ -68,10 +92,9 @@ export class StartedHere {
     if (typeof method !== "string" || typeof path !== "string") return null;
     const room = (reply.body as { room?: unknown } | undefined)?.room;
     if (method === "POST" && reply.status === 201 && typeof room === "string") {
-      const resumed = RESUME.test(path);
-      if (START.test(path) || TAKE_OVER.test(path) || resumed) {
+      if (starts(path)) {
         this.rooms.add(room);
-        return { resumed, local: START.test(path) && (asked.body as { local?: unknown } | undefined)?.local === true };
+        return { resumed: RESUME.test(path), local: START.test(path) && (asked.body as { local?: unknown } | undefined)?.local === true };
       }
     }
     if (method === "DELETE" && reply.status === 204) {

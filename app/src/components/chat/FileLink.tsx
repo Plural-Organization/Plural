@@ -11,9 +11,22 @@ export const OpenFile = createContext<FileOpener | null>(null);
 // A path with a file name that has an extension, and maybe a line: `a/b.ts`, `./b.py:12`, `/x/y.md:3-9`.
 const FILE = /^(?:~?\/|\.{1,2}\/)?(?:[\p{L}\p{M}\p{N}_.@+-]+\/)*[\p{L}\p{M}\p{N}_@+-][\p{L}\p{M}\p{N}_.@+-]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/u;
 
+// The same with spaces and brackets in its names, as files people keep have them: `~/Downloads/Отчёт за май (1).pdf`.
+const SPACED = /^(?:~?\/|\.{1,2}\/)?(?:[^\s/\\:*?"<>|`$;](?:[^\n/\\:*?"<>|`$;]*[^\s/\\:*?"<>|`$;])?\/)*[^\s/\\:*?"<>|`$;][^\n/\\:*?"<>|`$;]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/u;
+const DOCUMENT = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|epub|pages|numbers|key|png|jpe?g|gif|webp|heic|svg|mp[34]|mov|wav|m4a|csv|tsv|md|txt|html?|json|zip)$/i;
+
+/** A name with spaces is taken for a file only when it cannot be a command: `python main.py`, `cat notes.md`. */
+function spacedRef(text: string): RegExpExecArray | null {
+  const match = text.length > 1024 ? null : SPACED.exec(text);
+  // An earlier word that ends like a file: `./run.sh notes.md`.
+  if (match === null || /\.[A-Za-z]\w*\s/.test(text)) return null;
+  if (/^(?:~?\/|\.{1,2}\/)/.test(text)) return match;
+  return DOCUMENT.test(text) && (/^[^a-z]/.test(text) || /\(\d+\)\.\w+$/.test(text)) ? match : null;
+}
+
 /** The path and line a piece of text names, or null when it is not a file. */
 export function fileRef(text: string): { path: string; line: number | null } | null {
-  const match = FILE.exec(text.trim());
+  const match = FILE.exec(text.trim()) ?? spacedRef(text.trim());
   if (match === null || /^\d+(\.\d+)+$/.test(text)) return null;
   const line = match[1] === undefined ? null : Number(match[1]);
   const path = line === null ? text.trim() : text.trim().slice(0, text.trim().lastIndexOf(`:${match[1]}`));

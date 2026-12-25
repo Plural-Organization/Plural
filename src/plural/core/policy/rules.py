@@ -76,6 +76,26 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "ask_session": {"*": "ask"},
         # What is written to a colleague leaves this computer for the hub: the host reads it first.
         "ask_colleague": {"*": "ask"},
+        # A task goes to a whole channel in the host's name: they read it first (ADR 0057).
+        "task_create": {"*": "ask"},
+        "task_attach": {"*": "ask"},
+        # Work given away, or refused, in the host's name (ADR 0063).
+        "task_hand_over": {"*": "ask"},
+        "task_decline": {"*": "ask"},
+        "task_list": {"*": "allow"},
+        # A channel's files, read as its pages are; one goes out in the host's name (ADR 0062).
+        "file_list": {"*": "allow"},
+        "file_read": {"*": "allow"},
+        "file_save": {"*": "ask"},
+        "file_send": {"*": "ask"},
+        # What a person does in a channel or their inbox, done by asking the agent (ADR 0064): what
+        # others see is read by the host first; opening a window changes nothing.
+        "task_change": {"*": "ask"},
+        "file_note": {"*": "ask"},
+        "channel_send": {"*": "ask"},
+        "inbox_answer": {"*": "ask"},
+        "inbox_list": {"*": "allow"},
+        "open_in_plural": {"*": "allow"},
         "skill_install": {"*": "ask"},
         "steps": {"*": "allow"},
         "remember": {"*": "ask"},

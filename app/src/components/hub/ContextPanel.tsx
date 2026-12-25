@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { flushSync } from "react-dom";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { lang, t } from "~/i18n";
+import { useOpened } from "~/lib/analytics";
 import { cn } from "~/lib/utils";
 import { usePhoneBack } from "~/lib/device";
 import { reason } from "~/platform";
@@ -46,6 +47,7 @@ type Shelf = "pages" | "proposed" | "archived";
 type Open = { kind: "page"; id: string; fresh?: boolean } | { kind: "draft" } | null;
 
 export function ContextPanel({ organization, channel, version, me, manages, nameOf, from = null, onClose }: ContextPanelProps) {
+  useOpened("context");
   const [onChannel, setOnChannel] = useState(channel !== null);
   const scope: ContextScope = onChannel && channel ? { channel: channel.id } : { organization: organization.id };
   const [shelf, setShelf] = useState<Shelf>("pages");
@@ -461,7 +463,7 @@ function Tree({ items, writes, openId, may, onOpen, onAdd, onMove, onArchive, on
 }
 
 function Hits({ hits, error, openId, onOpen }: { hits: { entry: ContextEntry; snippet: string }[] | null; error: Error | null; openId: string | null; onOpen: (id: string) => void }) {
-  if (error) return <p className="px-2 pt-3 text-xs text-destructive">{error.message}</p>;
+  if (error) return <p className="px-2 pt-3 text-xs text-destructive">{reason(error)}</p>;
   if (hits === null) return <Spinner className="mx-auto mt-6" />;
   if (hits.length === 0) return <p className="px-2 pt-3 text-xs text-muted-foreground">{t("Nothing found.")}</p>;
   return (

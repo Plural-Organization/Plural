@@ -7,6 +7,7 @@ import { WALLPAPERS } from "~/lib/wallpapers";
 import { cn } from "~/lib/utils";
 import { ACCENTS, setAppearance, shrinkPicture, useAppearance, type Mode } from "~/state/appearance";
 import { t } from "~/i18n";
+import { reason } from "~/platform";
 import { Row, Section, Toggle } from "./SettingsKit";
 import { Backdrop, WallpaperThumb } from "../Backdrop";
 import { Button } from "../ui/button";
@@ -53,7 +54,7 @@ export function AppearanceSettings() {
     try {
       setAppearance({ custom: await shrinkPicture(picked), wallpaper: "custom" });
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(reason(error));
     }
   };
 

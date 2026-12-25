@@ -70,6 +70,7 @@ from plural.host.attachments import (
     size_text,
 )
 from plural.host.briefing import BriefingService
+from plural.host.config import DEMO_AGENT
 from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
@@ -79,8 +80,10 @@ from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
     Answers,
+    AppRequest,
     ApprovalExpired,
     ApprovalNeeded,
+    AsideReply,
     BoardRequest,
     BriefingReady,
     ChatAccepted,
@@ -126,6 +129,7 @@ from plural.host.inbox_text import item_text
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.jobs import JOB, JOBS_IN_A_ROW, job_text, job_title
 from plural.host.ledger import ChangeLedger
+from plural.host.naming import SessionNamer
 from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
     CommandContext,
@@ -148,6 +152,7 @@ from plural.protocol.commands import (
     AccessDecide,
     AccessRequest,
     AdmissionSet,
+    AgentAsk,
     AgentsCreate,
     AgentsRemove,
     AgentsToggle,
@@ -220,12 +225,14 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     SkillsSwitch,
+    TaskStart,
     TraceGet,
     TrustedSet,
     TypingSet,
 )
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
 from plural.protocol.events import (
+    AgentAnswered,
     AgentChanged,
     AgentsChanged,
     ApprovalRequested,
@@ -353,6 +360,7 @@ from plural.protocol.models import (
     SpanKind,
     StepState,
     StepView,
+    TaskOrigin,
     Usage,
     UsageLine,
 )
@@ -390,7 +398,7 @@ def _turns_danger_on(command: Command, mode: PermissionMode) -> bool:
 
 
 # What a host refuses once its successor has accepted: nothing new for the agent starts.
-NEW_WORK = (PromptSubmit, ProposalDecide, ContextCompact, CommandRun, SessionFork)
+NEW_WORK = (PromptSubmit, TaskStart, ProposalDecide, ContextCompact, CommandRun, SessionFork)
 
 # All a host still answers once the session is packed: reading, presence, the run's own answers and
 # the handover itself. Anything else would be written to a log the successor does not get.
@@ -520,7 +528,9 @@ class SessionActor:
         # nobody but the host: what the person does there is theirs until they share it.
         follower: Follower | None = None,
         private: Callable[[], bool] = lambda: False,
+        namer: SessionNamer | None = None,
     ) -> None:
+        self._namer = namer
         self._follower = follower
         self._private = private
         self._desk = handover_desk
@@ -606,6 +616,8 @@ class SessionActor:
         self._pairing: dict[str, dict[str, tuple[Connection, str, int | None]]] = {}
         self._confirm = confirm
         self._jobs: set[asyncio.Task[None]] = set()
+        # A question of `agent.ask` is being answered: one at a time.
+        self._aside = False
         self._typing_ttl_s = typing_ttl_s
         self._disconnect_grace_s = disconnect_grace_s
         self._disconnecting: dict[str, asyncio.TimerHandle] = {}
@@ -995,6 +1007,8 @@ class SessionActor:
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
+                # The rules may have changed while it was on its way here.
+                await self._answer_settled(actor_id=self._host.id)
             case ShellsChanged():
                 await self._sync_background()
                 await self._shells_ended()
@@ -1057,6 +1071,10 @@ class SessionActor:
                 else:
                     if shown is not None:
                         reply.set_result(shown)
+            case AppRequest(event=asked, reply=reply):
+                # The host's screen is the host's: nobody else is told what is opened there.
+                self._publisher.deliver_to(self._host.id, asked)
+                reply.set_result(self._publisher.is_online(self._host.id))
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -1067,6 +1085,9 @@ class SessionActor:
                     connection,
                     found or ErrorRaised(code=ErrorCode.INVALID, message=error or "search failed"),
                 )
+            case AsideReply(connection=connection, event=answered):
+                self._aside = False
+                self._publisher.deliver(connection, answered)
             case JoinExpired(request_id=request_id):
                 await self._expire_join(request_id)
             case PluginReply(command=command, invoker_id=invoker_id, text=text, ok=ok):
@@ -1117,7 +1138,7 @@ class SessionActor:
                 expired = approvals.expire(self._state, approval_id)
                 if expired is not None:
                     await self._emit(expired)
-                    self._registry.resolve(approval_id, ApprovalDecision.REJECT)
+                    self._registry.resolve(approval_id, None)
 
     async def _on_envelope(self, connection: Connection, envelope: Envelope) -> None:
         try:
@@ -1226,6 +1247,8 @@ class SessionActor:
                         await self._emit(rule, actor_id=participant.id)
                 self._cancel_timer(command.approval_id)
                 self._registry.resolve(command.approval_id, command.decision)
+                if remembered:
+                    await self._answer_settled(actor_id=participant.id)
             case RunAbort():
                 if self._state.run is None:
                     raise Conflict("no active run")
@@ -1256,12 +1279,14 @@ class SessionActor:
                 await self._set_approver(command, actor_id=participant.id)
             case TrustedSet():
                 await self._set_trusted(command, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case HostHandoverOffer() | HostHandoverAnswer() | HostHandoverCancel():
                 await self._handover_step(participant, command)
             case HostHandoverFetch() | HostHandoverReady():
                 await self._handover_transfer(participant, connection, command)
             case PermissionModeSet():
                 await self._set_permission_mode(command.mode, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case ChatModeSet():
                 await self._set_chat_mode(command.mode, actor_id=participant.id)
             case AgentsToggle(name=name, enabled=enabled):
@@ -1294,6 +1319,11 @@ class SessionActor:
                 self._publisher.deliver(
                     connection, TraceFound(run_id=chosen, spans=tuple(spans), runs=tuple(runs))
                 )
+            case AgentAsk():
+                if self._aside:
+                    raise Conflict("the agent is answering another question, wait for it")
+                self._aside = True
+                self._background(self._answer_aside(connection, participant, command))
             case SkillsSearch():
                 self._background(self._search_skills(connection, command.query))
             case SkillsInstall():
@@ -1456,6 +1486,7 @@ class SessionActor:
                     action=command.action,
                 )
                 await self._emit(added, actor_id=participant.id)
+                await self._answer_settled(actor_id=participant.id)
             case PolicyRemove():
                 await self._emit(
                     policies.remove(self._state, command.rule_id), actor_id=participant.id
@@ -1513,6 +1544,8 @@ class SessionActor:
                     await self._hub_answers.answer(request_id, "", declined=True)
             case InboxStart():
                 await self._inbox_start(command)
+            case TaskStart():
+                await self._task_start(participant, command)
             case BriefingRequest():
                 asked = briefings.request(
                     self._state,
@@ -2280,6 +2313,19 @@ class SessionActor:
         log.warning("host.handover_lapsed", room=self._publisher.room, successor=participant_id)
         await self._end_handover(HandoverEnd.EXPIRED)
 
+    async def _answer_settled(self, *, actor_id: str) -> None:
+        """Lets go on what waits for an answer the host has just given for all such calls."""
+        for approval_id in self._gate.settled():
+            if approval_id not in self._state.approvals:
+                continue
+            once = ApprovalDecision.ONCE
+            resolved = approvals.resolve(
+                self._state, approval_id=approval_id, decision=once, resolved_by=actor_id
+            )
+            await self._emit(resolved, actor_id=actor_id)
+            self._cancel_timer(approval_id)
+            self._registry.resolve(approval_id, once)
+
     async def _set_approver(self, command: ApproverSet, *, actor_id: str) -> None:
         person = self._state.participants.get(command.participant_id)
         if person is None:
@@ -2331,6 +2377,26 @@ class SessionActor:
         task = asyncio.create_task(job)
         self._jobs.add(task)
         task.add_done_callback(self._jobs.discard)
+
+    async def _answer_aside(
+        self, connection: Connection, asker: Participant, command: AgentAsk
+    ) -> None:
+        text, problem = "", None
+        try:
+            answer = await self._agent.ask(
+                command.question,
+                history=True,
+                main=True,
+                provenance=direct(asker.id, asker.role),
+            )
+            text = self._redactor.redact(answer)
+        except AskFailed as error:
+            problem = str(error)
+        except Exception:
+            log.exception("host.aside_failed")
+            problem = "the agent could not answer"
+        answered = AgentAnswered(request_id=command.request_id, text=text, problem=problem)
+        self._inbox.put(AsideReply(connection, answered))
 
     async def _search_skills(self, connection: Connection, query: str) -> None:
         try:
@@ -2693,6 +2759,25 @@ class SessionActor:
             client_request_id=command.client_request_id,
         )
 
+    async def _task_start(self, participant: Participant, command: TaskStart) -> None:
+        """A team's task becomes the host's own first prompt: they read it and took it. Nothing
+        else is adopted with it, which a room with a past would do."""
+        if self._state.transcript or self._state.run is not None:
+            raise Conflict("a task starts in a session of its own")
+        proposals.ensure_attachments(self._state, command.attachments)
+        if command.mode is not self._state.permission_mode:
+            await self._set_permission_mode(command.mode, actor_id=participant.id)
+        task = command.task
+        await self._accept(
+            participant,
+            text=f"Task t{task.number}: {task.title}\n\n{command.text}".rstrip(),
+            delivery=Delivery.NOW,
+            attachments=command.attachments,
+            provenance=direct(participant.id, participant.role),
+            client_request_id=command.client_request_id,
+            task=task,
+        )
+
     async def _decide(self, participant: Participant, command: ProposalDecide) -> None:
         proposal = self._state.proposals.get(command.proposal_id)
         decided = proposals.decide(self._state, decided_by=participant.id, command=command)
@@ -2723,6 +2808,7 @@ class SessionActor:
         display: str | None = None,
         from_hook: bool = False,
         client_request_id: str | None = None,
+        task: TaskOrigin | None = None,
     ) -> None:
         prompt_id = self._ids.new("pm_")
         if from_hook:
@@ -2737,8 +2823,12 @@ class SessionActor:
             via=via,
             display=display,
             client_request_id=client_request_id,
+            task=task,
         )
         await self._emit(accepted, actor_id=author.id)
+        # The scripted agent has no words for a name.
+        if self._namer is not None and self._agent_label not in ("", DEMO_AGENT):
+            self._background(self._namer.prompted())
         if via != JOB:
             self._job_wakes = JOBS_IN_A_ROW
         await self._set_typing(author.id, typing=False)

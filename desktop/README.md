@@ -120,9 +120,9 @@ Share a site running on your computer, and everyone in the session sees it besid
 
 ### Crew
 
-Sub-agents show up as a small pixel crew while they work. The Crew tab turns sub-agents on and off, adds new ones from templates, and decides whether the agent may ask teammates' lent agents and the team's other sessions.
+Sub-agents show up as a small pixel crew while they work. Agent, Helpers in the panel beside the chat turns sub-agents on and off, adds new ones from templates, and decides whether the agent may ask teammates' lent agents and the team's other sessions.
 
-![The Crew tab while the explore sub-agent works](docs/images/crew.png)
+![The helpers while the explore sub-agent works](docs/images/crew.png)
 
 ### Usage and budget
 
@@ -201,7 +201,7 @@ English, Russian (Русский), Kazakh (Қазақша) and Chinese (中文).
 
 ## Keyboard shortcuts
 
-On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gives other keys to the first ones here: the quick prompt, search (`⌘K`), a new session, joining, mission control, back and forward (`⌘[` `⌘]`), the sidebar, session details, the board, the preview and the microphone.
+On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gives other keys to the first ones here: the quick prompt, search (`⌘K`), a new session, joining, mission control, back and forward (`⌘[` `⌘]`), the sidebar, the panel beside the chat, the board, the preview and the microphone.
 
 | Shortcut | Where | What it does |
 | --- | --- | --- |
@@ -216,7 +216,7 @@ On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gi
 | `⌘⌥↑` `⌘⌥↓` | Anywhere | Previous or next organization, your own sessions included |
 | `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Step through the rooms opened last; it opens when you let go of `Ctrl`, `Esc` cancels |
 | `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
-| `⌘I` | Session | Show or hide session details |
+| `⌘I` | Session | Show or hide the panel beside the chat |
 | `⌘⇧P` | Session | Show or hide the preview |
 | `` ⌃` `` | Session you host | Show or hide the terminal |
 | `⌘⇧B` | Session | Show or hide the board |

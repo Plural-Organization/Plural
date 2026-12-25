@@ -5,6 +5,7 @@ and what each model spends is counted by who it was for."""
 import asyncio
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
+from typing import Protocol, runtime_checkable
 
 import structlog
 
@@ -30,6 +31,13 @@ log = structlog.get_logger(__name__)
 
 class AskFailed(Exception):
     pass
+
+
+@runtime_checkable
+class Asides(Protocol):
+    """A provider that keeps the conversation itself, and can be had a second time beside it."""
+
+    def aside(self) -> LLMProvider: ...
 
 
 class Models:
@@ -204,6 +212,37 @@ class Models:
         if cancel.is_set() or called or not found:
             raise CompactionFailed("the model did not produce a summary")
         return found
+
+    async def title(self, request: LlmRequest, cancel: asyncio.Event) -> str:
+        """A session's name in `<title>`, asked beside a run that may be going: an agent CLI's own
+        process stays with the conversation, and the question is no part of the run's trace."""
+        provider = self.helper or self.main
+        role = self.role(provider)
+        aside = provider.inner.aside() if isinstance(provider.inner, Asides) else None
+        text: list[str] = []
+        try:
+            events = observed(
+                (self._wrap(aside) if aside else provider).stream(request, cancel=cancel),
+                request,
+                purpose="title",
+                role=role,
+                dump=self.dump,
+            )
+            async for event in events:
+                match event:
+                    case TextDelta(text=chunk):
+                        text.append(chunk)
+                    case UsageReport(usage=delta):
+                        self.spend(role, "title", delta)
+                    case _:
+                        pass
+        except ProviderError as error:
+            raise AskFailed(str(error)) from error
+        finally:
+            if aside is not None:
+                self._close(aside)
+        self.spend(role, "title", Usage(), uses=1)
+        return extract_tagged("".join(text), "title")
 
     async def answer(self, request: LlmRequest, cancel: asyncio.Event, *, main: bool) -> str:
         """A plain text answer, from the helper first unless `main` asks for the main model."""

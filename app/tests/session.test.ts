@@ -8,7 +8,7 @@ import { forgetRoom, rememberRoom } from "../src/lib/saved.ts";
 import { forgetParked, messageOf, openedBy, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 import { entered, joined } from "../src/state/joined.ts";
 
-vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t, lang: () => "en" }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn(), trustKey: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
@@ -277,4 +277,42 @@ test("a renewed pass in the host's link leaves the open session alone, and opens
   expect(openedBy(link("old"), link("new"), true)).toBe(link("new"));
   expect(openedBy(link("old"), link("new", 2), false)).toBe(link("new", 2));
   expect(openedBy(link("old"), link("new", 1, "B".repeat(43)), false)).toBe(link("new", 1, "B".repeat(43)));
+});
+
+test("words of a reply are told a few times a second, anything else at once", async () => {
+  vi.useFakeTimers();
+  try {
+    let push: (event: Event) => void = () => undefined;
+    vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* () {
+      for (;;) yield await new Promise<Event>((resolve) => (push = resolve));
+    });
+    const store = new SessionStore(parseLink("ws://localhost/r_words?token=test"), "Me", vi.fn());
+    const heard = vi.fn();
+    store.subscribe(heard);
+    const close = store.start();
+    const word = async () => {
+      push({ type: "message.delta", message_id: "m_1", text: "word ", thinking: false });
+      await vi.advanceTimersByTimeAsync(10);
+    };
+    await vi.advanceTimersByTimeAsync(1000);
+    heard.mockClear();
+    for (let index = 0; index < 100; index += 1) await word();
+    expect(heard.mock.calls.length).toBeLessThan(14);
+    expect(heard.mock.calls.length).toBeGreaterThan(4);
+    const reply = store.snapshot().feed.items.at(-1);
+    expect(reply?.kind === "assistant" && reply.text).toBe("word ".repeat(100));
+    vi.stubGlobal("requestAnimationFrame", (draw: () => void) => setTimeout(draw, 16));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+    await vi.advanceTimersByTimeAsync(200);
+    await word();
+    await vi.advanceTimersByTimeAsync(20);
+    await word();
+    heard.mockClear();
+    store.notify("dim", "a note");
+    await vi.advanceTimersByTimeAsync(17);
+    expect(heard).toHaveBeenCalledOnce();
+    close();
+  } finally {
+    vi.useRealTimers();
+  }
 });

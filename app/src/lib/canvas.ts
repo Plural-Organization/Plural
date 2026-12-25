@@ -89,6 +89,20 @@ export function fileDoc(path: string, text: string, line: number | null = null):
   return { id: `file:${path}`, title: path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path, ...(line === null ? {} : { line }) };
 }
 
+/** A path of this computer and not of the session's folder: the daemon answers with the whole path only for a file outside it. */
+export const isWholePath = (path: string): boolean => /^(?:\/|[A-Za-z]:[\\/])/.test(path);
+
+/** The file outside the session's folder a bare name means: a reply says `notes.md` of one the agent opened by its whole path. */
+export function openedElsewhere(items: readonly FeedItem[], asked: string): string | null {
+  const name = asked.replace(/^\.\//, "");
+  if (isWholePath(name) || /^(?:~|\.\.)\//.test(name)) return null;
+  const found = [...items].reverse().find((item) => {
+    const path = item.kind === "tool" ? (item.call.args.path ?? item.call.args.file_path) : null;
+    return typeof path === "string" && (isWholePath(path) || /^(?:~|\.\.)\//.test(path)) && path.endsWith(`/${name}`);
+  });
+  return found?.kind === "tool" ? String(found.call.args.path ?? found.call.args.file_path) : null;
+}
+
 export function fileName(doc: CanvasDoc): string {
   if (doc.path !== undefined) {
     const name = doc.path.split("/").pop() || "file.txt";
@@ -100,6 +114,43 @@ export function fileName(doc: CanvasDoc): string {
   return `snippet.${EXTENSIONS[doc.lang.toLowerCase()] ?? "txt"}`;
 }
 
+// What a reply puts in the canvas, kept with it: a feed is read again at each piece of the reply being
+// written, and all the replies before it are the same objects as last time.
+const readReplies = new WeakMap<FeedItem, CanvasDoc[]>();
+
+function replyDocs(item: Extract<FeedItem, { kind: "assistant" }>): CanvasDoc[] {
+  const read = readReplies.get(item);
+  if (read !== undefined) {
+    return read;
+  }
+  const docs: CanvasDoc[] = [];
+  const parsed = blocks(item.text);
+  if (isDocument(item.text)) {
+    docs.push({ id: item.id, title: docTitle(item.text), kind: "text", lang: "md", text: item.text, live: item.streaming, auto: true });
+  } else {
+    let index = 0;
+    parsed.forEach((block, position) => {
+      if (block.kind !== "code") {
+        return;
+      }
+      if (lineCount(block.text) >= CODE_LINES) {
+        docs.push({
+          id: `${item.id}:${index}`,
+          title: block.lang || "code",
+          kind: "code",
+          lang: block.lang,
+          text: block.text,
+          live: item.streaming && position === parsed.length - 1,
+          auto: true,
+        });
+      }
+      index += 1;
+    });
+  }
+  readReplies.set(item, docs);
+  return docs;
+}
+
 // Every client reads the same feed, so every participant gets the same documents in the same order.
 export function canvasDocs(items: FeedItem[], site: Site = siteFiles(items)): CanvasDoc[] {
   const docs: CanvasDoc[] = [];
@@ -108,29 +159,7 @@ export function canvasDocs(items: FeedItem[], site: Site = siteFiles(items)): Ca
   const sites = new Set<string>();
   for (const item of items) {
     if (item.kind === "assistant" && item.text !== "") {
-      const parsed = blocks(item.text);
-      if (isDocument(item.text)) {
-        docs.push({ id: item.id, title: docTitle(item.text), kind: "text", lang: "md", text: item.text, live: item.streaming, auto: true });
-        continue;
-      }
-      let index = 0;
-      parsed.forEach((block, position) => {
-        if (block.kind !== "code") {
-          return;
-        }
-        if (lineCount(block.text) >= CODE_LINES) {
-          docs.push({
-            id: `${item.id}:${index}`,
-            title: block.lang || "code",
-            kind: "code",
-            lang: block.lang,
-            text: block.text,
-            live: item.streaming && position === parsed.length - 1,
-            auto: true,
-          });
-        }
-        index += 1;
-      });
+      docs.push(...replyDocs(item));
     } else if (item.kind === "tool") {
       const doc = toolDoc(item);
       if (doc !== null) {
