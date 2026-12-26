@@ -102,13 +102,17 @@ The Changes tab reads git in the session's folder, also when it holds several re
 
 ### Terminal
 
-The host can open terminals in the session's folder: a card on the right, with a tab for each. They are your own shell, and nobody in the session sees them or can ask for them; the agent does not read them either. A local address a program prints can be shown in the preview, and text you select can be added to your message; both say that everyone in the session will see it. What runs goes on while the card is closed, and ends with the session or the app. There are no terminals in a browser or in a session you joined.
+The host can open terminals in the session's folder: a card on the right, with a tab for each. They are your own shell, and nobody in the session sees them or can ask for them; the agent does not read them either. A local address a program prints opens in a tab of the browser, which only you see. Text you select can be added to your message, which everyone in the session sees. What runs goes on while the card is closed, and ends with the session or the app. There are no terminals in a browser or in a session you joined.
 
 ### Branches
 
 The host can branch a session before any prompt, or retry a prompt in a new branch. The header shows the session's family and opens any branch.
 
 ![The branches menu: the original session and a branch made before a prompt](docs/images/branches.png)
+
+### Browser
+
+On the computer the session runs on, the preview is a browser with tabs. Type a port, an address or words to search for. Only you see your tabs; "Show to everyone" shares a page with the session. Ask the agent to try what it built and it clicks and types in a tab of its own, while you watch. It never sees or uses the sites you opened yourself, so your sign-ins stay yours. Files open in tabs too.
 
 ### Preview and board
 

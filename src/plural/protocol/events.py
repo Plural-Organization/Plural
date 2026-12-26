@@ -21,6 +21,7 @@ from plural.protocol.models import (
     BriefingImportView,
     BriefingRequestView,
     BriefingSharing,
+    BrowserAct,
     ChatMode,
     ContextView,
     DelegationOutcome,
@@ -409,6 +410,30 @@ class AppAsked(TransientEvent):
     target: str | None = None
     # Of the channel that `target` is.
     organization: str | None = None
+
+
+class BrowserAsked(TransientEvent):
+    """The agent works in a page of the host's app (ADR 0065). It goes only to the app that offered
+    its browser, which answers with `browser.answer`. It is not logged."""
+
+    type: Literal["browser.asked"] = "browser.asked"
+    ask_id: str
+    act: BrowserAct
+    # The app's own number of a tab; the agent's last one without it.
+    tab: int | None = None
+    url: str | None = None
+    new_tab: bool = False
+    # What to act on: a number the last reading of the page gave, or a point of its picture.
+    ref: int | None = None
+    x: int | None = None
+    y: int | None = None
+    text: str | None = None
+    # A page that asks "are you sure?" while this is done is told yes.
+    accept: bool = False
+    # The page the act was allowed on: it is refused when the tab is somewhere else by now.
+    site: str | None = None
+    # The sites the agent may read; pages of this computer need no mention.
+    sites: tuple[str, ...] = ()
 
 
 class AttachmentData(TransientEvent):
@@ -828,6 +853,7 @@ Event = Annotated[
     | PreviewChanged
     | PreviewOpened
     | AppAsked
+    | BrowserAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

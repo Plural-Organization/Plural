@@ -15,6 +15,7 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 - [Sessions asking sessions](#sessions-asking-sessions)
 - [Changes](#changes)
 - [Branches](#branches)
+- [Browser](#browser)
 - [Preview](#preview)
 - [Board](#board)
 - [Attachments](#attachments)
@@ -181,6 +182,22 @@ The host can branch a session from any of their prompts in the timeline:
 The new session opens at once. A session with branches shows a branch menu in its header with the whole family as a small tree (the session it came from and the branches made from it); pick one to open it. In the sidebar, branches sit under the session they came from. The more menu's "Fork into a new session" copies the whole session.
 
 ![The branches menu](images/branches.png)
+
+## Browser
+
+On the computer the session runs on, the preview tool is a browser (`⌘⇧P`). Its tabs are only yours.
+
+- The address field takes a port (`5173`), an address, or words to search for. `⌘T`, `⌘W`, `⌘L`, `⌘R`, `⌘[` and `⌘]` work as in any browser while the browser has the keyboard.
+- A tab says who may use it: "you and the agent" for a page of this computer or one the agent opened, "only you" for a site you opened. The agent does not even know of the second kind.
+- Your sign-ins on sites are kept. The pages of the work start with none and forget what was entered when the app closes.
+- "Show to everyone" shares the page with the session, as described under [Preview](#preview); the shared page is the first tab.
+- A page of a server that is not running yet opens by itself when the server starts.
+- A right click has the usual menu, with links opening in a new tab. A download asks where to save. When the agent sets off a download, a file choice or printing, nothing opens before you: it is told that it was refused.
+- The agent opens pages of this computer without asking. For a site it asks once to read it and again before it does something there.
+
+Files and long code open in tabs in the same way, under Documents.
+
+See [security.md](security.md#the-browser) and [ADR 0065](../../docs/adr/0065-pages-open-in-tabs-the-agent-can-use.md).
 
 ## Preview
 

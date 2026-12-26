@@ -7,9 +7,16 @@ from plural.agent.loop.events import AgentEvent
 from plural.agent.providers.base import LLMProvider
 from plural.host.hub_admission import HubAnswer
 from plural.host.transport.base import Connection
-from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
+from plural.protocol.commands import (
+    BoardDraw,
+    BoardErase,
+    BoardMove,
+    BoardOpen,
+    BriefingImport,
+    BrowserAnswer,
+)
 from plural.protocol.envelope import Envelope
-from plural.protocol.events import AgentAnswered, AppAsked, SkillsFound
+from plural.protocol.events import AgentAnswered, AppAsked, BrowserAsked, SkillsFound
 from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
@@ -234,6 +241,15 @@ class AppRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class BrowserRequest:
+    """The agent works in a page of the host's app; the reply is what the app answers, or None when
+    no app here has a browser."""
+
+    event: BrowserAsked
+    reply: "asyncio.Future[BrowserAnswer | None]"
+
+
+@dataclass(frozen=True, slots=True)
 class PluginReply:
     command: str
     invoker_id: str
@@ -380,6 +396,7 @@ InboxMessage = (
     | AsideReply
     | BoardRequest
     | AppRequest
+    | BrowserRequest
     | PreviewRequest
     | PluginReply
     | PluginPrompt

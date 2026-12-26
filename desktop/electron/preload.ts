@@ -52,6 +52,13 @@ contextBridge.exposeInMainWorld("plural", {
     ipcRenderer.on("plural:terminal", handler);
     return () => ipcRenderer.removeListener("plural:terminal", handler);
   },
+  browserRun: (room: string, contents: number, step: unknown) => ipcRenderer.invoke("plural:browser-run", room, contents, step),
+  browserForget: (room: string) => ipcRenderer.send("plural:browser-forget", room),
+  onBrowser: (listener: (event: unknown) => void) => {
+    const handler = (_event: unknown, event: unknown) => listener(event);
+    ipcRenderer.on("plural:browser", handler);
+    return () => ipcRenderer.removeListener("plural:browser", handler);
+  },
   copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
   paste: () => ipcRenderer.invoke("plural:paste"),
   reveal: (room: string) => ipcRenderer.invoke("plural:reveal", room),

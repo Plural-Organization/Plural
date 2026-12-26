@@ -5,7 +5,7 @@
 import { externalPreview, hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
 
 type PreviewView = NonNullable<SessionState["preview"]>;
-import { BotIcon, ExternalLinkIcon, GlobeIcon, MonitorIcon, RotateCwIcon, ServerIcon, SmartphoneIcon, TabletIcon, XIcon } from "lucide-react";
+import { BotIcon, ExternalLinkIcon, GlobeIcon, PanelTopIcon, RotateCwIcon, ServerIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { BRIDGE_CODE, bridgeScript } from "~/lib/bridge";
@@ -16,15 +16,10 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Skeleton } from "../ui/skeleton";
 import { FRAMING_FORBIDDEN, refusalOf } from "~/lib/frameRefusal";
+import type { Device } from "~/session/browser";
+import { DevicePicker, fitted } from "./devices";
 import { PickButton, PickNote, useFrameShare, type RoomShare } from "./frameShare";
 
-type Device = "phone" | "tablet" | "desktop";
-
-const DEVICES: { id: Device; label: string; width: number | null; icon: typeof MonitorIcon }[] = [
-  { id: "phone", label: "Phone", width: 390, icon: SmartphoneIcon },
-  { id: "tablet", label: "Tablet", width: 820, icon: TabletIcon },
-  { id: "desktop", label: "Desktop", width: null, icon: MonitorIcon },
-];
 const DEVICE_KEY = "plural.desktop.preview.device";
 // A burst of edits reloads the page once, a moment after the last one lands.
 const RELOAD_MS = 450;
@@ -36,17 +31,19 @@ interface PreviewPaneProps {
   send: (command: Command) => void;
   openPreview: (previewId: string) => Promise<string>;
   room: RoomShare;
+  /** Opens the page in a tab only this person sees; null where there are none. */
+  onOwnTab?: ((url: string) => void) | null;
 }
 
-export function PreviewPane({ preview, isHost, items, send, openPreview, room }: PreviewPaneProps) {
+export function PreviewPane({ preview, isHost, items, send, openPreview, room, onOwnTab = null }: PreviewPaneProps) {
   const [editing, setEditing] = useState(false);
   if (preview === null || editing) {
     return isHost ? <AddressForm current={preview} send={send} onDone={() => setEditing(false)} onCancel={preview ? () => setEditing(false) : undefined} /> : <NoPreview />;
   }
-  return <Live key={preview.id} preview={preview} isHost={isHost} items={items} send={send} openPreview={openPreview} room={room} onChange={() => setEditing(true)} />;
+  return <Live key={preview.id} preview={preview} isHost={isHost} items={items} send={send} openPreview={openPreview} room={room} onOwnTab={onOwnTab} onChange={() => setEditing(true)} />;
 }
 
-function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omit<PreviewPaneProps, "preview"> & { preview: PreviewView; onChange: () => void }) {
+function Live({ preview, isHost, items, send, openPreview, room, onOwnTab, onChange }: Omit<PreviewPaneProps, "preview"> & { preview: PreviewView; onChange: () => void }) {
   // A site is the same address for everyone and is never fetched by the host or the relay.
   const external = externalPreview(preview);
   // shortcut: only a relay serves the handed-out address, so a browser host of a `--local` room gets no
@@ -193,22 +190,15 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
   useLayoutEffect(() => {
     const element = stage.current;
     if (!element) return;
-    const fit = () => setBox({ width: element.clientWidth, height: element.clientHeight });
-    const observer = new ResizeObserver(fit);
+    const measure = () => setBox({ width: element.clientWidth, height: element.clientHeight });
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
-    fit();
+    measure();
     return () => observer.disconnect();
   }, []);
-  const wanted = DEVICES.find((item) => item.id === device)?.width ?? null;
-  const inset = wanted === null ? 0 : 24;
-  const space = Math.max(0, box.width - inset * 2);
-  // A device wider than the pane shrinks to fit, as a browser's device toolbar does.
-  const scale = wanted !== null && space > 0 && space < wanted ? space / wanted : 1;
-  const frameWidth = wanted ?? box.width;
-  const frameHeight = (box.height - inset * 2) / scale;
+  const fit = fitted(device, box);
   const host = previewLabel(preview);
   const opens = address === null ? null : safeFrame(own ?? address);
-  const left = wanted === null ? 0 : Math.max(inset, (box.width - frameWidth * scale) / 2);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -233,25 +223,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
             )}
           </span>
         </div>
-        <div className="flex items-center rounded-md bg-muted/60 p-0.5" role="radiogroup" aria-label={t("Device width")}>
-          {DEVICES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={device === item.id}
-              aria-label={t(item.label)}
-              title={item.width ? `${t(item.label)} · ${item.width}px` : t(item.label)}
-              onClick={() => pick(item.id)}
-              className={cn(
-                "flex size-6 items-center justify-center rounded-[5px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                device === item.id && "bg-background text-foreground shadow-xs",
-              )}
-            >
-              <item.icon className="size-3.5" />
-            </button>
-          ))}
-        </div>
+        <DevicePicker device={device} onPick={pick} />
         <Button size="icon-xs" variant="ghost-muted" title={t("Reload")} aria-label={t("Reload")} onClick={() => setReload((value) => value + 1)}>
           <RotateCwIcon />
         </Button>
@@ -276,7 +248,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
           ) : null}
         </div>
       ) : null}
-      <div ref={stage} className={cn("relative min-h-0 flex-1 overflow-hidden", wanted !== null && "bg-muted/30")} onPointerLeave={share.leave}>
+      <div ref={stage} className={cn("relative min-h-0 flex-1 overflow-hidden", fit.framed && "bg-muted/30")} onPointerLeave={share.leave}>
         {error !== null ? (
           <Notice title={t("The preview did not open")} detail={error} />
         ) : refused !== null ? (
@@ -285,6 +257,11 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
             detail={refused === FRAMING_FORBIDDEN ? t("It forbids being shown inside another app. Open it in your browser instead.") : t("It did not answer. Check the address, or open it in your browser.")}
             action={
               <div className="flex gap-1.5">
+                {onOwnTab != null && opens !== null ? (
+                  <Button size="xs" onClick={() => onOwnTab(opens)}>
+                    <PanelTopIcon /> {t("Open in a tab of my own")}
+                  </Button>
+                ) : null}
                 <Button size="xs" variant="outline" disabled={opens === null} onClick={() => opens !== null && window.open(opens, "_blank", "noopener,noreferrer")}>
                   <ExternalLinkIcon /> {t("Open in browser")}
                 </Button>
@@ -313,12 +290,12 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
           />
         ) : address !== null && shown !== null && box.width > 0 ? (
           <div
-            className={cn("absolute overflow-hidden bg-white", wanted !== null && "rounded-lg shadow-[0_8px_30px_-12px_rgb(0_0_0/60%)] ring-1 ring-border", share.picking && "ring-2 ring-primary")}
+            className={cn("absolute overflow-hidden bg-white", fit.framed && "rounded-lg shadow-[0_8px_30px_-12px_rgb(0_0_0/60%)] ring-1 ring-border", share.picking && "ring-2 ring-primary")}
             style={{
-              width: frameWidth * scale,
-              height: frameHeight * scale,
-              left,
-              top: inset,
+              width: fit.width * fit.scale,
+              height: fit.height * fit.scale,
+              left: fit.left,
+              top: fit.top,
             }}
           >
             <iframe
@@ -329,11 +306,11 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
               sandbox="allow-scripts allow-forms allow-same-origin"
               onLoad={loaded}
               className="origin-top-left border-0 [:root[data-resizing]_&]:pointer-events-none"
-              style={{ width: frameWidth, height: frameHeight, transform: scale === 1 ? undefined : `scale(${scale})` }}
+              style={{ width: fit.width, height: fit.height, transform: fit.scale === 1 ? undefined : `scale(${fit.scale})` }}
             />
           </div>
         ) : null}
-        <PickNote share={share} box={stage} frame={{ left, top: inset, scale }} />
+        <PickNote share={share} box={stage} frame={{ left: fit.left, top: fit.top, scale: fit.scale }} />
         {loading && error === null && !down ? (
           <div className="pointer-events-none absolute inset-0 flex flex-col gap-3 bg-background p-4" aria-busy="true">
             <span className="sr-only" role="status">{t("Loading the preview…")}</span>
@@ -446,7 +423,7 @@ function NoPreview() {
   return <Notice title={t("No preview yet")} detail={t("When the host or the agent shares a site, it shows here.")} />;
 }
 
-function Notice({ title, detail, action }: { title: string; detail: string; action?: React.ReactNode }) {
+export function Notice({ title, detail, action }: { title: string; detail: string; action?: React.ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-8 pb-10 text-center">
       <p className="text-sm font-medium text-balance text-foreground">{title}</p>
