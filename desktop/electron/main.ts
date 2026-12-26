@@ -271,6 +271,13 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+/** The developer tools in a window of their own: docked, as Electron opens them on a Mac, they squeeze the page. */
+function toggleDevTools(): void {
+  const contents = main?.webContents;
+  if (contents?.isDevToolsOpened()) contents.closeDevTools();
+  else contents?.openDevTools({ mode: "detach" });
+}
+
 function menu(): void {
   const key = (accelerator: string | null) => (accelerator === null ? {} : { accelerator });
   const quick = quickKeys();
@@ -300,7 +307,21 @@ function menu(): void {
       ],
     },
     { role: "editMenu" },
-    { role: "viewMenu" },
+    {
+      // Electron's own View menu, but for the developer tools.
+      label: "View",
+      submenu: [
+        { role: "reload" },
+        { role: "forceReload" },
+        { label: "Toggle Developer Tools", accelerator: process.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I", click: toggleDevTools },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     { role: "windowMenu" },
     { role: "help", submenu: [{ label: "Report a Problem…", click: () => toPage("report") }] },
   ];
