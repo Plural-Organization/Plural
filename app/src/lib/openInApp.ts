@@ -1,5 +1,6 @@
 // Handing the link a page was opened with to the installed desktop app. People send links to the hosted web app, since
 // those open for anyone; whoever has the app is asked by their browser to open it there, without looking for a button.
+import { appContinueLink } from "./continueLink";
 import { handheld } from "./device";
 import { appLink, HOSTED_APP, readLink } from "./joinLink";
 
@@ -12,10 +13,12 @@ const ASKED = "plural.app.asked";
 export interface Opened {
   join: string;
   org: string;
+  /** Another agent's session to continue ("codex:…"), when the link names one. */
+  session?: string;
 }
 
 /** The same link for the installed app, or null when there is nothing in it to open. */
-export function linkForApp({ join, org }: Opened): string | null {
+export function linkForApp({ join, org, session }: Opened): string | null {
   if (join !== "") {
     try {
       readLink(join);
@@ -24,6 +27,7 @@ export function linkForApp({ join, org }: Opened): string | null {
       return null;
     }
   }
+  if (session) return appContinueLink(session);
   return org === "" ? null : `plural://open#org=${encodeURIComponent(org)}`;
 }
 
