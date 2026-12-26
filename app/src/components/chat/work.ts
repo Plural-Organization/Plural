@@ -42,6 +42,7 @@ const VERBS: Record<string, [running: string, done: string]> = {
   browser_open: ["Opening a page", "Opened a page"],
   browser_look: ["Looking at the page", "Looked at the page"],
   browser_act: ["Using the page", "Used the page"],
+  tool_search: ["Looking for tools", "Looked for tools"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };

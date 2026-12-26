@@ -3631,6 +3631,8 @@ export const kk: Record<string, string> = {
   "Opened a page": "Бетті ашты",
   "Looking at the page": "Бетті қарап жатыр",
   "Looked at the page": "Бетті қарады",
+  "Looking for tools": "Құралдарды іздеп жатыр",
+  "Looked for tools": "Құралдарды іздеді",
   "Using the page": "Бетте әрекет жасап жатыр",
   "Used the page": "Бетте әрекет жасады",
 };

@@ -3642,6 +3642,8 @@ export const ru: Record<string, string> = {
   "Opened a page": "Открыл страницу",
   "Looking at the page": "Смотрит страницу",
   "Looked at the page": "Посмотрел страницу",
+  "Looking for tools": "Ищет инструменты",
+  "Looked for tools": "Искал инструменты",
   "Using the page": "Нажимает на странице",
   "Used the page": "Поработал на странице",
 };

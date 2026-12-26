@@ -2,12 +2,13 @@
 // computer for the host in the desktop app, and through the address the host hands out for a guest or a
 // browser; a site on the internet loads from its own address for everyone. It reloads when the agent
 // changes files. Only the handed-out address carries the bridge, so pointers and picking work there.
-import { externalPreview, hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
+import { CommandRejected, externalPreview, hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
 
 type PreviewView = NonNullable<SessionState["preview"]>;
 import { BotIcon, ExternalLinkIcon, GlobeIcon, PanelTopIcon, RotateCwIcon, ServerIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
+import { heard } from "~/i18n/heard";
 import { BRIDGE_CODE, bridgeScript } from "~/lib/bridge";
 import { nextRetry, RETRY_FIRST_MS } from "~/lib/previewRetry";
 import { cn } from "~/lib/utils";
@@ -79,17 +80,19 @@ function Live({ preview, isHost, items, send, openPreview, room, onOwnTab, onCha
     }
   };
 
+  // The host's server opens only to whoever may write: asked again once the host lets this person.
+  const writes = room.canPick;
   useEffect(() => {
     if (direct) return;
     let alive = true;
     setError(null);
     openPreview(preview.id)
       .then((url) => alive && setAddress(url))
-      .catch((reason: unknown) => alive && setError(reason instanceof Error ? reason.message : String(reason)));
+      .catch((reason: unknown) => alive && setError(heard(reason instanceof CommandRejected ? reason.error.message : reason instanceof Error ? reason.message : String(reason))));
     return () => {
       alive = false;
     };
-  }, [preview.id, direct, openPreview]);
+  }, [preview.id, direct, openPreview, writes]);
 
   // Each load first asks the server again past the cache, so the frame shows the page as it is now;
   // on the host's computer a refused connection shows instead of an empty frame.

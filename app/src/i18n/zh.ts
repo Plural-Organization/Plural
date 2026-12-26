@@ -3634,6 +3634,8 @@ export const zh: Record<string, string> = {
   "Opened a page": "已打开页面",
   "Looking at the page": "正在查看页面",
   "Looked at the page": "已查看页面",
+  "Looking for tools": "正在查找工具",
+  "Looked for tools": "已查找工具",
   "Using the page": "正在操作页面",
   "Used the page": "已操作页面",
 };
