@@ -182,7 +182,7 @@ For longer work the agent keeps a list of its steps. The one it is at stands abo
 
 ## Commands in the background
 
-The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. When one ends the agent is told and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
+The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. While the agent waits for one with steps left, the list of steps says that it runs in the background. A message you write while a command runs does not wait for it: once the command has run for five seconds it moves to the background and the agent answers you. When one ends the agent is told, in the middle of its work or by a new start, and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
 
 ## Continue a session from another agent
 
@@ -334,7 +334,7 @@ What does not move: your model key, plugins and MCP servers (hers apply), your f
 
 ### Approvers
 
-When you step away, a run waits on a card only you can answer. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started (unless you also [trust them](#trusting-one-person)), or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+When you step away, a run waits on a card only you can answer. If you write to the agent while a card is open, the card is put aside: the agent reads your message first and asks again if the action is still needed. A participant's message leaves the card open. A card nobody answers in two minutes is closed: the action is not done, and the agent is told that nobody answered, not that you refused. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, approve a call their own prompt started (unless you also [trust them](#trusting-one-person)), or answer for a command that cannot be undone, like `git reset --hard`: those wait for you. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
 
 ## Permission modes
 

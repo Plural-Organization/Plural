@@ -1563,6 +1563,7 @@ export interface FolderAccess {
 export interface ApprovalResolved {
   approval_id: string;
   decision: ApprovalDecision;
+  put_off: boolean;
   resolved_by: string | null;
   type: "approval.resolved";
 }

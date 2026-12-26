@@ -1,7 +1,8 @@
 import asyncio
 import re
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 
 import structlog
@@ -74,10 +75,11 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.resilient import ResilientProvider
 from plural.agent.tools.base import ToolCtx, ToolResult
+from plural.agent.tools.extra.steps import STEPS
 from plural.agent.tools.registry import ToolRegistry
 from plural.agent.tracing import INPUT_CHARS, OUTPUT_CHARS, Span, Tracer, clip
 from plural.core.ports import IdGenerator
-from plural.core.provenance import merge
+from plural.core.provenance import is_guest_originated, merge
 from plural.protocol.models import (
     ContextPart,
     ContextPartKind,
@@ -116,10 +118,32 @@ WRAP_UP = (
     "above shows it."
 )
 OUT_OF_TURNS = "Not executed: the run is out of steps"
+# How many rounds of tool calls a list with steps left may go without a change before the model is
+# reminded of it, and again after as many more.
+STEPS_EVERY = 8
+STEPS_STALE = (
+    "The people in the room follow your list of steps, and it has not changed for a while. If it "
+    "is behind, send the whole list with `steps` beside your next call; if it is right, go on."
+)
+# What a run that answered with steps left is asked, so that the list says what was done.
+STEPS_CLOSE = (
+    "Your answer has reached the people in the room, but the list of steps they see still has "
+    "some left. Send the whole list once more with `steps`: done for each step that the "
+    "conversation above shows was done, the others as they are. Your answer is given, so a step "
+    "that was only to answer is done. Call nothing else and write nothing; if the list is right "
+    "as it stands, reply OK."
+)
+CALLED_AWAY = (
+    "Not executed: somebody wrote to you while the command before it ran. Answer them first; make "
+    "this call again if it is still needed."
+)
+RUN_OVER = "Not executed: the run is over"
+# The answer is there already, so whoever asked does not wait long for the list to follow.
+STEPS_CLOSE_S = 60.0
 # A short reply that ends on what the model is about to do: "I'll read pages.py next."
 _PROMISE = re.compile(
-    r"(?:^|[.!?:\n]\s*)(?:I['’]ll|I will|I am going to|I['’]m going to|Let me|Next,? I|"
-    r"Now I['’]ll|I['’]m waiting|I am waiting)\b",
+    r"(?:^|[.!?:\n]\s*)(?:(?:Now )?I['’]ll(?! wait\b)|I will(?! wait\b)|I am going to|"
+    r"I['’]m going to|Let me(?! know\b)|Next,? I)\b",
     re.IGNORECASE,
 )
 # The same in Russian, the language many rooms are in: "Сейчас посмотрю pages.py." The verbs are
@@ -129,8 +153,19 @@ _PROMISE_RU = re.compile(
     r"(?:(?:Сейчас|Теперь|Далее|Дальше|Сначала|Затем|Потом)\s+)?(?:я\s+)?(?:сейчас\s+)?"
     r"(?:прочитаю|посмотрю|проверю|запущу|изучу|открою|найду|поищу|исправлю|добавлю|обновлю|"
     r"напишу|создам|сделаю|начну|разберусь|выполню|гляну|перейду|займусь|попробую|внесу|изменю|"
-    r"удалю|подожду|приступаю|приступлю)"
-    r"|Давайте\s+я|Я\s+собираюсь|Я\s+жду|Жду)\b",
+    r"удалю|приступаю|приступлю)"
+    r"|Давайте\s+я|Я\s+собираюсь)\b",
+    re.IGNORECASE,
+)
+# Waiting for a command or a tool, which ends with the reply. Waiting for a person ("Жду от Андрея
+# ответ") is a right way to end one.
+_WAITS = re.compile(
+    r"(?:^|[.!?:\n]\s*)(?:"
+    r"(?:I['’]m waiting|I am waiting|I['’]ll wait|I will wait)\b[^.!?\n]*"
+    r"\b(?:results?|output|commands?|tools?|tests?|builds?|downloads?|finish\w*|complet\w*)"
+    r"|(?:Я\s+)?(?:жду|подожду)\b[^.!?\n]*"
+    r"\b(?:результат|вывод|команд|инструмент|тест|сборк|загрузк|скачиван|заверш|окончан|выполнен)"
+    r"\w*)\b",
     re.IGNORECASE,
 )
 # A provider's error that names an attached picture or PDF: "Could not process image",
@@ -143,14 +178,21 @@ def _about_media(reason: str) -> bool:
     return _MEDIA.search(reason) is not None
 
 
+# A reply longer than this is a report, whatever it says comes next.
+REPORT_CHARS = 600
+# Said beside a finished list, a text longer than this is the answer; a word on what came out of a
+# part is shorter.
+ANSWER_CHARS = 300
+
+
 def promises(text: str) -> bool:
     """A reply that announces work instead of reporting it. A long reply is a report even when
     it says what comes next, so only short ones count."""
     reply = text.strip()
-    if not 0 < len(reply) <= 600:
+    if not 0 < len(reply) <= REPORT_CHARS:
         return False
     tail = reply[-300:]
-    return _PROMISE.search(tail) is not None or _PROMISE_RU.search(tail) is not None
+    return any(pattern.search(tail) for pattern in (_PROMISE, _PROMISE_RU, _WAITS))
 
 
 class BriefingFailed(Exception):
@@ -204,6 +246,10 @@ class _Turn:
 FALLBACK_WINDOW = 128_000
 
 
+def _nothing_ended(_: Provenance) -> str:
+    return ""
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -222,10 +268,16 @@ class AgentLoop:
         role: str = "main",
         hooks: LoopHooks | None = None,
         still_open: Callable[[], str] | None = None,
+        steps_left: Callable[[], str] | None = None,
+        ended_behind: Callable[[Provenance], str] | None = None,
     ) -> None:
         self._tools = tools
         # What a summary must not lose, whatever it says: steps left, commands that still run.
         self._still_open = still_open or str
+        # The list of steps as the room sees it, while one of them is left.
+        self._steps_left = steps_left or str
+        # What ended in the background since, for a run with these limits, told once.
+        self._ended_behind = ended_behind or _nothing_ended
         self._gate = gate
         self._hooks = hooks or NoHooks()
         self._context = context
@@ -304,6 +356,9 @@ class AgentLoop:
 
     def steer(self, turn: UserTurn) -> None:
         self._steer.append(turn)
+        self._runner.wanted.set()
+        if not is_guest_originated(turn.provenance) and not turn.unasked:
+            self._runner.called.set()
 
     def follow_up(self, turn: UserTurn) -> None:
         self._follow_up.append(turn)
@@ -475,12 +530,15 @@ class AgentLoop:
             for turn in queue:
                 if turn.id == prompt_id:
                     queue.remove(turn)
+                    if not self._steer:
+                        self._runner.nobody_waits()
                     return True
         return False
 
     def drain_pending(self) -> list[UserTurn]:
         pending = [*self._steer, *self._follow_up]
         self._steer.clear()
+        self._runner.nobody_waits()
         self._follow_up.clear()
         return pending
 
@@ -521,6 +579,12 @@ class AgentLoop:
         # A run nobody asked for may end without a word.
         unasked = prompt.unasked
         nudges = 0
+        # Rounds of tool calls since the list of steps was sent; None before the first round.
+        since_steps: int | None = None
+        listed = self._steps_left()
+        # A command this run left in the background wakes the agent, so it may end on "I'll go on
+        # when it is done".
+        left_running = False
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
         await self._window_by_now()
@@ -613,10 +677,32 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CIRCLING))
                 if fresh := self._declare_loaded_tools():
                     yield ToolsLoaded(fresh)
+                left_running = left_running or any(result.background for result in ended)
+                if ended:
+                    # Code can send the list too, so a list that changed counts as sent.
+                    left = self._steps_left()
+                    sent = left != listed or any(c.name == STEPS for c in assistant.tool_calls)
+                    since_steps, listed = 0 if sent else (since_steps or 0) + 1, left
+                    if left and since_steps and since_steps % STEPS_EVERY == 0:
+                        note = NotesTurn(source=HARNESS_SOURCE, text=f"{STEPS_STALE}\n\n{left}")
+                        self._conversation.append(note)
                 # Tools that all ask to terminate hand the turn back without another model call.
                 has_tool_calls = bool(ended) and not all(result.terminate for result in ended)
+                if (
+                    has_tool_calls
+                    and all(call.name == STEPS for call in assistant.tool_calls)
+                    and not any(result.is_error for result in ended)
+                    and not self._steps_left()
+                    and len(assistant.text.strip()) > ANSWER_CHARS
+                ):
+                    # The answer came beside the finished list. Asked once more, the model would
+                    # only say it again in short, and that would stand as its answer.
+                    has_tool_calls = False
                 if has_tool_calls:
                     nudges = 0
+                    # Told now, it goes into this answer; told after it, it would bring a second.
+                    if behind := self._ended_behind(provenance):
+                        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=behind))
                 if (has_tool_calls or self._steer or self._follow_up) and (
                     limit := self._gate.turn_limit(usage=self._usage, provenance=provenance)
                 ):
@@ -626,6 +712,7 @@ class AgentLoop:
                 if (
                     not has_tool_calls
                     and not queued
+                    and not left_running
                     and nudges < MAX_NUDGES
                     and promises(assistant.text)
                 ):
@@ -637,6 +724,12 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=NUDGE))
                     continue
                 if not has_tool_calls and not queued:
+                    if since_steps is not None and answered:
+                        async for event in self._close_steps(provenance, cancel):
+                            yield event
+                        if cancel.is_set():
+                            yield RunEnd(RunEndReason.ABORTED, self._usage)
+                            return
                     if answered or unasked:
                         yield RunEnd(RunEndReason.STOP, self._usage)
                     else:
@@ -700,6 +793,52 @@ class AgentLoop:
             yield start
             yield end
 
+    async def _close_steps(
+        self, provenance: Provenance, cancel: asyncio.Event
+    ) -> AsyncIterator[AgentEvent]:
+        """One more model call after the answer when the list of steps still has some left.
+
+        A model often answers without ticking off its last steps, and the room would go on
+        seeing them as open. Only the model knows which were done, so it is asked; nobody ticks
+        them for it. Its words are not shown, as the answer is the last thing to read, and only
+        `steps` runs. Without a new list, whatever the reason, the old one stays.
+        """
+        left = self._steps_left()
+        if not left or self._gate.turn_limit(usage=self._usage, provenance=provenance):
+            return
+        before = len(self._conversation)
+        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=f"{STEPS_CLOSE}\n\n{left}"))
+        turn = _Turn(self._ids.new("m_"))
+        fills: list[AgentEvent] = []
+        finished = False
+        try:
+            async with asyncio.timeout(STEPS_CLOSE_S):
+                async with aclosing(self._model_turn(turn, cancel)) as events:
+                    async for event in events:
+                        if isinstance(event, ContextFill):
+                            fills.append(event)
+            finished = not cancel.is_set() and turn.stop not in _UNFINISHED
+        except (ProviderError, TimeoutError) as error:
+            log.warning("agent.close_steps_failed", error=str(error) or "timed out")
+        for fill in fills:
+            yield fill
+        assistant = turn.assistant()
+        if not finished or all(call.name != STEPS for call in assistant.tool_calls):
+            # Nothing came of it, so the conversation ends on the answer, as the room's does.
+            del self._conversation[before:]
+            self._measured = min(self._measured, before)
+            return
+        self._conversation.append(assistant)
+        for call in assistant.tool_calls:
+            if call.name == STEPS:
+                async for event in self._runner.run_group((call,), provenance, cancel):
+                    if isinstance(event, ToolEnd):
+                        self._answer(call, event.result)
+                    yield event
+            else:
+                # Not shown: under a finished answer it would read as something that failed.
+                self._answer(call, self._runner.skip(call, RUN_OVER)[1].result)
+
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""
         if prompt.chat:
@@ -720,7 +859,7 @@ class AgentLoop:
             self._compaction_failed = True
             log.warning("agent.compaction_failed", error=str(error))
 
-    async def _model_turn(self, turn: _Turn, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
+    async def _model_turn(self, turn: _Turn, cancel: asyncio.Event) -> AsyncGenerator[AgentEvent]:
         """One model call: its text and thinking go out as deltas, the rest is kept in `turn`."""
         measured = len(self._conversation)
         request = await self._hooks.request(self._request())
@@ -763,7 +902,13 @@ class AgentLoop:
         the run must stop here: it went on circling after it was told, or it was cancelled.
         `circling` gets an item when the calls made a first full circle, for the caller to tell
         the model."""
+        called_away = False
         for group in self._runner.groups(calls):
+            if called_away:
+                # Not shown: nothing failed, and the text is for the model.
+                for call in group:
+                    self._answer(call, self._runner.skip(call, CALLED_AWAY)[1].result)
+                continue
             results: dict[str, ToolResult] = {}
             async for event in self._runner.run_group(group, provenance, cancel):
                 if isinstance(event, ToolEnd):
@@ -779,6 +924,7 @@ class AgentLoop:
             if cancel.is_set():
                 yield RunEnd(RunEndReason.ABORTED, self._usage)
                 return
+            called_away = any(result.called_away for result in results.values())
             for call in group:
                 if call.id not in results:
                     continue
@@ -1013,6 +1159,7 @@ class AgentLoop:
         if self._steer:
             steered = list(self._steer)
             self._steer.clear()
+            self._runner.nobody_waits()
             return steered
         if not has_tool_calls and self._follow_up:
             return [self._follow_up.popleft()]

@@ -59,6 +59,13 @@ class ApprovalExpired:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalPutOff:
+    """The host wrote to the agent instead of answering this card."""
+
+    approval_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class HandoverLapsed:
     """An offer went unanswered, or the host's word to a successor was not taken up in time."""
 
@@ -349,6 +356,7 @@ InboxMessage = (
     | AgentOutput
     | ApprovalNeeded
     | ApprovalExpired
+    | ApprovalPutOff
     | HandoverLapsed
     | HostDisplaced
     | RelayStateChanged

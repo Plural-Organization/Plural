@@ -109,6 +109,7 @@ export const FROM_CLIENT: readonly string[] = [
   "{call}: blocked ({name})",
   "{call}: rejected (timeout)",
   "{call}: rejected ({name})",
+  "{call}: put aside, {name} wrote to the agent",
   "{call}: allowed for the session ({name})",
   "{call}: allowed ({name})",
   "the agent may use {tool} without asking",

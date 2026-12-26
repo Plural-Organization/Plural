@@ -3066,6 +3066,7 @@ export const kk: Record<string, string> = {
   "{call}: blocked ({name})": "{call}: бұғатталды ({name})",
   "{call}: rejected (timeout)": "{call}: қабылданбады (уақытында жауап болмады)",
   "{call}: rejected ({name})": "{call}: қабылданбады ({name})",
+  "{call}: put aside, {name} wrote to the agent": "{call}: кейінге қалдырылды, {name} агентке жазды",
   "{call}: allowed for the session ({name})": "{call}: бүкіл сессияға рұқсат берілді ({name})",
   "{call}: allowed ({name})": "{call}: рұқсат берілді ({name})",
   "the agent may use {tool} without asking": "Агент {tool} құралын сұрамай қолдана алады",
