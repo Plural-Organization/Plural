@@ -50,6 +50,14 @@ def resolve(
     return ApprovalResolved(approval_id=approval_id, decision=decision, resolved_by=resolved_by)
 
 
+def put_off(state: SessionState, approval_id: str, *, by: str) -> ApprovalResolved | None:
+    if approval_id not in state.approvals:
+        return None
+    return ApprovalResolved(
+        approval_id=approval_id, decision=ApprovalDecision.REJECT, resolved_by=by, put_off=True
+    )
+
+
 def expire(state: SessionState, approval_id: str) -> ApprovalResolved | None:
     if approval_id not in state.approvals:
         return None

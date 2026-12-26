@@ -645,6 +645,8 @@ class ApprovalResolved(EventBase):
     approval_id: str
     decision: ApprovalDecision
     resolved_by: str | None = None
+    # Not a refusal: the host wrote to the agent instead, which may ask again.
+    put_off: bool = False
 
 
 class PolicyRuleAdded(EventBase):

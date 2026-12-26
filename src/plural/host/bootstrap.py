@@ -98,10 +98,11 @@ from plural.host.inbox import (
     StepsShown,
 )
 from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
+from plural.host.jobs import ended_note
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.naming import SessionNamer
-from plural.host.open_work import still_open
+from plural.host.open_work import steps_left, still_open
 from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
 from plural.host.own_inbox import HubInbox
@@ -591,7 +592,8 @@ async def _assemble(
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(PreviewTool(InboxPreview(inbox)))
-    tools.register(StepsTool(lambda steps: inbox.put(StepsShown(steps))))
+    steps_tool = StepsTool(lambda steps: inbox.put(StepsShown(steps)))
+    tools.register(steps_tool)
     memory = ProjectMemory(settings.notes_in or workspace.root)
     tools.register(RememberTool(memory))
     people = InboxPeople(inbox)
@@ -746,6 +748,11 @@ async def _assemble(
             compact_at=settings.compact_at,
         ),
         still_open=lambda: still_open(actor.state),
+        # The tool knows its list before the room does; after a restart only the room has it.
+        steps_left=lambda: steps_left(
+            actor.state.steps if steps_tool.shown is None else steps_tool.shown
+        ),
+        ended_behind=lambda run: redactor.redact(ended_note(shells.take_ended(run))),
     )
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")

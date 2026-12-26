@@ -44,3 +44,19 @@ async def test_the_room_sees_the_steps_and_a_done_list_goes_with_the_next_prompt
         await owner.client.send(PromptSubmit(text="hi"))
         await owner.next(RunEnded)
         assert owner.client.projection.state.steps == ()
+
+
+async def test_steps_left_behind_are_ticked_off_before_the_run_ends(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("steps", "c1", steps=[{"text": "Compare", "state": "doing"}]),
+            reply("The verdict."),
+            use_tool("steps", "c2", steps=[{"text": "Compare", "state": "done"}]),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="compare them"))
+        await owner.next(RunEnded)
+        steps = owner.client.projection.state.steps
+        assert [step.state for step in steps] == [StepState.DONE]

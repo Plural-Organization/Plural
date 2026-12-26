@@ -27,7 +27,12 @@ class OnlyAgents(StubGate):
     """Lets the delegation through, like the host's default rule, and denies everything else."""
 
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
         self.seen.append((subject, provenance))
         return GateResult(allowed=call.name == "agent", reason="stub")

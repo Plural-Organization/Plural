@@ -3077,6 +3077,7 @@ export const ru: Record<string, string> = {
   "{call}: blocked ({name})": "{call}: заблокировано ({name})",
   "{call}: rejected (timeout)": "{call}: отклонено (никто не ответил вовремя)",
   "{call}: rejected ({name})": "{call}: отклонено ({name})",
+  "{call}: put aside, {name} wrote to the agent": "{call}: отложено, {name} пишет агенту",
   "{call}: allowed for the session ({name})": "{call}: разрешено на всю сессию ({name})",
   "{call}: allowed ({name})": "{call}: разрешено ({name})",
   "the agent may use {tool} without asking": "Агент может использовать {tool} без вопросов",
