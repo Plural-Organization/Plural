@@ -38,7 +38,7 @@ The app checks again when it acts: if the tab is on another site by then, nothin
 
 - A page is Electron's `<webview>`: a process of its own, with no preload and no way to the app. Being drawn with the app, it lets menus and dialogs go over it, which a separate native view does not. All of them live in one layer of the app and are laid over the panel, because a page starts over when its element moves.
 - The app offers its browser when it connects (`browser.offer`). The host sends `browser.asked` to that one connection and waits for `browser.answer`.
-- The agent works also when the tab, the panel or the window is out of sight, and never takes the keyboard: its keys go into the page itself, not to what the person is typing in.
+- The agent works also when the tab, the panel or the window is out of sight, and never takes the keyboard. The browser's own way of pressing a mouse button or a key moves the focus into the page, and what the person is typing in the chat goes with it. So a click is made in the page, on what is on top at that point, and keys go to the page alone. A site that insists on a real mouse (`isTrusted`) does not take such a click.
 - While it acts, a page's `confirm` and the like are answered for it, "no" unless it said otherwise, and it is told what was asked. A window a page opens becomes a tab.
 
 ## Consequences
@@ -46,7 +46,7 @@ The app checks again when it acts: if the tab is on another site by then, nothin
 - What the agent reads of a page goes to the model and into the session, as with any tool. That is why the person's own tabs are out of its reach altogether, and not a matter of a question.
 - A page can say anything to the agent. It can press nothing on another site without a yes, but on an allowed one it acts as it understands the page.
 - The agent cannot use a site the person is signed in to. Whoever wants that signs in in the agent's tab.
-- Frames of another site inside a page are not read; they can be clicked by a point in a picture.
+- Frames of another site inside a page are not read or used: a card form or a captcha in one is for the person.
 - With no desktop app connected, the tools say that there is no browser here.
 
 ## Not chosen

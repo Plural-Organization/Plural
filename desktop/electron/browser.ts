@@ -11,6 +11,8 @@ const WORK_JAR = /^plural-work-[A-Za-z0-9_-]{1,80}$/;
 const isWork = (partition: string): boolean => WORK_JAR.test(partition);
 
 const LOAD_MS = 20_000;
+// One question to a page. What waits longer waits for good, and the tab with it.
+const ANSWER_MS = 10_000;
 const CONSOLE_LINES = 100;
 
 const isLocal = (site: string): boolean => site.startsWith("localhost:");
@@ -45,6 +47,8 @@ interface Kept {
   /** The numbered things of the last reading; a new page has none of them. */
   refs: number[];
   failed: { url: string; code: number; reason: string } | null;
+  /** What the agent asked before and is not done yet: one thing after another. */
+  before: Promise<unknown>;
   busy: boolean;
   /** What the page asked of the system while the agent acted, which was refused for it. */
   refused: string[];
@@ -66,13 +70,43 @@ const HOLD_DIALOGS = (accept: boolean) => `(() => {
   w.__pluralAsked = () => { Object.assign(w, was); delete w.__pluralAsked; return said; };
 })()`;
 const LET_DIALOGS = "window.__pluralAsked ? window.__pluralAsked() : []";
-// Settled: nothing in the page changed for a quarter of a second, or two seconds went by.
+// Settled: nothing in the page changed for a quarter of a second, or a second went by.
 const QUIET = `new Promise((done) => {
-  let timer = setTimeout(end, 250); const last = setTimeout(end, 2000);
+  let timer = setTimeout(end, 250); const last = setTimeout(end, 1000);
   const seen = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(end, 250); });
   function end() { seen.disconnect(); clearTimeout(timer); clearTimeout(last); done(true); }
   seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 })`;
+
+// A click, made in the page itself. A press of the browser's own mouse moves the keyboard into the page, and what the
+// person is typing elsewhere goes with it. It lands on what is on top at that point, as a real one does.
+const CLICK = `(x, y) => {
+  let on = null; let root = document; let left = x; let top = y;
+  for (;;) {
+    on = root.elementFromPoint(left, top);
+    while (on && on.shadowRoot) { const inner = on.shadowRoot.elementFromPoint(left, top); if (!inner || inner === on) break; on = inner; }
+    if (!on || (on.tagName !== "IFRAME" && on.tagName !== "FRAME")) break;
+    let inside = null; try { inside = on.contentDocument; } catch {}
+    if (!inside) return "frame";
+    const box = on.getBoundingClientRect(); left -= box.left + on.clientLeft; top -= box.top + on.clientTop; root = inside;
+  }
+  if (!on) return "nothing";
+  if (on.closest(":disabled")) return "ok";
+  if (on.closest("select")) return "select";
+  const view = on.ownerDocument.defaultView;
+  const common = { bubbles: true, cancelable: true, composed: true, view, clientX: left, clientY: top, screenX: view.screenX + left, screenY: view.screenY + top, button: 0, detail: 1 };
+  const pointer = { ...common, detail: 0, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  on.dispatchEvent(new view.PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
+  if (on.dispatchEvent(new view.MouseEvent("mousedown", { ...common, buttons: 1 }))) {
+    const holder = on.closest("a[href], button, input, textarea, select, summary, [tabindex], [contenteditable]:not([contenteditable='false'])");
+    if (holder) holder.focus({ preventScroll: true });
+    else if (on.ownerDocument.activeElement instanceof view.HTMLElement) on.ownerDocument.activeElement.blur();
+  }
+  on.dispatchEvent(new view.PointerEvent("pointerup", pointer));
+  on.dispatchEvent(new view.MouseEvent("mouseup", common));
+  if (on.isConnected) on.dispatchEvent(new view.MouseEvent("click", common));
+  return "ok";
+}`;
 
 export interface BrowserSays {
   /** A page asked for a window of its own: it becomes a tab beside it. */
@@ -142,7 +176,7 @@ export class Browser {
 
   private adopt(contents: WebContents, partition: string): void {
     const id = contents.id;
-    this.kept.set(id, { partition, console: [], refs: [], failed: null, busy: false, refused: [], pressing: false });
+    this.kept.set(id, { partition, console: [], refs: [], failed: null, before: Promise.resolve(), busy: false, refused: [], pressing: false });
     contents.once("destroyed", () => this.kept.delete(id));
     // Web pages only: no file of this computer, and no other program by its address.
     const guard = (event: { preventDefault: () => void }, url: string, main: boolean) => {
@@ -194,15 +228,19 @@ export class Browser {
     const contents = webContents.fromId(id);
     const kept = this.kept.get(id);
     if (contents === undefined || contents.isDestroyed() || kept === undefined || kept.partition !== `plural-work-${room}`) return { ok: false, text: "that tab is closed, or it is the person's own", site: null };
-    if (kept.busy) return { ok: false, text: "the page is still busy with what you asked before", site: siteOf(contents.getURL()) };
-    kept.busy = true;
-    try {
-      return await this.step(contents, kept, step);
-    } catch (error) {
-      return { ok: false, text: `the browser could not do it: ${error instanceof Error ? error.message : String(error)}`, site: contents.isDestroyed() ? null : siteOf(contents.getURL()) };
-    } finally {
-      kept.busy = false;
-    }
+    const turn = kept.before.then(async (): Promise<PageAnswer> => {
+      if (contents.isDestroyed()) return { ok: false, text: "that tab is closed", site: null };
+      kept.busy = true;
+      try {
+        return await this.step(contents, kept, step);
+      } catch (error) {
+        return { ok: false, text: `the browser could not do it: ${error instanceof Error ? error.message : String(error)}`, site: contents.isDestroyed() ? null : siteOf(contents.getURL()) };
+      } finally {
+        kept.busy = false;
+      }
+    });
+    kept.before = turn;
+    return turn;
   }
 
   private async step(contents: WebContents, kept: Kept, step: PageStep): Promise<PageAnswer> {
@@ -211,10 +249,13 @@ export class Browser {
       // The page takes text and keeps its menus open while the person's keyboard is elsewhere. That lasts as long as
       // this is attached, so it stays: let go after each step, the page would lose the focus and close what is open.
       await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+      // A page without a colour of its own is white, as in any browser, and not see-through: black in a picture.
+      await contents.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
       await contents.debugger.sendCommand("Page.enable");
       contents.debugger.on("message", (_event, method) => void (method === "Page.fileChooserOpened" && kept.refused.push("asked for a file, and none was given: ask the person to choose it in the tab themselves")));
     }
-    const send = <T>(method: string, params: Record<string, unknown> = {}) => contents.debugger.sendCommand(method, params) as Promise<T>;
+    const send = <T>(method: string, params: Record<string, unknown> = {}) =>
+      Promise.race([contents.debugger.sendCommand(method, params) as Promise<T>, pause(ANSWER_MS).then((): never => { throw new Error("the page does not answer. Reload it with browser_open"); })]);
     const evaluate = async <T>(expression: string): Promise<T | null> => {
       // A page that goes away while it is asked answers nothing.
       const reply = await Promise.race([send<{ result: { value?: T } }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }).catch(() => null), pause(4_000).then(() => null)]);
@@ -292,11 +333,22 @@ export class Browser {
     return text === "" ? "(The page shows no text.)" : text;
   }
 
-  private async picture(contents: WebContents): Promise<{ data: string; width: number; height: number } | null> {
+  /** Does it while the page is drawn: one that nobody has seen yet takes no key and has no picture. */
+  private async awake<T>(contents: WebContents, work: () => Promise<T>): Promise<T> {
     // A window that is hidden or minimized draws nothing until it is told to.
     const window = contents.hostWebContents;
     window?.setBackgroundThrottling(false);
-    const image = await Promise.race([contents.capturePage(), pause(5_000).then(() => null)]).finally(() => window?.setBackgroundThrottling(true));
+    try {
+      const frames = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
+      await Promise.race([contents.debugger.sendCommand("Runtime.evaluate", { expression: frames, awaitPromise: true }).catch(() => undefined), pause(1_500)]);
+      return await work();
+    } finally {
+      window?.setBackgroundThrottling(true);
+    }
+  }
+
+  private async picture(contents: WebContents): Promise<{ data: string; width: number; height: number } | null> {
+    const image = await this.awake(contents, () => Promise.race([contents.capturePage(), pause(5_000).then(() => null)]));
     if (image === null || image.isEmpty()) return null;
     // In the page's own pixels, whatever the screen's are, so that a point of the picture is a point of the page.
     const { result } = await contents.debugger.sendCommand("Runtime.evaluate", { expression: "[innerWidth, innerHeight]", returnByValue: true }) as { result: { value: [number, number] } };
@@ -336,8 +388,10 @@ export class Browser {
         if (typeof at === "string") return at;
         await mouse("mouseMoved", at);
         if (step.act === "click") {
-          await mouse("mousePressed", at, { button: "left", clickCount: 1 });
-          await mouse("mouseReleased", at, { button: "left", clickCount: 1 });
+          const { result } = await send<{ result: { value?: string } }>("Runtime.evaluate", { expression: `(${CLICK})(${at.x}, ${at.y})`, returnByValue: true, userGesture: true });
+          if (result.value === "frame") return "that is in a frame of another site, which you cannot use: ask the person to do it in the tab themselves";
+          if (result.value === "nothing") return "there is nothing at that point. Look at the page again";
+          if (result.value === "select") return "that is a list of the browser's own: use choose with its ref and the text to choose";
         }
         return at;
       }
@@ -403,11 +457,15 @@ export class Browser {
       if (result.objectId !== undefined) await send("Runtime.callFunctionOn", { objectId: result.objectId, functionDeclaration, arguments: [{ value: init }, { value: does ?? null }] });
       return;
     }
-    kept.pressing = true;
-    contents.sendInputEvent({ type: "keyDown", keyCode: native, modifiers });
-    if (text !== undefined) contents.sendInputEvent({ type: "char", keyCode: text, modifiers });
-    contents.sendInputEvent({ type: "keyUp", keyCode: native, modifiers });
-    kept.pressing = false;
+    await this.awake(contents, async () => {
+      kept.pressing = true;
+      contents.sendInputEvent({ type: "keyDown", keyCode: native, modifiers });
+      if (text !== undefined) contents.sendInputEvent({ type: "char", keyCode: text, modifiers });
+      contents.sendInputEvent({ type: "keyUp", keyCode: native, modifiers });
+      kept.pressing = false;
+      // The page has the key before it may go back to sleep.
+      await pause(60);
+    });
   }
 }
 

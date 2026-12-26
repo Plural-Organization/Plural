@@ -27,7 +27,7 @@ export interface WebTab {
   device: Device;
   /** The agent is doing something in it. */
   busy: boolean;
-  /** Drawn although nobody sees it, for the agent's picture of it. */
+  /** Drawn although nobody sees it, while the agent works in it. */
   awake: boolean;
   /** Where the agent pressed last; `key` tells two presses in one place apart. */
   touch: { x: number; y: number; key: number } | null;
@@ -181,6 +181,7 @@ export function dropTabs(room: string): void {
   rooms.delete(room);
   numbers.delete(room);
   lasts.delete(room);
+  turns.delete(room);
   shell().browserForget(room);
   version += 1;
   listeners.forEach((listener) => listener());
@@ -215,7 +216,15 @@ type Answer = Omit<CommandOf<"browser.answer">, "type" | "ask_id">;
 const refused = (text: string, tab: number | null = null): Answer => ({ ok: false, text, tab, site: null, picture_b64: null });
 
 /** Does what the agent asks in a page of this session's work; `show` brings the browser in sight when a tab opens. */
-export async function answerAsk(room: string, ask: BrowserAsked, show: () => void): Promise<Answer> {
+export function answerAsk(room: string, ask: BrowserAsked, show: () => void): Promise<Answer> {
+  // One after another: a model asks for a picture and the console at once, and a click may change what the next one sees.
+  const turn = (turns.get(room) ?? Promise.resolve()).then(() => answered(room, ask, show));
+  turns.set(room, turn.catch(() => undefined));
+  return turn;
+}
+const turns = new Map<string, Promise<unknown>>();
+
+async function answered(room: string, ask: BrowserAsked, show: () => void): Promise<Answer> {
   const work = tabsOf(room).tabs.filter((tab) => tab.jar === "work" && tab.src !== "");
   if (ask.act === "tabs") return { ok: true, text: work.length === 0 ? "You have no tabs open." : work.map((tab) => `tab ${tab.id}: ${tab.url}${tab.title === "" ? "" : ` (${tab.title.slice(0, 100)})`}`).join("\n"), tab: null, site: null, picture_b64: null };
   const wanted = ask.tab ?? lasts.get(room) ?? work.at(-1)?.id;
@@ -248,12 +257,11 @@ export async function answerAsk(room: string, ask: BrowserAsked, show: () => voi
     updateTab(room, id, { device });
     await pause(200);
   }
-  updateTab(room, id, { busy: true, awake: ask.act === "picture" });
+  updateTab(room, id, { busy: true, awake: true });
   let done: BrowserStepDone;
   try {
     const contents = await attached(room, id);
     if (contents === null) return refused("the page did not start. Try again", id);
-    if (ask.act === "picture") await pause(250);
     const act = ask.act === "open" || ask.act === "resize" ? "page" : ask.act;
     const sites = [...(ask.sites ?? []), ...(ask.site ? [ask.site] : [])];
     done = await shell().browserRun(room, contents, { act, ref: ask.ref, x: ask.x, y: ask.y, text: ask.text, accept: ask.accept, site: ask.site, sites, opened: ask.act === "open" && !isLocal(ask.url ?? "") });
