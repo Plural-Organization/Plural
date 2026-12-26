@@ -24,6 +24,8 @@ const NAME_CHARS = 200;
 
 // What is used by itself, and told by its name: nothing inside it is read again.
 const CONTROLS = new Set(["button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "listbox", "switch", "slider", "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "treeitem", "option", "DisclosureTriangle", "PopUpButton", "ColorWell", "Date", "DateTime", "InputTime"]);
+// These can hold more to press: the choices of a list, a branch of a tree, a menu within a menu, the cross of a tab.
+const HOLDERS = new Set(["listbox", "combobox", "treeitem", "menuitem", "tab", "link", "option"]);
 const REGIONS = new Set(["dialog", "alertdialog", "navigation", "main", "form", "search", "alert", "status", "tabpanel", "menu"]);
 const SILENT = new Set(["InlineTextBox", "MenuListPopup", "LineBreak", "ListMarker"]);
 
@@ -70,7 +72,7 @@ export function outline(frames: readonly (readonly AXNode[])[], limit = OUTLINE_
         const inside = name !== "" || CONTROLS.has(role) ? "" : under(node);
         // What is pressed as one thing is told by its words; a big one that only scrolls is read as the page is.
         const whole = inside.length <= NAME_CHARS;
-        const shown = name !== "" ? name : CONTROLS.has(role) ? plain(under(node)) : whole ? plain(inside) : "";
+        const shown = name !== "" ? name : role === "listbox" ? "" : CONTROLS.has(role) ? plain(under(node)) : whole ? plain(inside) : "";
         const value = plain(node.value?.value);
         const states = [
           has(node, "disabled") === true ? "disabled" : "",
@@ -83,8 +85,9 @@ export function outline(frames: readonly (readonly AXNode[])[], limit = OUTLINE_
         ].filter(Boolean);
         const kind = role === "generic" ? "element" : role;
         lines.push(`[${refs.length}] ${kind}${shown === "" ? "" : ` "${shown}"`}${value === "" ? "" : ` = "${value}"`}${states.length === 0 ? "" : ` (${states.join(", ")})`}`);
-        // A list to choose from says what there is; the rest was told by its name.
-        if (role === "combobox" || role === "listbox") {
+        // The browser's own list says what there is, for `choose`. One made by the page is pressed choice by choice.
+        const popup = role === "combobox" ? (node.childIds ?? []).map((id) => byId.get(id)).find((child) => child?.role?.value === "MenuListPopup") : undefined;
+        if (popup !== undefined) {
           const options: string[] = [];
           const collect = (at: AXNode) => (at.childIds ?? []).forEach((id) => {
             const child = byId.get(id);
@@ -92,8 +95,10 @@ export function outline(frames: readonly (readonly AXNode[])[], limit = OUTLINE_
             if (child.role?.value === "option") options.push(plain(child.name?.value, 80));
             else collect(child);
           });
-          collect(node);
+          collect(popup);
           if (options.length > 0) lines.push(`    options: ${options.slice(0, 50).join(" | ")}${options.length > 50 ? " | …" : ""}`);
+        } else if (HOLDERS.has(role)) {
+          (node.childIds ?? []).forEach((id) => walkControls(byId.get(id), depth + 1));
         } else if (!CONTROLS.has(role)) {
           if (name === "" && whole) (node.childIds ?? []).forEach((id) => walkControls(byId.get(id), depth + 1));
           else into();

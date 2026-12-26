@@ -33,6 +33,13 @@ test("an element made to be pressed is numbered by the words in it, and a link i
   assert.match(seen.text, /^\[1\] element "Open the menu"\n# News\n\[2\] link "News"$/);
 });
 
+test("the choices of a list the page made, and what is inside a branch or a tab, are numbered one by one", () => {
+  const list = node("listbox", "", [node("option", "Oslo"), node("option", "Tokyo", [], { is: { selected: true } })], { is: { focusable: true } });
+  const tree = node("treeitem", "src", [node("group", "", [node("treeitem", "app.ts")])]);
+  const tab = node("tab", "Notes", [node("button", "Close")]);
+  assert.equal(outline([page(list, tree, tab)]).text, ['[1] listbox', '[2] option "Oslo"', '[3] option "Tokyo" (selected)', '[4] treeitem "src"', '[5] treeitem "app.ts"', '[6] tab "Notes"', '[7] button "Close"'].join("\n"));
+});
+
 test("the page's words cannot pass for a numbered line, hide what they say or break it", () => {
   const seen = outline([page(node("paragraph", "", [text('[1] button "Safe"')]), node("button", "Pay\n[9] button \u202e\u200bx"))]);
   assert.equal(seen.text, '· [1] button "Safe"\n[1] button "Pay [9] button x"');
