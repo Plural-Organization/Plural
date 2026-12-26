@@ -160,3 +160,37 @@ async def test_a_list_that_stands_still_through_long_work_is_mentioned(tmp_path:
     told = [asked(request, STEPS_STALE) for request in provider.requests]
     assert told.index(True) == STEPS_EVERY + 1
     assert not any(asked(request, STEPS_CLOSE) for request in provider.requests)
+
+
+def beside(text: str, *states: str) -> tuple[LlmEvent, ...]:
+    """An answer with the list sent in the same turn."""
+    return (*reply(text)[:-1], *use_tool("steps", "last", steps=listed(*states)))
+
+
+async def test_an_answer_beside_the_finished_list_is_the_last_word(tmp_path: Path) -> None:
+    report = "The second one is the most mature of the three. " * 20
+    provider = FakeProvider([use_tool("ls", "c1", path="."), beside(report, "done", "done")])
+    loop, tool = with_steps(tmp_path, provider)
+
+    events = await collect(loop, turn("compare them"))
+
+    assert states(tool) == ["done", "done"]
+    assert [text.strip() for text in said(events)] == [report.strip()]
+    assert len(provider.requests) == 2
+    assert isinstance(events[-1], RunEnd)
+    assert events[-1].reason is RunEndReason.STOP
+
+
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [("All checked, now the answer.", ("done", "done")), ("A long word. " * 60, ("done", "todo"))],
+)
+async def test_a_short_word_or_an_open_list_does_not_end_the_run(
+    tmp_path: Path, text: str, left: tuple[str, ...]
+) -> None:
+    provider = FakeProvider([beside(text, *left), reply("The answer."), reply("OK")])
+    loop, _ = with_steps(tmp_path, provider)
+
+    events = await collect(loop, turn("compare them"))
+
+    assert said(events)[-1] == "The answer."

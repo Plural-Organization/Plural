@@ -178,11 +178,15 @@ def _about_media(reason: str) -> bool:
     return _MEDIA.search(reason) is not None
 
 
+# A reply longer than this is a report, whatever it says comes next.
+REPORT_CHARS = 600
+
+
 def promises(text: str) -> bool:
     """A reply that announces work instead of reporting it. A long reply is a report even when
     it says what comes next, so only short ones count."""
     reply = text.strip()
-    if not 0 < len(reply) <= 600:
+    if not 0 < len(reply) <= REPORT_CHARS:
         return False
     tail = reply[-300:]
     return any(pattern.search(tail) for pattern in (_PROMISE, _PROMISE_RU, _WAITS))
@@ -672,6 +676,16 @@ class AgentLoop:
                         self._conversation.append(note)
                 # Tools that all ask to terminate hand the turn back without another model call.
                 has_tool_calls = bool(ended) and not all(result.terminate for result in ended)
+                if (
+                    has_tool_calls
+                    and all(call.name == STEPS for call in assistant.tool_calls)
+                    and not any(result.is_error for result in ended)
+                    and not self._steps_left()
+                    and len(assistant.text.strip()) > REPORT_CHARS
+                ):
+                    # The answer came beside the finished list. Asked once more, the model would
+                    # only say it again in short, and that would stand as its answer.
+                    has_tool_calls = False
                 if has_tool_calls:
                     nudges = 0
                 if (has_tool_calls or self._steer or self._follow_up) and (

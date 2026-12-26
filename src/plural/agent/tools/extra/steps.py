@@ -32,9 +32,9 @@ class StepsTool(TypedTool[StepsArgs]):
         guidelines=(
             "Keep a list with steps for long work with three or more parts that each end in a "
             "result, or for several requests at once: one step doing at a time, done only when you "
-            "checked that it works. Send it a last time before your final answer. Looking around "
-            "first and giving the answer are not steps. No list for a question, a small change, or "
-            "one thing that only takes many calls.",
+            "checked that it works. Send it a last time before you write your final answer, not "
+            "beside it. Looking around first and giving the answer are not steps. No list for a "
+            "question, a small change, or one thing that only takes many calls.",
         ),
     )
 
