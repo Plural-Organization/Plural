@@ -10,6 +10,9 @@ const NEAR_PX = 80;
 const GLIDE_PX = 240;
 // How fast a glide closes the way left, in seconds. By the clock, so a 120 Hz screen glides as a 60 Hz one does.
 const GLIDE_S = 0.07;
+// The feed goes up by the reader's hand within this long of the wheel, a touch or a key.
+const HAND_MS = 1_000;
+const KEYS_UP = new Set(["ArrowUp", "PageUp", "Home", " "]);
 
 export interface FollowEnd {
   /** Whether the reader is at the end; the feed follows it only then. */
@@ -36,6 +39,8 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: string | 
   const lastId = useRef<string | null>(null);
   const mineId = useRef<string | null>(null);
   const top = useRef(0);
+  /** When the reader last moved the feed; Infinity while they hold it (the scrollbar, a selection). */
+  const hand = useRef(-Infinity);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
 
@@ -67,7 +72,8 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: string | 
     top.current = element.scrollTop;
     if (chasing.current !== null && !near) return;
     // Laid out anew (a narrower chat is a longer one), the end moves away from the reader: they did not leave it.
-    if (pinned.current && !near && !up) return;
+    // Nor when the message box shrank and a long message or a card came at once: the browser moves the feed up itself.
+    if (pinned.current && !near && (!up || performance.now() - hand.current > HAND_MS)) return;
     pinned.current = near;
     setAway(!near);
     if (near) setUnseen(0);
@@ -92,6 +98,23 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: string | 
     else if (sent) toEnd(true);
     else setUnseen((count) => count + 1);
   }, [last, mine]);
+
+  useEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    const moved = () => void (hand.current = performance.now());
+    const held = () => void (hand.current = Infinity);
+    const letGo = () => hand.current === Infinity && moved();
+    const key = (event: KeyboardEvent) => KEYS_UP.has(event.key) && moved();
+    const listening = new AbortController();
+    const how = { passive: true, signal: listening.signal };
+    element.addEventListener("wheel", moved, how);
+    element.addEventListener("touchmove", moved, how);
+    element.addEventListener("pointerdown", held, how);
+    for (const name of ["pointerup", "pointercancel", "blur"]) window.addEventListener(name, letGo, how);
+    window.addEventListener("keydown", key, how);
+    return () => listening.abort();
+  }, [box, reset]);
 
   // The feed grows with nothing new in it too: when it is shown (a hidden one cannot scroll) and as
   // what is in it lays out.

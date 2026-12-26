@@ -58,6 +58,14 @@ const VERBS: Record<ToolKind, string> = {
   other: "",
 };
 
+// Tools with words of their own, the same as on their line in the chat.
+const NAMED: Record<string, string> = {
+  browser_open: "Opening a page",
+  browser_look: "Looking at the page",
+  browser_act: "Using the page",
+  tool_search: "Looking for tools",
+};
+
 function verb(tool: string): string {
-  return VERBS[kindOf(tool)] || (tool.includes("web") ? "Searching the web" : `Using ${displayName(tool)}`);
+  return NAMED[tool] || VERBS[kindOf(tool)] || (tool.includes("web") ? "Searching the web" : `Using ${displayName(tool)}`);
 }

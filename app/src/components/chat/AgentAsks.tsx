@@ -22,9 +22,12 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
   const [step, setStep] = useState(0);
   const [picked, setPicked] = useState<string[][]>(() => items.map(() => []));
   const [typed, setTyped] = useState<string[]>(() => items.map(() => ""));
+  const [skipped, setSkipped] = useState<boolean[]>(() => items.map(() => false));
   const root = useRef<HTMLDivElement>(null);
   const item = items[step]!;
-  const answers = items.map((entry, index) => questionAnswer(entry, picked[index] ?? [], typed[index] ?? ""));
+  const own = items.map((entry, index) => questionAnswer(entry, picked[index] ?? [], typed[index] ?? ""));
+  const withSkips = (skips: boolean[]) => own.map((answer, index) => answer || (skips[index] ? t("No answer: decide yourself") : ""));
+  const answers = withSkips(skipped);
   const done = answers.every(Boolean);
   const last = step === items.length - 1;
   const forMe = question.asked_of === meId;
@@ -39,6 +42,20 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
   const submit = () => {
     if (done) send(answerQuestion(question.id, answers));
     else setStep(answers.findIndex((answer) => !answer));
+  };
+  // Skips the question on screen alone: what was answered before it is sent with the rest.
+  const skip = () => {
+    const skips = skipped.map((was, at) => was || at === step);
+    const next = withSkips(skips).map((answer, at) => (at === step ? "-" : answer)).findIndex((answer) => !answer);
+    if (next !== -1) {
+      setSkipped(skips);
+      setPicked((current) => current.map((chosen, at) => (at === step ? [] : chosen)));
+      setTyped((current) => current.map((text, at) => (at === step ? "" : text)));
+      setStep(next);
+      return;
+    }
+    const said = own.map((answer, at) => (at === step ? "" : answer));
+    send(answerQuestion(question.id, said.some(Boolean) ? said.map((answer) => answer || t("No answer: decide yourself")) : null));
   };
 
   useEffect(() => {
@@ -75,7 +92,7 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
                     onClick={() => setStep(index)}
                     className={cn("inline-flex h-6 max-w-32 items-center gap-1 rounded-md px-2 transition-colors", index === step ? "bg-foreground/[0.08] text-foreground" : "hover:text-foreground")}
                   >
-                    {answers[index] ? <CheckIcon className="size-3 shrink-0 text-primary" /> : null}
+                    {own[index] ? <CheckIcon className="size-3 shrink-0 text-primary" /> : null}
                     <span className="truncate">{entry.header || `${index + 1}`}</span>
                   </button>
                 ))}
@@ -147,7 +164,7 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{item.multi_select ? t("Pick any that fit · the agent waits") : t("Pick one · the agent waits")}</span>
             <div className="ms-auto flex items-center gap-1.5">
-              <Button size="xs" variant="ghost-muted" onClick={() => send(answerQuestion(question.id, null))}>
+              <Button size="xs" variant="ghost-muted" onClick={skip}>
                 {t("Skip")}
               </Button>
               {!last ? (

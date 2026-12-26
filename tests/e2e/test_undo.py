@@ -112,7 +112,8 @@ await write(path="b.txt", content="new")
         root = tmp_path / "ws"
         first = await ask(owner, "write it")
         waiting = (await owner.next(ApprovalRequested)).approval
-        second = await ask(owner, "now change it")
+        # A guest's message leaves the card open; the host's own would put it off.
+        second = await ask(await session.guest("Alia"), "now change it")
         await allow(owner, waiting)
         await allow(owner)
         await allow(owner)
@@ -142,7 +143,8 @@ async def test_a_message_that_waited_goes_back_without_those_answered_before_it(
         await ask(owner, "write a")
         waiting = (await owner.next(ApprovalRequested)).approval
         last = await ask(owner, "write c when you are done", Delivery.FOLLOW_UP)
-        second = await ask(owner, "write b now")
+        # A guest's message leaves the card open; the host's own would put it off.
+        second = await ask(await session.guest("Alia"), "write b now")
         await allow(owner, waiting)
         await allow(owner)
         await allow(owner)

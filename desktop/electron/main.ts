@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, shell, systemPreferences, webFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, session, shell, systemPreferences, webFrameMain } from "electron";
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -20,6 +20,7 @@ import { binaryPath, isLookedAt, outsidePath } from "./documents";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
 import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
+import { Browser, keepLocalFresh, type PageStep } from "./browser";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, type GitAction, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 import { NOT_SENT } from "../../app/src/lib/report-schema";
@@ -196,8 +197,11 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The built-in browser's pages (browser.ts), which alone may be attached and only as it allows.
+      webviewTag: true,
     },
   });
+  browser.watch(window);
   window.once("ready-to-show", () => window.show());
   // Full screen hides the window buttons, so the page takes back the room it leaves for them.
   const fullScreen = () => window.webContents.send("plural:menu", "full-screen", window.isFullScreen());
@@ -271,6 +275,13 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+/** The developer tools in a window of their own: docked, as Electron opens them on a Mac, they squeeze the page. */
+function toggleDevTools(): void {
+  const contents = main?.webContents;
+  if (contents?.isDevToolsOpened()) contents.closeDevTools();
+  else contents?.openDevTools({ mode: "detach" });
+}
+
 function menu(): void {
   const key = (accelerator: string | null) => (accelerator === null ? {} : { accelerator });
   const quick = quickKeys();
@@ -300,7 +311,21 @@ function menu(): void {
       ],
     },
     { role: "editMenu" },
-    { role: "viewMenu" },
+    {
+      // Electron's own View menu, but for the developer tools.
+      label: "View",
+      submenu: [
+        { role: "reload" },
+        { role: "forceReload" },
+        { label: "Toggle Developer Tools", accelerator: process.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I", click: toggleDevTools },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     { role: "windowMenu" },
     { role: "help", submenu: [{ label: "Report a Problem…", click: () => toPage("report") }] },
   ];
@@ -476,6 +501,15 @@ ipcMain.on("plural:terminal-resize", (event, id: unknown, cols: unknown, rows: u
 ipcMain.on("plural:terminal-seen", (event, id: unknown, count: unknown) => fromOwnPage(event) && terminals.seen(String(id), count));
 ipcMain.on("plural:terminal-close", (event, id: unknown) => fromOwnPage(event) && terminals.close(String(id)));
 ipcMain.on("plural:terminal-detach", (event, id: unknown) => fromOwnPage(event) && terminals.detach(String(id)));
+// The built-in browser (ADR 0065): the agent's steps in a session's own pages, asked by the app's page alone.
+const browser = new Browser({
+  popup: (contents, url) => main?.webContents.send("plural:browser", { type: "popup", contents, url }),
+  key: (contents, press) => main?.webContents.send("plural:browser", { type: "key", contents, press }),
+});
+ipcMain.handle("plural:browser-run", (event, room: unknown, contents: unknown, step: unknown) =>
+  fromOwnPage(event) && typeof step === "object" && step !== null ? browser.run(String(room), Number(contents), step as PageStep) : { ok: false, text: "Only the app's own page may ask the browser.", site: null },
+);
+ipcMain.on("plural:browser-forget", (event, room: unknown) => fromOwnPage(event) && browser.forget(String(room)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
@@ -640,6 +674,8 @@ async function replaceOldEngine(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  // The page shown to everyone is drawn for the host in the app's own page, from their server.
+  keepLocalFresh(session.defaultSession);
   // The packaged app carries its icon in the bundle; while developing, give the dock the same one.
   const devIcon = join(__dirname, "..", "build", "icon.png");
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);

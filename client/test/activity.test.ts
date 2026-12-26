@@ -43,3 +43,11 @@ test("waiting for a teammate's agent or another session is said so", () => {
   expect(activity(projection({ run: running }), feedOf(wait("teammate", { person: "Alia" })))?.text).toBe("Waiting for Alia's agent");
   expect(activity(projection({ run: running }), feedOf(wait("ask_session", { session: "docs" })))?.text).toBe("Waiting for docs");
 });
+
+test("the browser's tools are named in words, not by their names", () => {
+  const tool = (name: string): FeedItem => ({ kind: "tool", id: "t3", call: { ...call, name } as never, status: "running", output: "", diff: null, live: "" });
+  expect(activity(projection({ run: running }), feedOf(tool("browser_open")))?.text).toBe("Opening a page");
+  expect(activity(projection({ run: running }), feedOf(tool("browser_look")))?.text).toBe("Looking at the page");
+  expect(activity(projection({ run: running }), feedOf(tool("browser_act")))?.text).toBe("Using the page");
+  expect(activity(projection({ run: running }), feedOf(tool("tool_search")))?.text).toBe("Looking for tools");
+});

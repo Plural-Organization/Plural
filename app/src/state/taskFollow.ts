@@ -1,6 +1,7 @@
 // A task's pull request, followed from the session that works on it (ADR 0058): what to do about a check that failed,
 // what may be sent without the person looking, and the words the agent gets. What GitHub says was written by others,
 // so it goes to the agent quoted.
+import { t } from "~/i18n";
 import type { CheckFailure, OutgoingTask, PullRemark, PullStanding } from "@plural/client";
 
 /** What this computer did about one pull request already. */
@@ -46,12 +47,13 @@ Find the cause and repair it in the code. Never skip, delete or weaken a test to
 }
 
 export function remarkPrompt(remark: PullRemark): string {
-  const where = remark.path === null ? "" : ` on ${inline(remark.path)}${remark.line === null ? "" : `, line ${remark.line}`}`;
-  return `${inline(remark.author)} left this remark${where} on the pull request of this task:
-
-${quoted(remark.text)}
-
-Do what it asks if it is right for this task; if you disagree, change nothing and say why. Run the tests that cover it. Do not commit or push. End with a short reply I could give.`;
+  const place = remark.path === null ? null : `${inline(remark.path)}${remark.line === null ? "" : `:${remark.line}`}`;
+  const who = inline(remark.author);
+  return [
+    place === null ? t("{who} left this remark on the pull request of this task:", { who }) : t("{who} left this remark on {place} in the pull request of this task:", { who, place }),
+    quoted(remark.text),
+    t("Do what it asks if it is right for this task; if you disagree, change nothing and say why. Run the tests that cover it. Do not commit or push. End with a short reply I could give."),
+  ].join("\n\n");
 }
 
 /** The subject of the commit a repair is sent as. */

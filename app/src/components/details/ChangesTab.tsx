@@ -93,7 +93,7 @@ export function ChangesTab({ changes, running, said, onOpen, onStory, onAsk, onS
       ) : !status.repo ? (
         <NoRepository onCheck={changes.refresh} />
       ) : (
-        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} sent={reviewed?.room === changes.room && reviewed.branch === status.branch} running={running} onOpen={onOpen} onReview={() => onAsk(REVIEW_PROMPT)} />
+        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} sent={reviewed?.room === changes.room && reviewed.branch === status.branch} running={running} onOpen={onOpen} onReview={() => onAsk(t(REVIEW_PROMPT))} />
       )}
     </div>
   );

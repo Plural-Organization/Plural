@@ -165,6 +165,8 @@ export interface CommandsSchema {
     | AttachmentFetch
     | PreviewSet
     | PreviewOpen
+    | BrowserOffer
+    | BrowserAnswer
     | BoardErase
     | BoardClear
     | QueueCancel
@@ -1074,6 +1076,31 @@ export interface PreviewSet {
 export interface PreviewOpen {
   preview_id: string;
   type?: "preview.open";
+}
+/**
+ * The host's app on this computer has a browser the agent may work in (ADR 0065). Sent again
+ * on each connection; the last one that offers is the one asked.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BrowserOffer".
+ */
+export interface BrowserOffer {
+  type?: "browser.offer";
+}
+/**
+ * What came of a `browser.asked`: words for the agent, and a picture when one was asked for.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BrowserAnswer".
+ */
+export interface BrowserAnswer {
+  ask_id: string;
+  ok: boolean;
+  picture_b64?: string | null;
+  site?: string | null;
+  tab?: number | null;
+  text: string;
+  type?: "browser.answer";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

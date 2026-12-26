@@ -93,3 +93,23 @@ test("a stop that throws a queued prompt away says so and leaves no message behi
   expect(feed.items.at(-1)).toMatchObject({ kind: "notice", text: "a queued prompt was not sent: the run was stopped" });
   expect(projection.state.transcript.map((entry) => entry.id)).toEqual(["pm_1"]);
 });
+
+test("a card put aside for a message leaves no failed call behind", () => {
+  const projection = new Projection();
+  const at = (seq: number, event: unknown) => ({ seq, id: `e${seq}`, ts: "2026-12-09T12:00:00Z", actor_id: null, event }) as never;
+  const call = { id: "c1", name: "bash", risk: "exec", subject: "echo hello", args: { command: "echo hello" } };
+  let feed = emptyFeed();
+  const events = [
+    { type: "participant.joined", participant: { id: "p_host", name: "Dana", role: "host", connected: true, sealed: false } },
+    { type: "tool.started", run_id: "r", call },
+    { type: "approval.requested", approval: { id: "ap_1", call, provenance: {}, timeout_at: "2026-12-09T12:02:00Z" } },
+    { type: "approval.resolved", approval_id: "ap_1", decision: "reject", resolved_by: "p_host", put_off: true },
+    { type: "tool.ended", run_id: "r", call_id: "c1", ok: false, output: "Not executed", diff: null },
+  ];
+  events.forEach((event, index) => {
+    projection.apply(at(index + 1, event));
+    feed = absorb(feed, event as unknown as Event, projection);
+  });
+  expect(feed.items).toHaveLength(1);
+  expect(feed.items[0]).toMatchObject({ kind: "notice", tone: "dim", text: "bash echo hello: put aside, Dana wrote to the agent" });
+});

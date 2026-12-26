@@ -36,7 +36,7 @@ test("names files as links that open beside the chat, only where a session can o
   expect(fileRef("src/plural")).toBeNull();
   for (const path of ["~/Downloads/Отчёт за май (1).pdf", "/Users/me/My files/plan.md", "../Other folder/a.ts", "Screenshot 2026-12-25 at 10.41.22.png", "report (1).pdf"]) expect(fileRef(path)).toEqual({ path, line: null });
   expect(fileRef("/Users/me/My files/a.ts:12")).toEqual({ path: "/Users/me/My files/a.ts", line: 12 });
-  for (const text of ["python main.py", "cat notes.md", "./run.sh notes.md", "GET /api/users.json", "items.map(x).length", "cat a.txt > b.txt"]) expect(fileRef(text)).toBeNull();
+  for (const text of ["python main.py", "cat notes.md", "./run.sh notes.md", "GET /api/users.json", "items.map(x).length", "product.price", "window.location", "cat a.txt > b.txt"]) expect(fileRef(text)).toBeNull();
   const linked = renderToStaticMarkup(
     <OpenFile value={() => {}}>
       <Markdown text={"[a](</Users/me/My files/a.pdf>) [b](/Users/me/My files/b (1).pdf) [c](c%20(2).pdf) [`d.ts`](/x/d.ts#L4-L9)"} />

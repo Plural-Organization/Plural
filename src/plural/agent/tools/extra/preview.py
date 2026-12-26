@@ -29,7 +29,7 @@ class PreviewDesk(Protocol):
     async def show(self, target: PreviewTarget, title: str | None) -> PreviewView: ...
 
 
-class PreviewArgs(ToolArgs):
+class AddressArgs(ToolArgs):
     url: str | None = Field(
         default=None,
         max_length=PREVIEW_URL_CHARS,
@@ -41,6 +41,9 @@ class PreviewArgs(ToolArgs):
     port: int | None = Field(
         default=None, ge=1, le=65535, description="A port on this computer, instead of a url"
     )
+
+
+class PreviewArgs(AddressArgs):
     title: str | None = Field(
         default=None,
         min_length=1,
@@ -49,7 +52,7 @@ class PreviewArgs(ToolArgs):
     )
 
 
-def target_of(args: PreviewArgs) -> PreviewTarget:
+def target_of(args: AddressArgs) -> PreviewTarget:
     if (args.url is None) == (args.port is None):
         raise ToolError("give either a url or a port")
     if args.port is not None:
@@ -96,6 +99,9 @@ class PreviewTool(TypedTool[PreviewArgs]):
         guidelines=(
             "When you start a web server the people in the room should look at, or they ask to "
             "see a page, open it with `preview` instead of telling them the address.",
+            "To try a web page yourself (open it, click, type, see a picture of it or its "
+            "console), find the tools with `tool_search` `browser`. After a change to a page's "
+            "looks or behaviour, check it there before you say it works.",
         ),
     )
 

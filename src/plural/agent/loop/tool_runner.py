@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
+from typing import Final
 
 import structlog
 from pydantic import JsonValue, ValidationError
@@ -34,6 +35,12 @@ def _failed(tool: str, error: Exception) -> ToolResult:
     return ToolResult(f"{type(error).__name__}: {error}", is_error=True)
 
 
+PUT_OFF: Final = (
+    "Not executed: this needs the host's yes, and the host wrote to you instead of answering. Read "
+    "and answer that first; then make the call again if it is still wanted."
+)
+
+
 class ToolRunner:
     def __init__(
         self,
@@ -54,6 +61,14 @@ class ToolRunner:
         # The prompt they are part of the work on: the last one the model was given.
         self.prompt_id: str | None = None
         self._nested_calls = 0
+        # Set while a message somebody wrote waits for the calls that run now.
+        self.wanted = asyncio.Event()
+        # The same for a message of the host: a card that asks the host is put off for it.
+        self.called = asyncio.Event()
+
+    def nobody_waits(self) -> None:
+        self.wanted.clear()
+        self.called.clear()
 
     def groups(self, calls: Sequence[ToolCallRequest]) -> list[list[ToolCallRequest]]:
         groups: list[list[ToolCallRequest]] = []
@@ -180,7 +195,9 @@ class ToolRunner:
                 reached
                 if isinstance(reached, GateResult)
                 else await interruptible(
-                    self._gate.check(asking, subject=prepared.subject, provenance=provenance),
+                    self._gate.check(
+                        asking, subject=prepared.subject, provenance=provenance, called=self.called
+                    ),
                     cancel,
                 )
             )
@@ -206,6 +223,8 @@ class ToolRunner:
                             provenance=provenance,
                             prompt_id=self.prompt_id,
                             cancel=cancel,
+                            # Code goes on after the call it makes, so its calls run to the end.
+                            wanted=None if nested else self.wanted,
                             span=span,
                             call=partial(
                                 self._nested, call.id, provenance, cancel, queue.put_nowait
@@ -230,6 +249,8 @@ class ToolRunner:
                 result = await interruptible(
                     self._hooks.tool_result(view, result, provenance), cancel
                 )
+            elif verdict.put_off:
+                result = ToolResult(PUT_OFF, is_error=True, called_away=True)
             else:
                 result = ToolResult(f"Denied: {verdict.reason}", is_error=True)
         except Interrupted:
@@ -327,8 +348,10 @@ class ToolRunner:
         if not reach.write and not is_guest_originated(provenance):
             return workspace.granting(folder, write=reach.write)
         answer = await self._gate.ask_folder(
-            view, folder=folder, write=reach.write, provenance=provenance
+            view, folder=folder, write=reach.write, provenance=provenance, called=self.called
         )
+        if answer.put_off:
+            return GateResult(allowed=False, reason=answer.reason, put_off=True)
         if not answer.granted:
             return GateResult(allowed=False, reason=answer.reason)
         if reach.write and not answer.write:
