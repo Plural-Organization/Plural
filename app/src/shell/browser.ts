@@ -7,7 +7,7 @@ import { t } from "~/i18n";
 import { copyText } from "~/lib/clipboard";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
-import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
+import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type AccountInfo, type Machine } from "./accounts";
 import { pendingInvite } from "../lib/orgInvite";
 import { BrowserAnalytics } from "./browserAnalytics";
 
@@ -42,6 +42,40 @@ const engineCalls: DaemonTransport = fetchTransport({ base: DAEMON_URL, headers:
 // Whether a daemon is here needs no ticket, and none is spent on asking.
 const engineStatus = createDaemon(fetchTransport({ base: DAEMON_URL }));
 
+// A browser asks the person before a page may reach this computer, so the page tries only for someone who has Plural on
+// a computer, or who asked for it here. Whoever came to talk to their team is asked nothing.
+let engineAsked = ACCOUNTS_URL === "";
+let hasComputer: Promise<boolean> | null = null;
+let signedOut = false;
+
+/** The signed-in account; `undefined` when the accounts service could not be asked, which says nothing about the sign-in. */
+function askAccount(): Promise<AccountInfo | null | undefined> {
+  const asked = accounts.me().catch(() => undefined);
+  const before = hasComputer;
+  hasComputer = asked.then((me) => {
+    if (me === undefined) return before ?? false;
+    signedOut = me === null;
+    return me?.machines.some((machine) => !machine.revoked) ?? false;
+  });
+  return asked;
+}
+
+async function looksForEngine(): Promise<boolean> {
+  if (!HOSTS) return false;
+  if (engineAsked) return true;
+  if (hasComputer === null) void askAccount();
+  return hasComputer!;
+}
+
+// While the browser holds the question about this computer, one ask waits for it. Unless the person asked for the
+// engine, the page does not: it opens without one, and has it once there is an answer.
+const HELD_MS = 1500;
+let asking: ReturnType<typeof engineStatus.status> | null = null;
+function askEngine(): ReturnType<typeof engineStatus.status> {
+  const status = (asking ??= engineStatus.status().finally(() => (asking = null)));
+  return engineAsked ? status : Promise.race([status, new Promise<null>((resolve) => setTimeout(() => resolve(null), HELD_MS))]);
+}
+
 /** The desktop's main process counts the sessions it sees begin; here the page does. */
 function countSession({ method, path, body }: DaemonRequest, status: number): void {
   const began = method === "POST" && status === 201 ? /^\/v1\/(rooms|rooms\/takeover|tasks\/[^/]+\/take|sessions\/[^/]+\/(resume))$/.exec(path) : null;
@@ -52,7 +86,11 @@ function countSession({ method, path, body }: DaemonRequest, status: number): vo
 
 /** The daemon call in the shape the main process answers with, so the page treats both alike. */
 async function forwarded(request: DaemonRequest): Promise<ForwardedReply> {
-  if (!HOSTS) return { status: 0, body: { error: { code: "unreachable", message: NOT_HERE } } };
+  if (!(await looksForEngine())) {
+    // Not signed in, the call would get no ticket: it says so, and nothing is asked of this computer.
+    if (HOSTS && signedOut) return { status: 401, body: { error: { code: "signin", message: t("Sign in to Plural to use this computer.") } } };
+    return { status: 0, body: { error: { code: "unreachable", message: NOT_HERE } } };
+  }
   try {
     const reply = await engineCalls.send(request);
     countSession(request, reply.status);
@@ -173,9 +211,10 @@ const bridge: PluralDesktop = {
     if (/^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");
   },
   async engine() {
-    // `undefined`: the accounts service could not be asked, which says nothing about the sign-in.
-    const [status, me] = await Promise.all([HOSTS ? engineStatus.status() : null, ACCOUNTS_URL === "" ? null : accounts.me().catch(() => undefined)]);
-    const problem = !HOSTS
+    const asked = ACCOUNTS_URL === "" ? null : askAccount();
+    const looked = await looksForEngine();
+    const [status, me] = await Promise.all([looked ? askEngine() : null, asked]);
+    const problem = !looked
       ? null
       : status === null
         ? t("Plural on this computer cannot be reached. Run `plural login` on it.")
@@ -235,6 +274,9 @@ export function browserShell(): Shell {
     ...bridge,
     kind: "browser",
     can: { host: HOSTS, git: false, reveal: false, terminal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
+    lookForEngine: () => {
+      engineAsked = true;
+    },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),

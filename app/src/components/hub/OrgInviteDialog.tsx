@@ -23,8 +23,8 @@ interface InviteState {
   join: () => Promise<string | null>;
 }
 
-/** An invite's code asked about and accepted. Asks nothing while signed out, or with no code. */
-function useInvite(code: string, signedIn: boolean, name: string): InviteState {
+/** An invite's code asked about and accepted. Asks nothing until it is known who the person is, or with no code. */
+function useInvite(code: string, signedIn: boolean | null, name: string): InviteState {
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
     setPreview(null);
     setProblem(null);
     setOver(false);
-    if (!signedIn || code === "") return;
+    if (signedIn === null || code === "") return;
     return untilAnswered(
       () => hub().previewInvite(code),
       (seen) => {
@@ -46,6 +46,8 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
         setProblem(null);
       },
       (error) => {
+        // A hub before this one shows an invite only to who is signed in: they see it then.
+        if (!signedIn && !isCode(error, "invalid_invite")) return false;
         failed(error);
         return !isCode(error, "invalid_invite");
       },
@@ -71,7 +73,7 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
 
 export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClose }: {
   code: string;
-  /** Signed in to Plural: only then may the hub be asked where the invite leads. Null while the app is finding out. */
+  /** Signed in to Plural: only then can they join. Null while the app is finding out. */
   signedIn: boolean | null;
   /** The name to join under. */
   name: string;
@@ -80,7 +82,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
   /** `over` false: the invite was not answered, so it is kept and shown again when the page loads anew. */
   onClose: (over: boolean) => void;
 }) {
-  const { preview, problem, over, busy, join } = useInvite(code, signedIn === true, name);
+  const { preview, problem, over, busy, join } = useInvite(code, signedIn, name);
   const enter = async () => {
     const organization = await join();
     if (organization !== null) onOpen(organization);
@@ -93,7 +95,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
       <DialogPopup className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{preview === null ? t("You are invited to an organization") : t("You are invited to {organization}", { organization: preview.name })}</DialogTitle>
-          <DialogDescription>{signedIn === false ? t("Sign in to Plural to see the invite and join.") : preview?.member ? t("You are already in it.") : t("You will see its channels and sessions live, and can write in them.")}</DialogDescription>
+          <DialogDescription>{signedIn === false ? (preview === null ? t("Sign in to Plural to see the invite and join.") : t("Sign in to join. You will see its channels and sessions live, and can write in them.")) : preview?.member ? t("You are already in it.") : t("You will see its channels and sessions live, and can write in them.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {problem !== null ? (
@@ -114,7 +116,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
               </div>
             </div>
           ) : null}
-          {preview !== null && !preview.member ? <p className="text-sm text-muted-foreground">{t("You join as {name}.", { name })}</p> : null}
+          {signedIn === true && preview !== null && !preview.member ? <p className="text-sm text-muted-foreground">{t("You join as {name}.", { name })}</p> : null}
           <p className="flex gap-2.5 text-sm text-pretty text-muted-foreground">
             <CreditCardIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> {t("You pay nothing. The owner of the organization pays for its members.")}
           </p>
@@ -125,7 +127,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
             {t("Not now")}
           </Button>
           {signedIn === false ? (
-            <Button onClick={onSignIn}>{t("Sign in")}</Button>
+            <Button disabled={over} onClick={onSignIn}>{t("Sign in")}</Button>
           ) : (
             <Button disabled={preview === null || busy} onClick={() => void enter()}>
               {busy ? <Spinner size="xs" /> : null}

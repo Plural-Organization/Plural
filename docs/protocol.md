@@ -35,6 +35,7 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
   `goal` and the `repos` its tasks are about, or archive it (owner or admin);
 - `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
   list (without codes), create and revoke invites (owner or admin);
+- `GET /v1/invites/{code}` — where an invite leads, also for whoever is not signed in;
 - `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
 - `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
