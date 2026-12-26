@@ -99,6 +99,12 @@ export function lastReply(feed: Feed): string {
   return parts.join("\n\n");
 }
 
+/** What a person is called: also one who was put out, whose messages stay. */
+function personName(state: SessionState, id: string): string {
+  const participant = state.participants[id];
+  return participant ? label(state, participant) : (state.departed[id] ?? id);
+}
+
 function replace(items: FeedItem[], id: string, change: (item: FeedItem) => FeedItem): FeedItem[] {
   return items.map((item) => (item.id === id ? change(item) : item));
 }
@@ -106,8 +112,7 @@ function replace(items: FeedItem[], id: string, change: (item: FeedItem) => Feed
 export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
   const state = projection.state;
   const nameOf = (participantId: string | null): string => {
-    const participant = state.participants[participantId ?? ""] ?? projection.departed.get(participantId ?? "");
-    return participant ? label(state, participant) : (participantId ?? "system");
+    return participantId === null ? "system" : personName(state, participantId);
   };
   const note = (tone: Tone, text: string): Feed => withNotice(feed, tone, text);
 
@@ -490,10 +495,7 @@ function chatItem(
   state: SessionState,
   meId: string | null,
 ): FeedItem {
-  const nameOf = (participantId: string): string => {
-    const participant = state.participants[participantId];
-    return participant ? label(state, participant) : participantId;
-  };
+  const nameOf = (participantId: string): string => personName(state, participantId);
   return {
     kind: "chat",
     id: entry.id,
@@ -561,7 +563,7 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
         kind: "user",
         id: entry.id,
         participantId: entry.author_id ?? "",
-        name: author ? label(state, author) : (entry.author_id ?? "system"),
+        name: entry.author_id ? personName(state, entry.author_id) : "system",
         role: author?.role ?? "participant",
         viaProposal: false,
         ...promptText(entry.text, entry.via, entry.display),

@@ -2,6 +2,7 @@
 // what it works on in a small mono chip.
 import type { Activity as Current } from "@plural/client";
 import { useEffect, useState } from "react";
+import { t } from "~/i18n";
 import { heard } from "~/i18n/heard";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
@@ -27,7 +28,7 @@ function Elapsed() {
   if (seconds < 1) return null;
   return (
     <span aria-hidden="true" className="shrink-0 text-muted-foreground/70 tabular-nums">
-      {seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}
+      {seconds < 60 ? t("{seconds}s", { seconds: String(seconds) }) : t("{minutes}m {seconds}s", { minutes: String(Math.floor(seconds / 60)), seconds: String(seconds % 60) })}
     </span>
   );
 }
@@ -36,8 +37,9 @@ export function Activity({ activity }: { activity: Current | null }) {
   if (activity === null) return <div role="status" aria-live="polite" />;
   return (
     <div role="status" aria-live="polite" className={cn("flex h-7 min-w-0 items-center gap-2 px-1 text-[13px]", TONE[activity.kind])}>
-      <Spinner size="sm" />
-      <span className="min-w-0 truncate text-muted-foreground">
+      <Spinner size="sm" className="shrink-0" />
+      {/* A long command gives way first, not the words that say what is going on. */}
+      <span className="max-w-[70%] shrink-0 truncate text-muted-foreground">
         {heard(activity.text)}
         <span className="activity-dots" aria-hidden="true" />
       </span>

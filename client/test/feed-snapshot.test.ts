@@ -49,3 +49,12 @@ describe("an answer the host did not finish", () => {
     expect(opened({ transcript: [asked] }, { m_1: "half" })).toEqual([]);
   });
 });
+
+test("someone put out is still named on what they wrote, in the feed as it goes and in a new snapshot", () => {
+  const projection = new Projection();
+  const prompt = { id: "pm_1", kind: "prompt", author_id: "p_dima", text: "hello", tool: null, ok: null, output: "" } as SessionState["transcript"][number];
+  projection.load({ ...emptyState(), participants: { p_dima: { id: "p_dima", name: "Dima", role: "participant", connected: false, sealed: true } }, transcript: [prompt], chat: [said("c_1", "hi")].map((entry) => ({ ...entry, author_id: "p_dima" })) }, {});
+  projection.apply({ seq: 1, id: "e_1", ts: "2026-11-29T00:00:00Z", actor_id: null, event: { type: "participant.revoked", participant_id: "p_dima" } } as never);
+  const feed = absorb(emptyFeed(), { type: "session.snapshot", state: projection.state, streaming: {}, typing: [] } as Event, projection);
+  expect(feed.items.filter((item) => item.kind !== "notice")).toMatchObject([{ kind: "user", name: "Dima" }, { kind: "chat", name: "Dima" }]);
+});

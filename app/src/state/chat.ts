@@ -60,10 +60,14 @@ const RETRY_MS = 3_000;
 
 const once = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-function upsert(items: ChatMessage[], message: ChatMessage): ChatMessage[] {
+/** A new message goes where its time puts it: after a break two may arrive the other way round, and everybody reads one order. */
+export function upsert(items: ChatMessage[], message: ChatMessage): ChatMessage[] {
   const at = items.findIndex((item) => item.id === message.id);
   if (at !== -1) return items.map((item, index) => (index === at ? message : item));
-  return [...items, message];
+  const sent = Date.parse(message.created_at);
+  let place = items.length;
+  while (place > 0 && Date.parse(items[place - 1]!.created_at) > sent) place -= 1;
+  return [...items.slice(0, place), message, ...items.slice(place)];
 }
 
 function topicFirst(topics: Topic[], topic: Topic): Topic[] {

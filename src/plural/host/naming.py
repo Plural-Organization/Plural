@@ -20,7 +20,7 @@ log = structlog.get_logger(__name__)
 SHORT_CHARS: Final = 32
 NAME_CHARS: Final = 60
 TIMEOUT_S: Final = 90.0
-_QUOTES: Final = "\"'`«»“”„ "
+_CLOSING: Final = {'"': '"', "'": "'", "`": "`", "«": "»", "“": "”", "„": "“"}
 
 
 class Memory(Protocol):
@@ -29,7 +29,10 @@ class Memory(Protocol):
 
 def tidy(written: str) -> str:
     """A model's answer as a name: one line, without the quotes and the period some add."""
-    name = " ".join(written.split()).lstrip(_QUOTES).rstrip(f"{_QUOTES}.")
+    name = " ".join(written.split()).strip(" .")
+    # Quotes around the whole of it go; ones around a word inside stay whole.
+    while (end := _CLOSING.get(name[:1])) and name.find(end, 1) == len(name) - 1 > 0:
+        name = name[1:-1].strip(" .")
     return name if len(name) <= NAME_CHARS else f"{name[: NAME_CHARS - 1].rstrip()}…"
 
 

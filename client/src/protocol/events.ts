@@ -1904,6 +1904,9 @@ export interface SessionState {
   delegations: {
     [k: string]: DelegationView;
   };
+  departed: {
+    [k: string]: string;
+  };
   fast_agent: string;
   /**
    * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
