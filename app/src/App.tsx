@@ -47,6 +47,7 @@ import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { forgetEdits } from "./state/fileEdits";
 import { JoinDialog } from "./components/JoinDialog";
+import { ContinueDialog } from "./components/ContinueDialog";
 import { OrgInviteDialog } from "./components/hub/OrgInviteDialog";
 import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
@@ -55,6 +56,7 @@ import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, u
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, taskStart, type ChannelFile, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { continuedBy } from "./lib/continueLink";
 import { askForApp } from "./lib/openInApp";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
@@ -197,9 +199,15 @@ export function App() {
   const [searching, setSearching] = useState(false);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
+  // Another agent's session a link asks to continue ("codex:…"), as the connector gives one; "" for none.
+  const [continuing, setContinuing] = useState(() => (browser ? continuedBy(window.location.hash) : ""));
+  const endContinuing = () => {
+    if (browser && continuedBy(window.location.hash) !== "") window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setContinuing("");
+  };
   // An organization's invite is answered from the page itself, before any engine is set up. A room hosted from here
   // is remembered too, and makes nobody a guest.
-  const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().some((saved) => !sessions.some((session) => session.room === saved.room))));
+  const [guest, setGuest] = useState(() => browser && (shared !== "" || continuing !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().some((saved) => !sessions.some((session) => session.room === saved.room))));
   // Whether this version's first window is still to be shown (lib/firstWindow.ts).
   const [firstVisit, setFirstVisit] = useState(() => (tourPreview ? "seen" : visitOf()));
   const firstRunOver = () => {
@@ -234,7 +242,7 @@ export function App() {
   };
   // Whoever has the app is offered the link there; this page stays for whoever does not.
   useEffect(() => {
-    if (browser) askForApp({ join: shared, org: invited ?? "" }, window.location, navigator, () => sessionStorage);
+    if (browser) askForApp({ join: shared, org: invited ?? "", session: continuing }, window.location, navigator, () => sessionStorage);
   }, []);
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
   useEffect(() => {
@@ -251,6 +259,12 @@ export function App() {
             setSettings(null);
             return;
           }
+          const session = continuedBy(opened);
+          if (session !== "") {
+            setContinuing(session);
+            setSettings(null);
+            return;
+          }
           const link = sharedOnLoad({ search: "", hash: `#${opened}` });
           if (link === "") return;
           setShared(link);
@@ -264,7 +278,7 @@ export function App() {
   // a room link, a pairing link or an organization's invite is read the way a fresh load reads it.
   useEffect(() => {
     if (!browser) return;
-    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=") || invitedBy(window.location.hash) !== "") && window.location.reload();
+    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=") || invitedBy(window.location.hash) !== "" || continuedBy(window.location.hash) !== "") && window.location.reload();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
@@ -1980,6 +1994,23 @@ export function App() {
           openJoined(read.link.room);
         }}
       />
+      {/* It waits for the first run: there is no agent to go on with before that. */}
+      {continuing !== "" && opening === null && (browser || firstVisit === "seen") ? (
+        <ContinueDialog
+          key={continuing}
+          id={continuing}
+          agent={agent?.label ?? null}
+          onContinue={(item) => {
+            endContinuing();
+            const folder = item.project.path;
+            if (folder === undefined) return;
+            chooseOrganization(null);
+            // One continued here before is opened as the Plural session it became.
+            void (item.room === null ? start(folder, item.id) : open(folder, item.room));
+          }}
+          onClose={endContinuing}
+        />
+      ) : null}
       {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
           code={invited}

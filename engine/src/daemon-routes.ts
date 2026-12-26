@@ -212,8 +212,8 @@ export const ROUTES: readonly Route[] = [
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
   // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.
   { ...route("PUT", "/v1/sessions/{id}/file"), maxBytes: 2 * 1024 * 1024 },
-  // `?folder=` names a folder chosen here by its id, for all the sessions that worked in it.
-  { ...route("GET", "/v1/imports", 60 * SECONDS), query: /^\?folder=f_[A-Za-z0-9_-]{1,32}$/ },
+  // `?folder=` names a folder chosen here by its id, for all the sessions that worked in it; `?session=` is one by its id.
+  { ...route("GET", "/v1/imports", 60 * SECONDS), query: /^\?(folder=f_[A-Za-z0-9_-]{1,32}|session=(claude-code|codex|pi)%3A[A-Za-z0-9_.-]{1,100})$/ },
   route("POST", "/v1/imports/{id}/open", 3 * MINUTES),
   route("GET", "/v1/agent", 60 * SECONDS),
   route("PUT", "/v1/agent"),

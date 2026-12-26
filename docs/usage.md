@@ -200,6 +200,8 @@ Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFI
 
 On its first run, once you have chosen an agent, the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
 
+You can also ask from inside Claude Code or Codex. Connect Plural there once (an MCP server at `https://accounts.plrl.host/mcp`, with your Plural account) and say "continue this in Plural". The agent answers with a link. On the same computer it opens the app, which shows the session it found; press Continue. The link holds the session's id only: the conversation stays on your computer.
+
 ## Send a chat from Claude, ChatGPT or Grok
 
 A chat service can hand its own conversation to your session. In the session type `/import`: it shows an address. Add it as a custom connector (an MCP server) in the service, in Claude under Settings → Connectors, in ChatGPT under Settings → Connectors with developer mode, in Grok at grok.com/connectors. Then say to that chat "send the context of this conversation to Plural". It writes a hand-over note (the goal, what was decided, where things stand, the last messages) and sends it with its one tool, `add_data_to_session`.

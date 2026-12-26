@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { continuedBy } from "../src/lib/continueLink.ts";
 import { sharedOnLoad } from "../src/lib/joinLink.ts";
 import { askForApp, linkForApp, type Opened } from "../src/lib/openInApp.ts";
 import { invitedBy } from "../src/lib/orgInvite.ts";
@@ -24,6 +25,16 @@ test("a session link and an organization's invite reach the app as it reads them
   expect(invitedBy(new URL(linkForApp({ join: "", org: "a b" })!).hash)).toBe("a b");
   expect(linkForApp({ join: "not a link", org: "" })).toBeNull();
   expect(linkForApp({ join: "", org: "" })).toBeNull();
+});
+
+test("a link to another agent's session reaches the app, and one that names something else does nothing", () => {
+  const id = "claude-code:0f3c-9a";
+  expect(continuedBy(`#continue=${encodeURIComponent(id)}`)).toBe(id);
+  expect(continuedBy(new URL(linkForApp({ join: "", org: "", session: id })!).hash)).toBe(id);
+  const page = tab();
+  page.load({ session: id });
+  expect(page.asked).toEqual([linkForApp({ join: "", org: "", session: id })]);
+  for (const other of ["#continue=r_1", "#continue=codex:../../etc", "#continue=codex:", `#continue=codex:${"x".repeat(101)}`, "#join=x", ""]) expect(continuedBy(other)).toBe("");
 });
 
 test.each([CHROME, EDGE, FIREFOX])("a page opened with a link asks for the app by itself: %s", (userAgent) => {

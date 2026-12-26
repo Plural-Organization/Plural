@@ -23,8 +23,8 @@ from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility, TeamTask
 from plural.security.private import owner_only
 from plural.security.secrets import Redactor
+from plural.storage.imports import Foreign, find_one, imported, write_session
 from plural.storage.imports import find as find_foreign
-from plural.storage.imports import find_one, imported, write_session
 from plural.storage.running import running_rooms
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
@@ -448,13 +448,25 @@ class Operations:
             raise Problem(404, "no_room", "no such room")
 
     async def imports(
-        self, *, project: Callable[[Path], dict[str, str]], folder: Path | None = None
+        self,
+        *,
+        project: Callable[[Path], dict[str, str]],
+        folder: Path | None = None,
+        session: str | None = None,
     ) -> list[dict[str, object]]:
         """Other agents' sessions on this computer (Claude Code, Codex, pi), newest first, each
         with the Plural session it was already continued in, if one was. With `folder`, all of
-        those that worked in it."""
+        those that worked in it. With `session`, that one, also where the list leaves it out:
+        it is old, or worked in the home folder."""
+
+        def look() -> list[Foreign]:
+            if session is None:
+                return find_foreign(self.home, folder)
+            one = find_one(self.home, session)
+            return [] if one is None else [one]
+
         found, done = await asyncio.gather(
-            asyncio.to_thread(find_foreign, self.home, folder),
+            asyncio.to_thread(look),
             asyncio.to_thread(imported, self._state),
         )
         rows: list[dict[str, object]] = []

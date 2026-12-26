@@ -140,6 +140,9 @@ export async function listForeignIn(folder: string): Promise<ForeignSession[]> {
   return (await daemon().imports(id)) ?? [];
 }
 
+/** One of them by its id, as a link names it; null when it is not on this computer. */
+export const foreignOf = (id: string): Promise<ForeignSession | null> => daemon().importOf(id);
+
 /** Another agent's session, not a Plural one: its id names the agent ("codex:…"), a room's starts "r_". */
 export const isForeign = (id: string): boolean => /^(claude-code|codex|pi):/.test(id);
 
