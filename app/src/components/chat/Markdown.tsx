@@ -65,12 +65,12 @@ function inlineNodes(text: string, depth = 0, files = false): ReactNode[] {
         continue;
       }
       nodes.push(
-        <a key={key++} href={target} target="_blank" rel="noopener noreferrer" className="text-link underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary">
+        <a key={key++} href={target} target="_blank" rel="noopener noreferrer" className="ink-link underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary">
           {token.slice(1, split)}
         </a>,
       );
     } else {
-      nodes.push(<span key={key++} className="font-medium text-link">{token}</span>);
+      nodes.push(<span key={key++} className="font-medium ink-link">{token}</span>);
     }
     last = at + token.length;
   }

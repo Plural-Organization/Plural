@@ -1973,7 +1973,7 @@ body {
 }
 
 /* A link among words. The dark accent is made for buttons, and is too dim for small text on black. */
-@utility text-link {
+@utility ink-link {
   color: var(--primary);
   :where(.dark) & {
     color: color-mix(in oklab, var(--primary) 72%, white);
