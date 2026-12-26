@@ -20,6 +20,7 @@ import { BackButton, PhoneBack } from "./components/PhoneBack";
 import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
 import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
 import { usePhone, usePhoneBack } from "./lib/device";
+import { SkipLink } from "./components/SkipLink";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity, type BellTab } from "./components/TitleActivity";
@@ -1335,20 +1336,7 @@ export function App() {
       </Suspense>
     ) : null}
     <div className="relative flex h-full flex-col bg-sidebar">
-      {/* The sidebar holds dozens of stops; the keyboard gets past it in one. */}
-      <a
-        href="#main"
-        className="sr-only z-[200] rounded-lg bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-2 focus:outline-primary"
-        onClick={(event) => {
-          event.preventDefault();
-          // The open session's box when there is one, else the page itself.
-          const main = document.getElementById("main");
-          const box = [...(main?.querySelectorAll<HTMLElement>("textarea, [contenteditable=true]") ?? [])].find((item) => item.offsetParent !== null && item.closest("[inert]") === null);
-          (box ?? main)?.focus();
-        }}
-      >
-        {t("Skip to main content")}
-      </a>
+      <SkipLink />
       <WindowBar
         // The window buttons lie over the page only in the desktop app on a Mac, and not in full screen.
         mac={!browser && me?.platform === "darwin" && !fullScreen}
