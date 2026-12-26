@@ -834,10 +834,8 @@ class AgentLoop:
                         self._answer(call, event.result)
                     yield event
             else:
-                start, end = self._runner.skip(call, RUN_OVER)
-                self._answer(call, end.result)
-                yield start
-                yield end
+                # Not shown: under a finished answer it would read as something that failed.
+                self._answer(call, self._runner.skip(call, RUN_OVER)[1].result)
 
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""

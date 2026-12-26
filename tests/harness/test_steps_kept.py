@@ -99,8 +99,9 @@ async def test_nothing_else_runs_after_the_answer(tmp_path: Path) -> None:
 
     assert states(tool) == ["done"]
     assert not (tmp_path / "late.txt").exists()
-    ends = [e.result.content for e in events if isinstance(e, ToolEnd) and e.call_id == "late"]
-    assert ends == [RUN_OVER]
+    # The model reads that it did not run; the room, which has its answer, sees no failure.
+    assert not [event for event in events if isinstance(event, ToolEnd) and event.call_id == "late"]
+    assert RUN_OVER in str(loop.conversation[-1])
 
 
 @pytest.mark.parametrize("trouble", ["fails", "hangs"])
