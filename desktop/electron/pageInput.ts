@@ -14,6 +14,12 @@ export function siteOf(address: string): string | null {
   }
 }
 
+/** An answer whose server says nothing of keeping it, made to be asked for again the next time. */
+export function askedAgain(headers: Record<string, string[]>): Record<string, string[]> {
+  const said = Object.keys(headers).some((name) => ["cache-control", "expires"].includes(name.toLowerCase()));
+  return said ? headers : { ...headers, "Cache-Control": ["no-cache"] };
+}
+
 // By the browser's name, what Electron calls it and the letter it makes.
 const KEYS: Record<string, { native?: string; text?: string }> = {
   Enter: { text: "\r" },

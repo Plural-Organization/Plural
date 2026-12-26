@@ -42,7 +42,7 @@ export function Mentioned({ text, names }: { text: string; names: readonly Menti
         part.mention === undefined ? (
           <Fragment key={index}>{part.text}</Fragment>
         ) : (
-          <span key={index} className={cn("rounded px-0.5 font-medium", part.mention.me ? "bg-warning/25 text-foreground" : "bg-primary/15 text-primary")}>
+          <span key={index} className={cn("rounded px-0.5 font-medium", part.mention.me ? "bg-warning/25 text-foreground" : "bg-primary/15 text-link")}>
             {part.text}
           </span>
         ),

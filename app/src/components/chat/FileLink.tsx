@@ -46,8 +46,8 @@ export function FileLink({ path, line, children, code = false }: { path: string;
       title={line === null ? path : `${path}:${line}`}
       className={
         code
-          ? `inline-flex max-w-full items-baseline gap-1 align-baseline ${CHIP} text-primary transition-[background-color,box-shadow] duration-150 hover:bg-primary/12 hover:ring-primary/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`
-          : "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline font-medium text-primary decoration-primary/40 underline-offset-[3px] transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          ? `inline-flex max-w-full items-baseline gap-1 align-baseline ${CHIP} text-link transition-[background-color,box-shadow] duration-150 hover:bg-primary/12 hover:ring-primary/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`
+          : "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline font-medium text-link decoration-primary/40 underline-offset-[3px] transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       }
     >
       <FileCodeIcon aria-hidden className="size-[1em] shrink-0 translate-y-[0.14em]" />

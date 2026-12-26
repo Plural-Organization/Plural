@@ -1,7 +1,7 @@
 // How the agent names a site and a key in the built-in browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyPress, siteOf } from "../electron/pageInput.ts";
+import { askedAgain, keyPress, siteOf } from "../electron/pageInput.ts";
 
 test("a page of this computer is named by its port, another by its origin", () => {
   assert.equal(siteOf("http://127.0.0.1:5173/a?b"), "localhost:5173");
@@ -23,4 +23,10 @@ test("a key is taken by its name, a letter or with others held", () => {
   assert.equal(keyPress("+")?.key, "+");
   assert.equal(keyPress("Hyper+a"), null);
   assert.equal(keyPress("hello"), null);
+});
+
+test("a file whose server says nothing of keeping it is asked for again", () => {
+  assert.deepEqual(askedAgain({ "Last-Modified": ["x"] }), { "Last-Modified": ["x"], "Cache-Control": ["no-cache"] });
+  assert.deepEqual(askedAgain({ "cache-control": ["max-age=60"] }), { "cache-control": ["max-age=60"] });
+  assert.deepEqual(askedAgain({ Expires: ["0"] }), { Expires: ["0"] });
 });
