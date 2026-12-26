@@ -135,7 +135,8 @@ export class Browser {
       }
       this.prepare(partition);
       delete preferences.preload;
-      Object.assign(preferences, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, partition });
+      // Not see-through: a page without a colour of its own is white, as in any browser, and black in a picture otherwise.
+      Object.assign(preferences, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, transparent: false, partition });
     });
     window.webContents.on("did-attach-webview", (_event, contents) => this.adopt(contents, this.ready.get(contents.session) ?? ""));
   }
@@ -249,8 +250,6 @@ export class Browser {
       // The page takes text and keeps its menus open while the person's keyboard is elsewhere. That lasts as long as
       // this is attached, so it stays: let go after each step, the page would lose the focus and close what is open.
       await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
-      // A page without a colour of its own is white, as in any browser, and not see-through: black in a picture.
-      await contents.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
       await contents.debugger.sendCommand("Page.enable");
       contents.debugger.on("message", (_event, method) => void (method === "Page.fileChooserOpened" && kept.refused.push("asked for a file, and none was given: ask the person to choose it in the tab themselves")));
     }
