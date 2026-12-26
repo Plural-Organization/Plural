@@ -3617,7 +3617,7 @@
       "type": "object"
     },
     "InvitePreview": {
-      "description": "Where an invite leads, for a signed-in person to see before accepting it. Reading it spends\nno use of the invite.",
+      "description": "Where an invite leads, to see before signing in or accepting it. Reading it spends no use of\nthe invite.",
       "properties": {
         "banner_color": {
           "default": "#743ed8",

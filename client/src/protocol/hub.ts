@@ -2494,8 +2494,8 @@ export interface InviteSummary {
   uses: number;
 }
 /**
- * Where an invite leads, for a signed-in person to see before accepting it. Reading it spends
- * no use of the invite.
+ * Where an invite leads, to see before signing in or accepting it. Reading it spends no use of
+ * the invite.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InvitePreview".

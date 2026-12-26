@@ -1032,6 +1032,7 @@ export const kk: Record<string, string> = {
   "You are invited to a session": "Сізді сессияға шақырды",
   "You prompt the same agent and see the same work. There is nothing to install.": "Сіз сол агентке жазып, сол жұмысты көресіз. Ештеңе орнатудың қажеті жоқ.",
   "This is an invite to an organization. Next you see which one, and join it.": "Бұл ұйымға шақыру. Әрі қарай қай ұйым екенін көріп, кіресіз.",
+  "Sign in to join. You will see its channels and sessions live, and can write in them.": "Қосылу үшін кіріңіз. Оның арналары мен сессияларын тікелей көріп, оларға жаза аласыз.",
   "Sign in to your team": "Командаңызға кіру",
   "Paste the link the host sent you.": "Хост жіберген сілтемені қойыңыз.",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "Бұл веб-мекенжайда Plural бөлмесі жоқ. Хосттан шақыру сілтемесін сұраңыз.",

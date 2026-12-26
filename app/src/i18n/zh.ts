@@ -1032,6 +1032,7 @@ export const zh: Record<string, string> = {
   "You are invited to a session": "你受邀加入一个会话",
   "You prompt the same agent and see the same work. There is nothing to install.": "你和对方向同一个智能体提问，看到同样的工作。无需安装任何东西。",
   "This is an invite to an organization. Next you see which one, and join it.": "这是组织邀请。下一步你会看到是哪个组织，然后加入。",
+  "Sign in to join. You will see its channels and sessions live, and can write in them.": "登录后即可加入。你可以实时看到它的频道和会话，并在其中发言。",
   "Sign in to your team": "登录到你的团队",
   "Paste the link the host sent you.": "粘贴主持人发给你的链接。",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "这个网址不是 Plural 房间。请向主持人要邀请链接。",

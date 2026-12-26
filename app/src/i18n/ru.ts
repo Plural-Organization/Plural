@@ -1021,6 +1021,7 @@ export const ru: Record<string, string> = {
   "You are invited to a session": "Вас пригласили в сессию",
   "You prompt the same agent and see the same work. There is nothing to install.": "Вы пишете тому же агенту и видите ту же работу. Устанавливать ничего не нужно.",
   "This is an invite to an organization. Next you see which one, and join it.": "Это приглашение в организацию. Дальше вы увидите, в какую, и вступите.",
+  "Sign in to join. You will see its channels and sessions live, and can write in them.": "Войдите, чтобы вступить. Вы увидите её каналы и сессии вживую и сможете писать в них.",
   "Sign in to your team": "Войти к своей команде",
   "Paste the link the host sent you.": "Вставьте ссылку от хоста.",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "В этом веб-адресе нет сессии Plural. Попросите у хоста ссылку-приглашение.",
