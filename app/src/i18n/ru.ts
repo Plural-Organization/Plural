@@ -598,7 +598,7 @@ export const ru: Record<string, string> = {
   "Reset links": "Сбросить ссылки",
   "Continue in Plural": "Продолжить в Plural",
   "This session is on your computer. The Plural app opens it there with its history.": "Эта сессия на вашем компьютере. Приложение Plural откроет её там вместе с историей.",
-  "It opens here with its history. The original stays as it is.": "Она откроется здесь вместе с историей. Оригинал не изменится.",
+  "The session opens here with its history. The original stays as it is.": "Сессия откроется здесь вместе с историей. Оригинал не изменится.",
   "This computer has no such session, or its folder is gone. Open the link on the computer where you worked.": "На этом компьютере нет такой сессии, или её папка удалена. Откройте ссылку на том компьютере, где вы работали.",
   "Open in the Plural app": "Открыть в приложении Plural",
   "Nothing opened?": "Ничего не открылось?",

@@ -609,7 +609,7 @@ export const zh: Record<string, string> = {
   "Reset links": "重置链接",
   "Continue in Plural": "在 Plural 中继续",
   "This session is on your computer. The Plural app opens it there with its history.": "此会话在你的电脑上。Plural 应用会在那里打开它，并保留历史记录。",
-  "It opens here with its history. The original stays as it is.": "它会在这里打开，并保留历史记录。原会话保持不变。",
+  "The session opens here with its history. The original stays as it is.": "会话会在这里打开，并保留历史记录。原会话保持不变。",
   "This computer has no such session, or its folder is gone. Open the link on the computer where you worked.": "这台电脑上没有此会话，或其文件夹已不存在。请在你工作时所用的电脑上打开链接。",
   "Open in the Plural app": "在 Plural 应用中打开",
   "Nothing opened?": "没有打开？",
