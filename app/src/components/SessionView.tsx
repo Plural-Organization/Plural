@@ -1,7 +1,7 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
 import { lang, t } from "~/i18n";
-import { answerAsk, openWebTab, pickWebTab, tabsOf, useBrowserTabs } from "~/session/browser";
+import { answerAsk, isLocal, openWebTab, pickWebTab, tabsOf, useBrowserTabs } from "~/session/browser";
 import { beginEdit, editOf, endEdit, unsavedFiles } from "~/state/fileEdits";
 import { notify, usePreferences } from "~/state/preferences";
 import {
@@ -286,6 +286,17 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
     session.lendBrowser((ask) => answerAsk(browserRoom, ask, () => showTool("preview")));
     return () => session.lendBrowser(null);
   }, [browserRoom]);
+  // A link to this computer's own page opens in the session's browser, beside the chat; with a key held, where it always did.
+  const openHere = (event: React.MouseEvent) => {
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const url = link?.getAttribute("href") ?? "";
+    if (browserRoom === null || !isLocal(url) || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    const open = tabsOf(browserRoom).tabs.find((tab) => tab.url === url);
+    if (open !== undefined) pickWebTab(browserRoom, open.id);
+    else if (openWebTab(browserRoom, url) === null) return;
+    showTool("preview");
+  };
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   // Shows the room's folder in Finder, and says so when it cannot.
   const reveal = (room: string) =>
@@ -1319,6 +1330,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
         data-quotable
         className={cn("relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]", (empty || waiting || loadingState) && "hidden")}
         onScroll={follow.onScroll}
+        onClickCapture={openHere}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
         <EditorRoom value={hosted?.room ?? null}>

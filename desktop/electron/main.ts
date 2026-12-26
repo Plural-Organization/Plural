@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, shell, systemPreferences, webFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, session, shell, systemPreferences, webFrameMain } from "electron";
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -20,7 +20,7 @@ import { binaryPath, isLookedAt, outsidePath } from "./documents";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
 import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
-import { Browser, type PageStep } from "./browser";
+import { Browser, keepLocalFresh, type PageStep } from "./browser";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, type GitAction, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 import { NOT_SENT } from "../../app/src/lib/report-schema";
@@ -674,6 +674,8 @@ async function replaceOldEngine(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  // The page shown to everyone is drawn for the host in the app's own page, from their server.
+  keepLocalFresh(session.defaultSession);
   // The packaged app carries its icon in the bundle; while developing, give the dock the same one.
   const devIcon = join(__dirname, "..", "build", "icon.png");
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);

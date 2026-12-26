@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from contextlib import AsyncExitStack
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from pydantic import Field, JsonValue
 from pydantic_ai import RunContext
@@ -88,6 +88,9 @@ class RunCodeArgs(ToolArgs):
     restart: bool = Field(
         default=False, description="Set to true to reset REPL state, which is kept otherwise."
     )
+
+
+STOPPED: Final = "The code stopped at that call; what it did before it is done."
 
 
 class CallFailed(Exception):
@@ -185,6 +188,8 @@ class CodeMode:
         self._turn = asyncio.Lock()
         # What the calls of the code being run want the model to see, whatever the code returns.
         self._asides: list[str] = []
+        # What a call that was put off for the host's message said, which ended the code.
+        self._put_off: str | None = None
         # The pictures and PDFs those calls read, each call's with the name of its file.
         self._pictures: list[tuple[str, tuple[LlmImage, ...]]] = []
 
@@ -275,6 +280,7 @@ class CodeMode:
         self._sync()
         self._asides.clear()
         self._pictures.clear()
+        self._put_off = None
         context = self._context(ctx)
         tools = await self._toolset.get_tools(context)
         try:
@@ -282,6 +288,9 @@ class CodeMode:
                 RUN_CODE, {"code": args.code, "restart": args.restart}, context, tools[RUN_CODE]
             )
         except ModelRetry as retry:
+            if self._put_off is not None:
+                # Nothing broke: the host wrote while a call waited for their yes.
+                return ToolResult(f"{self._put_off}\n{STOPPED}", is_error=True, called_away=True)
             failed = truncate_tail(retry.message, max_bytes=CODE_MAX_BYTES, full=ctx.outputs)
             if self._pictures:
                 # Anthropic takes only text in a result that is an error.
@@ -344,6 +353,8 @@ class CodeMode:
                 self._asides.append(result.aside)
             if result.images:
                 self._pictures.append((str(kwargs.get("path", name)), result.images))
+            if result.is_error and result.called_away:
+                self._put_off = result.content
             if result.is_error and not ran:
                 raise CallFailed(result.content)
             return result.content

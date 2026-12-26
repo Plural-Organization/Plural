@@ -220,7 +220,7 @@ async function attached(room: string, id: number): Promise<number | null> {
 type Answer = Omit<CommandOf<"browser.answer">, "type" | "ask_id">;
 const refused = (text: string, tab: number | null = null): Answer => ({ ok: false, text, tab, site: null, picture_b64: null });
 
-/** Does what the agent asks in a page of this session's work; `show` brings the browser in sight when a tab opens. */
+/** Does what the agent asks in a page of this session's work; `show` brings the browser in sight when a page opens. */
 export function answerAsk(room: string, ask: BrowserAsked, show: () => void): Promise<Answer> {
   // One after another: a model asks for a picture and the console at once, and a click may change what the next one sees.
   const turn = (turns.get(room) ?? Promise.resolve()).then(() => answered(room, ask, show));
@@ -248,6 +248,8 @@ async function answered(room: string, ask: BrowserAsked, show: () => void): Prom
       id = found.id;
       goTo(room, id, url, "work");
       if (found.stuck) views.delete(keyOf(room, id));
+      pickWebTab(room, id);
+      show();
       // The page that was there answers until the new one starts to load.
       await pause(150);
     }

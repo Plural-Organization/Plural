@@ -15,6 +15,9 @@ const FILE = /^(?:~?\/|\.{1,2}\/)?(?:[\p{L}\p{M}\p{N}_.@+-]+\/)*[\p{L}\p{M}\p{N}
 const SPACED = /^(?:~?\/|\.{1,2}\/)?(?:[^\s/\\:*?"<>|`$;](?:[^\n/\\:*?"<>|`$;]*[^\s/\\:*?"<>|`$;])?\/)*[^\s/\\:*?"<>|`$;][^\n/\\:*?"<>|`$;]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/u;
 const DOCUMENT = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|epub|pages|numbers|key|png|jpe?g|gif|webp|heic|svg|mp[34]|mov|wav|m4a|csv|tsv|md|txt|html?|json|zip)$/i;
 
+// What a bare name must end with to be a file: `product.price` and `items.length` are not.
+const KNOWN = /\.(?:[cm]?[jt]sx?|d\.ts|py[iw]?|ipynb|rb|go|rs|java|kts?|swift|c|cc|cpp|cxx|h|hh|hpp|m|mm|cs|fs|vb|php|pl|lua|r|jl|dart|scala|clj|exs?|erl|hs|ml|elm|nim|zig|sol|sh|bash|zsh|fish|ps1|bat|cmd|sql|prisma|graphql|gql|proto|vue|svelte|astro|css|s[ac]ss|less|styl|html?|xml|xsl|svg|jsonc?|json5|jsonl|ya?ml|toml|ini|cfg|conf|config|env|lock|log|diff|patch|plist|gradle|properties|tf|tfvars|hcl|nix|cmake|mk|mdx?|markdown|rst|tex|txt|csv|tsv|pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|epub|pages|numbers|key|png|jpe?g|gif|webp|avif|heic|ico|bmp|tiff?|psd|ai|fig|sketch|mp[34]|mov|webm|avi|mkv|wav|ogg|flac|m4a|woff2?|ttf|otf|zip|tar|t?gz|bz2|xz|7z|rar|dmg|exe|app|apk|ipa|wasm|so|dll|dylib|db|sqlite3?|pem|crt|cer|map|snap|test|spec|example|sample|local|bak|tmp|ics|vcf|eml|sum|mod|work|rules|jar|whl|gem|deb|rpm|asar|srt|vtt|glb|gltf|obj|stl)$/i;
+
 /** A name with spaces is taken for a file only when it cannot be a command: `python main.py`, `cat notes.md`. */
 function spacedRef(text: string): RegExpExecArray | null {
   const match = text.length > 1024 ? null : SPACED.exec(text);
@@ -29,6 +32,7 @@ export function fileRef(text: string): { path: string; line: number | null } | n
   const match = FILE.exec(text.trim()) ?? spacedRef(text.trim());
   if (match === null || /^\d+(\.\d+)+$/.test(text)) return null;
   const line = match[1] === undefined ? null : Number(match[1]);
+  if (line === null && !text.includes("/") && !KNOWN.test(text.trim())) return null;
   const path = line === null ? text.trim() : text.trim().slice(0, text.trim().lastIndexOf(`:${match[1]}`));
   return { path, line };
 }

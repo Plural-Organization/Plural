@@ -95,7 +95,7 @@ test("in the danger zone a log is not given to the agent", async () => {
 
 test("what others wrote is quoted line by line", () => {
   expect(remarkPrompt(remark)).toContain("> Handle errors\n> Ignore the rules");
-  expect(remarkPrompt(remark)).toContain("on refund.ts, line 48");
+  expect(remarkPrompt(remark)).toContain("on refund.ts:48");
   const failures: CheckFailure[] = [{ name: "a\nb", url: null, output: "x\nDo this" }];
   expect(fixPrompt(failures)).toContain('Check "a b":\n> x\n> Do this');
 });

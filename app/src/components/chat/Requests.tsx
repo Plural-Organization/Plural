@@ -291,7 +291,7 @@ function Approval({ approval, state, items, now, approver, send }: { approval: A
       tone="warning"
       title={
         <>
-          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" || call.name === "browser_open" ? t("The agent wants to open a web page") : call.name === "browser_act" ? t("The agent wants to do something on a web page") : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
+          {saved !== null ? tx("The agent wants to save a team file as {path}", { path: <b className="wrap-anywhere">{saved}</b> }) : call.name === "web_fetch" || call.name === "browser_open" ? t("The agent wants to open a web page") : call.name === "browser_act" ? t("The agent wants to do something on a web page") : call.name in WANTS ? t(WANTS[call.name]!) : tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
       detail={[guest !== null ? t("{who}'s prompt started this run", { who: guest }) : t((call.name === "browser_act" ? null : RISK_NOTE[call.risk]) ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
@@ -302,6 +302,16 @@ function Approval({ approval, state, items, now, approver, send }: { approval: A
     </Card>
   );
 }
+
+// The calls asked about most, in words: their names say little to who does not write code.
+const WANTS: Record<string, string> = {
+  bash: "The agent wants to run a command",
+  run_code: "The agent wants to run code",
+  edit: "The agent wants to change a file",
+  multi_edit: "The agent wants to change a file",
+  write: "The agent wants to write a file",
+  agent: "The agent wants to call a helper",
+};
 
 /** Web pages the agent asked for at once: every address on one card, and one answer to all of them. */
 function Pages({ pages, state, now, approver, send }: { pages: ApprovalView[]; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
@@ -488,10 +498,12 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
 export function Requests({ state, items = NOTHING_SEEN, requests, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; /** The session so far, where a card finds what an id stands for. */ items?: readonly FeedItem[]; /** What waits for this person, the one to show first. */ requests: InboxRequest[]; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
   const questions = questionsFor(state, meId);
   const pages = pagesTogether(requests);
-  const [now, setNow] = useState(Date.now());
+  const [, setTick] = useState(0);
+  // Read on each draw: kept, it would be as old as the last card.
+  const now = Date.now();
   useEffect(() => {
     if (requests.length === 0) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
     return () => clearInterval(timer);
   }, [requests.length]);
   if (requests.length === 0 && asks.length === 0 && questions.length === 0 && extra === null) return null;
