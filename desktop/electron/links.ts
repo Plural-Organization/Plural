@@ -31,7 +31,9 @@ export function opensOnRequest(url: unknown, accounts?: string): boolean {
   return typeof url === "string" && (OPENABLE.test(url) || isSignInUrl(url, accounts));
 }
 
-/** The scheme a web page opens the app with: `plural://open#join=…` for a session, `plural://open#org=…` for an organization. */
+/**
+ * The scheme a web page opens the app with: `plural://open#join=…` for a session, `plural://open#org=…` for an organization,
+ * `plural://open#continue=…` for another agent's session on this computer. */
 export const SCHEME = "plural";
 
 /**
@@ -46,8 +48,10 @@ export function openedLink(arg: unknown): string | null {
     const asked = new URLSearchParams(url.hash.slice(1));
     const join = asked.get("join");
     const org = asked.get("org");
+    const session = asked.get("continue");
     if (join) return `join=${encodeURIComponent(join)}`;
     if (org) return `org=${encodeURIComponent(org)}`;
+    if (session) return `continue=${encodeURIComponent(session)}`;
     return null;
   } catch {
     return null;

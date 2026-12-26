@@ -8,6 +8,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.integration.test_daemon import WEB, keep_session, running_daemon
 from tests.integration.test_hub_host import ROOM, serving, sign_in
@@ -565,3 +566,23 @@ async def test_a_worktree_is_refused_for_a_folder_that_is_not_a_repository(tmp_p
         )
         assert (status, body["error"]["code"]) == (409, "not_a_repository")
         assert daemon.host_arguments() == []
+
+
+async def test_another_agents_session_is_found_by_its_id_where_the_list_leaves_it_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    # The home folder is not a project, so a session there is not offered; a link still names it.
+    path = tmp_path / ".claude" / "projects" / "home" / "abc.jsonl"
+    path.parent.mkdir(parents=True)
+    said = {"type": "user", "cwd": str(tmp_path), "message": {"role": "user", "content": "plan"}}
+    path.write_text(json.dumps(said) + "\n")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        assert await daemon.local("GET", "/v1/imports") == (200, {"sessions": []})
+        status, found = await daemon.local("GET", "/v1/imports?session=claude-code:abc")
+        assert status == 200
+        (session,) = found["sessions"]
+        assert (session["id"], session["title"]) == ("claude-code:abc", "plan")
+        for other in ("claude-code:other", "codex:../../etc", "r_1"):
+            status, found = await daemon.local("GET", f"/v1/imports?session={other}")
+            assert (status, found) == (200, {"sessions": []}), other

@@ -601,14 +601,18 @@ class Daemon:
 
     async def list_imports(self, request: Request) -> Response:
         """Other agents' sessions on this computer, to continue in Plural: `?folder=` an id of a
-        folder chosen here, for all of those that worked in it."""
+        folder chosen here, for all of those that worked in it; `?session=` one by its id."""
         _require_local(request)
         folder: Path | None = None
         if (folder_id := request.query_params.get("folder")) is not None:
             folder = self._folders.get(folder_id)
             if folder is None:
                 raise Problem(400, "unknown_folder", "choose the folder again")
-        found = await self._operations.imports(project=self._project_for(request), folder=folder)
+        found = await self._operations.imports(
+            project=self._project_for(request),
+            folder=folder,
+            session=request.query_params.get("session"),
+        )
         return JSONResponse({"sessions": found})
 
     async def open_import(self, request: Request) -> Response:

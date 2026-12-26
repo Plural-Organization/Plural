@@ -42,10 +42,11 @@ test("a page that only looks like Plural's site does not open for sign-in", () =
   }
 });
 
-test("a plural:// link opens a session or an organization, and nothing else", () => {
+test("a plural:// link opens a session, an organization or another agent's session, and nothing else", () => {
   const room = "wss://relay.plrl.host/r_1?invite=abc&key=k";
   assert.equal(openedLink(`plural://open#join=${encodeURIComponent(room)}`), `join=${encodeURIComponent(room)}`);
   assert.equal(openedLink("plural://open#org=inv_code-1"), "org=inv_code-1");
+  assert.equal(openedLink("plural://open#continue=codex:c-1"), "continue=codex%3Ac-1");
   for (const arg of ["plural://open", "plural://open#other=1", "https://plrl.host/app#join=x", "plurals://open#join=x", `plural://open#join=${"x".repeat(5000)}`, "", null, 7, "--hidden"]) {
     assert.equal(openedLink(arg), null, String(arg).slice(0, 40));
   }

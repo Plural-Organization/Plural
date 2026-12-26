@@ -166,6 +166,7 @@ describe("the shared client and the list agree", () => {
     () => daemon.sendTask("r", { title: "T", text: "", files: "f0" }),
     () => daemon.handOverTask("r", { toAccount: null, note: "", files: "f0" }),
     () => daemon.imports("f_abc"),
+    () => daemon.importOf("claude-code:0f3c-9a"),
     () => daemon.openImport("codex:1"),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),

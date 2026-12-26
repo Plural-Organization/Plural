@@ -150,6 +150,11 @@ export function createDaemon(transport: DaemonTransport) {
     imports: (folder?: string) =>
       orNull<{ sessions: ForeignSession[] }>("GET", folder === undefined ? "/v1/imports" : `/v1/imports?folder=${encodeURIComponent(folder)}`).then((found) => found?.sessions ?? null),
 
+    /** One of them by its id, however old; null when this computer has none, or its folder is gone. */
+    importOf: (id: string) =>
+      // An older daemon does not know the question and answers with its list.
+      orNull<{ sessions: ForeignSession[] }>("GET", `/v1/imports?session=${encodeURIComponent(id)}`).then((found) => found?.sessions.find((item) => item.id === id) ?? null),
+
     /** Continues one of them as a Plural session in the folder it worked in, shown where `options` say, as a new room is. */
     async openImport(id: string, options: Continued = {}): Promise<StartedRoom> {
       return call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`, await continuedBody(options, true));
