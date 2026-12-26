@@ -343,6 +343,10 @@
         "decision": {
           "$ref": "#/$defs/ApprovalDecision"
         },
+        "put_off": {
+          "default": false,
+          "type": "boolean"
+        },
         "resolved_by": {
           "anyOf": [
             {
@@ -364,7 +368,8 @@
         "type",
         "approval_id",
         "decision",
-        "resolved_by"
+        "resolved_by",
+        "put_off"
       ],
       "type": "object"
     },

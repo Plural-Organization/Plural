@@ -94,7 +94,12 @@ class AskingGate(StubGate):
     """Answers after a wait, as a host who was asked."""
 
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
         await asyncio.sleep(0.05)
         return GateResult(allowed=self.allowed, reason="stub", asked=True)

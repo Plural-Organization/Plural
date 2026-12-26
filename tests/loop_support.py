@@ -35,13 +35,24 @@ class StubGate:
         self.runs += 1
 
     async def ask_folder(
-        self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        folder: Path,
+        write: bool,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> FolderResult:
         self.folders.append((str(folder), write, provenance))
         return self.folder_answer
 
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
         self.seen.append((subject, provenance))
         self.calls.append(call)

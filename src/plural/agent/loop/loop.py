@@ -79,7 +79,7 @@ from plural.agent.tools.extra.steps import STEPS
 from plural.agent.tools.registry import ToolRegistry
 from plural.agent.tracing import INPUT_CHARS, OUTPUT_CHARS, Span, Tracer, clip
 from plural.core.ports import IdGenerator
-from plural.core.provenance import merge
+from plural.core.provenance import is_guest_originated, merge
 from plural.protocol.models import (
     ContextPart,
     ContextPartKind,
@@ -357,6 +357,8 @@ class AgentLoop:
     def steer(self, turn: UserTurn) -> None:
         self._steer.append(turn)
         self._runner.wanted.set()
+        if not is_guest_originated(turn.provenance) and not turn.unasked:
+            self._runner.called.set()
 
     def follow_up(self, turn: UserTurn) -> None:
         self._follow_up.append(turn)
@@ -529,14 +531,14 @@ class AgentLoop:
                 if turn.id == prompt_id:
                     queue.remove(turn)
                     if not self._steer:
-                        self._runner.wanted.clear()
+                        self._runner.nobody_waits()
                     return True
         return False
 
     def drain_pending(self) -> list[UserTurn]:
         pending = [*self._steer, *self._follow_up]
         self._steer.clear()
-        self._runner.wanted.clear()
+        self._runner.nobody_waits()
         self._follow_up.clear()
         return pending
 
@@ -1157,7 +1159,7 @@ class AgentLoop:
         if self._steer:
             steered = list(self._steer)
             self._steer.clear()
-            self._runner.wanted.clear()
+            self._runner.nobody_waits()
             return steered
         if not has_tool_calls and self._follow_up:
             return [self._follow_up.popleft()]

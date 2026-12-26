@@ -443,6 +443,10 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
         const allowed = event.decision !== "reject" && event.decision !== "block";
         return withNotice(next, "dim", allowed ? `${who} let the agent ask ${person}'s agent for help` : `${who} kept the task away from ${person}`);
       }
+      if (event.put_off) {
+        // Nothing ran and nobody refused, so the call leaves no failed step behind.
+        return withNotice({ ...next, items: next.items.filter((item) => item.id !== call?.id) }, "dim", `${subject}: put aside, ${who} wrote to the agent`, undefined, call ? subject : undefined);
+      }
       if (event.decision === "reject" || event.decision === "block") {
         return withNotice(next, "danger", `${subject}: ${event.decision === "block" ? "blocked" : "rejected"} (${who})`, undefined, call ? subject : undefined);
       }

@@ -83,6 +83,7 @@ from plural.host.inbox import (
     AppRequest,
     ApprovalExpired,
     ApprovalNeeded,
+    ApprovalPutOff,
     AsideReply,
     BoardRequest,
     BriefingReady,
@@ -1139,6 +1140,11 @@ class SessionActor:
                 if expired is not None:
                     await self._emit(expired)
                     self._registry.resolve(approval_id, None)
+            case ApprovalPutOff(approval_id=approval_id):
+                self._cancel_timer(approval_id)
+                aside = approvals.put_off(self._state, approval_id, by=self._host.id)
+                if aside is not None:
+                    await self._emit(aside, actor_id=self._host.id)
 
     async def _on_envelope(self, connection: Connection, envelope: Envelope) -> None:
         try:

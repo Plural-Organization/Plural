@@ -3065,6 +3065,7 @@ export const zh: Record<string, string> = {
   "{call}: blocked ({name})": "{call}：已阻止（{name}）",
   "{call}: rejected (timeout)": "{call}：已拒绝（超时）",
   "{call}: rejected ({name})": "{call}：已拒绝（{name}）",
+  "{call}: put aside, {name} wrote to the agent": "{call}：已搁置，{name} 给智能体发了消息",
   "{call}: allowed for the session ({name})": "{call}：本会话内允许（{name}）",
   "{call}: allowed ({name})": "{call}：已允许（{name}）",
   "the agent may use {tool} without asking": "智能体可直接使用 {tool}，无需询问",
