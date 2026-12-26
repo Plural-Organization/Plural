@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("plural", {
   copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
   paste: () => ipcRenderer.invoke("plural:paste"),
   reveal: (room: string) => ipcRenderer.invoke("plural:reveal", room),
+  openFile: (room: string, path: string) => ipcRenderer.invoke("plural:open-file", room, path),
   editors: () => ipcRenderer.invoke("plural:editors"),
   openInEditor: (id: string, room: string, file: string | null, line: number | null) => ipcRenderer.invoke("plural:open-in-editor", id, room, file, line),
   openUrl: (url: string) => ipcRenderer.invoke("plural:open-url", url),

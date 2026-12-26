@@ -818,6 +818,8 @@ class SessionState(Model):
     )
     briefings_imported: tuple[BriefingImportView, ...] = ()
     participants: dict[str, Participant] = Field(default_factory=dict[str, Participant])
+    # The names of who was put out, by id: what they wrote stays, also in a branch of the session.
+    departed: dict[str, str] = Field(default_factory=dict[str, str])
     proposals: dict[str, ProposalView] = Field(default_factory=dict[str, ProposalView])
     approvals: dict[str, ApprovalView] = Field(default_factory=dict[str, ApprovalView])
     questions: dict[str, QuestionView] = Field(default_factory=dict[str, QuestionView])

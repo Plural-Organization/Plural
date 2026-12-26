@@ -102,6 +102,11 @@ async def test_without_a_name_the_first_prompt_stays(
 
 def test_a_name_is_one_short_line() -> None:
     assert tidy(' "Очередь\n сообщений". ') == "Очередь сообщений"
+    assert tidy("«Приветствие и ответ».") == "Приветствие и ответ"
+    # Quotes around a word stay whole.
+    assert tidy("Приветствие и ответ «да»") == "Приветствие и ответ «да»"
+    assert tidy('"да" или "нет"') == '"да" или "нет"'
+    assert tidy('"') == '"'
     assert len(tidy("word " * 40)) <= NAME_CHARS
 
 

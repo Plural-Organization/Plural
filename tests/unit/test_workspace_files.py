@@ -20,16 +20,58 @@ def test_a_file_of_the_folder_is_shown(tmp_path: Path) -> None:
     assert read_in(tmp_path, str(tmp_path / "src" / "a.py")).path == "src/a.py"
 
 
-@pytest.mark.parametrize("asked", ["../outside.txt", "/etc/hosts", "link/secret.txt", ""])
-def test_nothing_outside_the_folder_is_shown(tmp_path: Path, asked: str) -> None:
-    folder = tmp_path / "work"
+def test_a_file_outside_the_folder_is_shown_and_not_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    folder, other = tmp_path / "Downloads", tmp_path / "Other files"
     folder.mkdir()
-    (tmp_path / "outside.txt").write_text("no")
-    (tmp_path / "secret").mkdir()
-    (tmp_path / "secret" / "secret.txt").write_text("no")
-    (folder / "link").symlink_to(tmp_path / "secret")
-    with pytest.raises(NotShown):
-        read_in(folder, asked)
+    other.mkdir()
+    file = other / "notes.md"
+    file.write_text("here")
+    (folder / "link").symlink_to(other)
+    for asked in ("../Other files/notes.md", str(file), "~/Other files/notes.md", "link/notes.md"):
+        shown = read_in(folder, asked)
+        assert (shown.path, shown.text, shown.version) == (file.resolve().as_posix(), "here", None)
+    with pytest.raises(NotShown) as refused:
+        write_in(folder, str(file), "changed", "0" * 64)
+    assert refused.value.code == "outside"
+    assert file.read_text() == "here"
+
+
+def test_what_is_protected_is_not_shown_outside_the_folder_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    folder = tmp_path / "work"
+    for name in ("work", ".ssh", "other"):
+        (tmp_path / name).mkdir()
+    (tmp_path / ".ssh" / "config").write_text("no")
+    (tmp_path / "other" / ".env").write_text("A=1")
+    (folder / "link").symlink_to(tmp_path / ".ssh")
+    for asked in ("~/.ssh/config", "../other/.env", "link/config"):
+        with pytest.raises(NotShown) as refused:
+            read_in(folder, asked)
+        assert refused.value.code == "protected"
+    with pytest.raises(NotShown) as refused:
+        read_in(folder, "")
+    assert refused.value.code == "bad_path"
+
+
+def test_a_file_that_is_not_text_says_where_it_is(tmp_path: Path) -> None:
+    (tmp_path / "below").mkdir()
+    file = tmp_path / "below" / "report.pdf"
+    file.write_bytes(b"%PDF-1.7\n" + b"text " * 4000)
+    with pytest.raises(NotShown) as refused:
+        read_in(tmp_path, "report.pdf")
+    assert (refused.value.code, refused.value.path) == ("binary", str(file.resolve()))
+
+
+def test_a_name_a_mac_writes_with_other_characters_is_found(tmp_path: Path) -> None:
+    (tmp_path / "Shot at 10.41\u202fPM.txt").write_text("shot")
+    (tmp_path / "Мои\u0306.txt").write_text("mine")
+    assert read_in(tmp_path, "Shot at 10.41 PM.txt").text == "shot"
+    assert read_in(tmp_path, str(tmp_path / "Мой.txt")).text == "mine"
 
 
 def test_binary_and_missing_files_are_refused_and_big_ones_cut(tmp_path: Path) -> None:

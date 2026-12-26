@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedItem } from "@plural/client";
-import { canvasDocs, docTitle, fileName } from "../src/lib/canvas";
+import { canvasDocs, docTitle, fileName, openedElsewhere } from "../src/lib/canvas";
 
 const code = (lines: number) => Array.from({ length: lines }, (_, index) => `line ${index + 1}`).join("\n");
 const reply = (text: string, streaming = false): FeedItem => ({ kind: "assistant", id: "m1", text, streaming });
@@ -65,4 +65,13 @@ test("a finished edit opens as a diff that waits for a click", () => {
     live: "",
   };
   expect(canvasDocs([edit])).toEqual([expect.objectContaining({ id: "t2", kind: "diff", title: "src/app.ts", auto: false })]);
+});
+
+test("a bare name means the file outside the folder that the agent opened last under it", () => {
+  const read = (path: string): FeedItem => ({ kind: "tool", id: path, call: { name: "read", subject: path, args: { path } }, status: "ok" }) as unknown as FeedItem;
+  const items = [read("/Users/me/Old/notes.md"), read("/Users/me/Documents/notes.md"), read("src/plan.md"), read("../Other/plan.md")];
+  expect(openedElsewhere(items, "notes.md")).toBe("/Users/me/Documents/notes.md");
+  expect(openedElsewhere(items, "./plan.md")).toBe("../Other/plan.md");
+  expect(openedElsewhere(items, "otes.md")).toBeNull();
+  expect(openedElsewhere(items, "/Users/me/Documents/notes.md")).toBeNull();
 });

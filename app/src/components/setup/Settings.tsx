@@ -11,7 +11,7 @@ import { readDefaultBudget, writeDefaultBudget } from "~/lib/pricing";
 import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
 import { DialogSheet } from "../ui/dialog";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { notReady, unknownYet, type Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -313,6 +313,7 @@ const VIA: Record<string, string> = {
 };
 
 function Chat() {
+  const mac = isMacPlatform();
   const keys = useShortcutKeys();
   const prefs = usePreferences();
   const [voice, setVoice] = useState<{ ready: boolean; via: string | null } | null | "failed">(null);
@@ -388,8 +389,8 @@ function Chat() {
         >
           {keys("voice") ? <Kbd aria-label={t("Shortcut: {keys}", { keys: keys("voice")! })}>{keys("voice")}</Kbd> : null}
         </Row>
-        <Row title="Hold ⌥ to talk" note="While the message box has focus, hold Option to dictate and let go to stop.">
-          <Toggle label="Hold ⌥ to talk" on={prefs.holdToTalk} onChange={(holdToTalk) => setPreferences({ holdToTalk })} />
+        <Row title={mac ? "Hold ⌥ to talk" : "Hold Alt to talk"} note={mac ? "While the message box has focus, hold Option to dictate and let go to stop." : "While the message box has focus, hold Alt to dictate and let go to stop."}>
+          <Toggle label={mac ? "Hold ⌥ to talk" : "Hold Alt to talk"} on={prefs.holdToTalk} onChange={(holdToTalk) => setPreferences({ holdToTalk })} />
         </Row>
       </Section>
       <Section title="Timeline">
@@ -468,7 +469,7 @@ function Usage() {
     writeDefaultBudget(next);
   };
   return (
-    <Page title="Usage and budget" note="Spending is counted per session. See it under Usage in a session's side panel, with tokens and an estimated cost by model.">
+    <Page title="Usage and budget" note="Spending is counted per session. Press the ring in a session's message box to see it, with tokens and an estimated cost by model.">
       <Section title="Spending alert">
         <Row
           title="Warn me past"

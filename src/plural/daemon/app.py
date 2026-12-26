@@ -688,8 +688,8 @@ class Daemon:
         return JSONResponse(await self._tasks.failures(str(request.path_params["room"])))
 
     async def session_file(self, request: Request) -> Response:
-        """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
-        after its host changed it."""
+        """`?path=` a file as text, for the app to show its host; PUT writes one of the session's
+        folder back after the host changed it."""
         _require_local(request)
         if request.method == "PUT":
             asked = await _body(request, SaveFile)

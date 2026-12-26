@@ -514,7 +514,7 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                   </>
                 ) : null}
                 <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-xs text-muted-foreground">{footer}</div>
-                <Tip label={voice.phase === "recording" ? t("Stop and transcribe") : holdToTalk ? t("Talk, or hold ⌥") : t("Talk")} keys={voice.phase === "recording" ? null : shortcut("voice")} side="top">
+                <Tip label={voice.phase === "recording" ? t("Stop and transcribe") : holdToTalk ? isMacPlatform() ? t("Talk, or hold ⌥") : t("Talk, or hold Alt") : t("Talk")} keys={voice.phase === "recording" ? null : shortcut("voice")} side="top">
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"

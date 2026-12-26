@@ -14,6 +14,8 @@ const FAKE = `
 const http = require("node:http");
 const fs = require("node:fs");
 fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(process.argv.slice(2)) + "\\n");
+// The one before it is still ending: the first try finds it running and steps back.
+if (process.env.FAKE_ENDING && !fs.existsSync(process.env.FAKE_ENDING)) { fs.writeFileSync(process.env.FAKE_ENDING, ""); process.exit(0); }
 if (process.env.FAKE_FAIL) { console.error(process.env.FAKE_FAIL); process.exit(3); }
 // A daemon that is up but could not make its socket: it says why and goes on, as the real one does.
 if (process.env.FAKE_SILENT) {
@@ -102,6 +104,11 @@ describe.skipIf(ON_WINDOWS)("making sure the daemon is there", () => {
     writeFileSync(socket, "", { mode: 0o600 });
     chmodSync(socket, 0o600);
     expect(await daemonAnswers(socket)).toBe(false);
+  });
+
+  test("one that steps back for a daemon that is just ending is tried again", async () => {
+    expect(await run({ FAKE_ENDING: join(folder, "ending") })).toBeNull();
+    expect(calls()).toHaveLength(2);
   });
 
   test("an engine that stops at once says what it said", async () => {

@@ -4490,6 +4490,12 @@
           },
           "type": "object"
         },
+        "departed": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
         "fast_agent": {
           "default": "",
           "type": "string"
@@ -4690,6 +4696,7 @@
         "briefing_requests",
         "briefings_imported",
         "participants",
+        "departed",
         "proposals",
         "approvals",
         "questions",
