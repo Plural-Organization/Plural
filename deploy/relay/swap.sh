@@ -18,6 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR="${PLURAL_RELAY_DIR:-$HOME/plural-relay-front}"
 DOOR=plural-relay-front
 DOOR_IMAGE="${PLURAL_RELAY_DOOR_IMAGE:-nginx:1.29-alpine}"
+DOOR_CONF=/etc/nginx/conf/nginx.conf
 VOLUME=plural-relay-data
 
 port_of() { if [ "$1" = blue ]; then echo 8791; else echo 8792; fi; }
@@ -37,9 +38,11 @@ point_at() {
   sed "s/@PORT@/$(port_of "$1")/" "$HERE/front.conf" >"$DIR/conf/nginx.conf.new"
   mv "$DIR/conf/nginx.conf.new" "$DIR/conf/nginx.conf"
 }
+# Told the file each time: without it nginx looks at the image's own settings, not at the door's.
+door() { docker exec "$DOOR" nginx -c "$DOOR_CONF" "$@"; }
 send_to() {
   point_at "$1"
-  docker exec "$DOOR" nginx -t -q && docker exec "$DOOR" nginx -s reload || return 1
+  door -t -q && door -s reload || return 1
   # The door takes the new settings a moment after it was told to; until then it asks the old relay.
   sleep 1
 }
@@ -111,7 +114,7 @@ if $FIRST; then
     --memory 256m --pids-limit 64 --ulimit nofile=131072:131072 \
     --log-opt max-size=20m --log-opt max-file=5 \
     --mount "type=bind,src=$DIR/conf,dst=/etc/nginx/conf,readonly" \
-    "$DOOR_IMAGE" nginx -c /etc/nginx/conf/nginx.conf -g 'daemon off;' >/dev/null
+    "$DOOR_IMAGE" nginx -c "$DOOR_CONF" -g 'daemon off;' >/dev/null
   # The door needs the port the old relay listens on: this once, nobody answers for a moment.
   docker stop -t 20 "$OLD" >/dev/null
   docker start "$DOOR" >/dev/null || true
