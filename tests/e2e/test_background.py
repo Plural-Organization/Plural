@@ -10,8 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from plural.agent.loop.loop import CALLED_AWAY
 from plural.agent.providers.base import Stop
 from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.core import bash
 from plural.agent.tools.core.bash import Ended, Shells, sandbox_env
 from plural.client.connection import CommandRejected
 from plural.host.jobs import job_text
@@ -27,6 +29,7 @@ from plural.protocol.events import (
     BackgroundChanged,
     PromptAccepted,
     RunEnded,
+    ToolEnded,
     TraceFound,
 )
 from plural.protocol.models import ApprovalDecision, BackgroundView, RunEndReason
@@ -247,3 +250,43 @@ async def test_a_session_opened_again_does_not_show_what_ran_before(tmp_path: Pa
     async with running_session(tmp_path, relayed=False, provider=FakeProvider([])) as session:
         owner = await session.owner()
         assert owner.client.projection.state.background == ()
+
+
+async def test_a_message_moves_a_slow_command_to_the_background_and_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bash, "CALLED_AFTER_S", 0.1)
+    slow = use_tool("bash", "c1", command="sleep 2; echo cloned", description="Download it")
+    provider = FakeProvider(
+        [
+            (*slow[:-1], *use_tool("ls", "c2", path=".")),
+            reply("Added to the comparison."),
+            reply("It is here now."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="look at this one"))
+        await yes(owner)
+        await owner.client.send(PromptSubmit(text="add it to the comparison"))
+        moved = await owner.next(ToolEnded)
+        assert "somebody wrote to you" in moved.output
+        assert "in the background as bg_1" in moved.output
+        # What came after it may need what it had not finished.
+        assert (await owner.next(ToolEnded)).output == CALLED_AWAY
+        await owner.next(RunEnded)
+        assert "add it to the comparison" in str(provider.requests[1].messages[-1].content)
+        # The command was not stopped: its end wakes the agent.
+        while (woken := await owner.next(PromptAccepted)).via != "job":
+            pass
+        assert "cloned" in woken.text
+
+
+async def test_a_quick_command_is_waited_for_when_somebody_writes(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("bash", "c1", command="sleep 0.5; echo ok"), reply("Done.")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="run it"))
+        await yes(owner)
+        await owner.client.send(PromptSubmit(text="and then?"))
+        assert "[exit 0]" in (await owner.next(ToolEnded)).output

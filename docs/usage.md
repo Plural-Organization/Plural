@@ -182,7 +182,7 @@ For longer work the agent keeps a list of its steps. The one it is at stands abo
 
 ## Commands in the background
 
-The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. When one ends the agent is told and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
+The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. A message you write while a command runs does not wait for it: once the command has run for five seconds it moves to the background and the agent answers you. When one ends the agent is told and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
 
 ## Continue a session from another agent
 

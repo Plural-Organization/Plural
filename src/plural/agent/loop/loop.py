@@ -133,13 +133,17 @@ STEPS_CLOSE = (
     "that was only to answer is done. Call nothing else and write nothing; if the list is right "
     "as it stands, reply OK."
 )
+CALLED_AWAY = (
+    "Not executed: somebody wrote to you while the command before it ran. Answer them first; make "
+    "this call again if it is still needed."
+)
 RUN_OVER = "Not executed: the run is over"
 # The answer is there already, so whoever asked does not wait long for the list to follow.
 STEPS_CLOSE_S = 60.0
 # A short reply that ends on what the model is about to do: "I'll read pages.py next."
 _PROMISE = re.compile(
-    r"(?:^|[.!?:\n]\s*)(?:I['’]ll|I will|I am going to|I['’]m going to|Let me|Next,? I|"
-    r"Now I['’]ll|I['’]m waiting|I am waiting)\b",
+    r"(?:^|[.!?:\n]\s*)(?:(?:Now )?I['’]ll(?! wait\b)|I will(?! wait\b)|I am going to|"
+    r"I['’]m going to|Let me(?! know\b)|Next,? I)\b",
     re.IGNORECASE,
 )
 # The same in Russian, the language many rooms are in: "Сейчас посмотрю pages.py." The verbs are
@@ -149,8 +153,19 @@ _PROMISE_RU = re.compile(
     r"(?:(?:Сейчас|Теперь|Далее|Дальше|Сначала|Затем|Потом)\s+)?(?:я\s+)?(?:сейчас\s+)?"
     r"(?:прочитаю|посмотрю|проверю|запущу|изучу|открою|найду|поищу|исправлю|добавлю|обновлю|"
     r"напишу|создам|сделаю|начну|разберусь|выполню|гляну|перейду|займусь|попробую|внесу|изменю|"
-    r"удалю|подожду|приступаю|приступлю)"
-    r"|Давайте\s+я|Я\s+собираюсь|Я\s+жду|Жду)\b",
+    r"удалю|приступаю|приступлю)"
+    r"|Давайте\s+я|Я\s+собираюсь)\b",
+    re.IGNORECASE,
+)
+# Waiting for a command or a tool, which ends with the reply. Waiting for a person ("Жду от Андрея
+# ответ") is a right way to end one.
+_WAITS = re.compile(
+    r"(?:^|[.!?:\n]\s*)(?:"
+    r"(?:I['’]m waiting|I am waiting|I['’]ll wait|I will wait)\b[^.!?\n]*"
+    r"\b(?:results?|output|commands?|tools?|tests?|builds?|downloads?|finish\w*|complet\w*)"
+    r"|(?:Я\s+)?(?:жду|подожду)\b[^.!?\n]*"
+    r"\b(?:результат|вывод|команд|инструмент|тест|сборк|загрузк|скачиван|заверш|окончан|выполнен)"
+    r"\w*)\b",
     re.IGNORECASE,
 )
 # A provider's error that names an attached picture or PDF: "Could not process image",
@@ -170,7 +185,7 @@ def promises(text: str) -> bool:
     if not 0 < len(reply) <= 600:
         return False
     tail = reply[-300:]
-    return _PROMISE.search(tail) is not None or _PROMISE_RU.search(tail) is not None
+    return any(pattern.search(tail) for pattern in (_PROMISE, _PROMISE_RU, _WAITS))
 
 
 class BriefingFailed(Exception):
@@ -327,6 +342,7 @@ class AgentLoop:
 
     def steer(self, turn: UserTurn) -> None:
         self._steer.append(turn)
+        self._runner.wanted.set()
 
     def follow_up(self, turn: UserTurn) -> None:
         self._follow_up.append(turn)
@@ -498,12 +514,15 @@ class AgentLoop:
             for turn in queue:
                 if turn.id == prompt_id:
                     queue.remove(turn)
+                    if not self._steer:
+                        self._runner.wanted.clear()
                     return True
         return False
 
     def drain_pending(self) -> list[UserTurn]:
         pending = [*self._steer, *self._follow_up]
         self._steer.clear()
+        self._runner.wanted.clear()
         self._follow_up.clear()
         return pending
 
@@ -547,6 +566,9 @@ class AgentLoop:
         # Rounds of tool calls since the list of steps was sent; None before the first round.
         since_steps: int | None = None
         listed = self._steps_left()
+        # A command this run left in the background wakes the agent, so it may end on "I'll go on
+        # when it is done".
+        left_running = False
         # Known before the first call, a long conversation is summarized before it is sent to a
         # model it does not fit.
         await self._window_by_now()
@@ -639,6 +661,7 @@ class AgentLoop:
                     self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CIRCLING))
                 if fresh := self._declare_loaded_tools():
                     yield ToolsLoaded(fresh)
+                left_running = left_running or any(result.background for result in ended)
                 if ended:
                     # Code can send the list too, so a list that changed counts as sent.
                     left = self._steps_left()
@@ -660,6 +683,7 @@ class AgentLoop:
                 if (
                     not has_tool_calls
                     and not queued
+                    and not left_running
                     and nudges < MAX_NUDGES
                     and promises(assistant.text)
                 ):
@@ -851,7 +875,15 @@ class AgentLoop:
         the run must stop here: it went on circling after it was told, or it was cancelled.
         `circling` gets an item when the calls made a first full circle, for the caller to tell
         the model."""
+        called_away = False
         for group in self._runner.groups(calls):
+            if called_away:
+                for call in group:
+                    start, end = self._runner.skip(call, CALLED_AWAY)
+                    self._answer(call, end.result)
+                    yield start
+                    yield end
+                continue
             results: dict[str, ToolResult] = {}
             async for event in self._runner.run_group(group, provenance, cancel):
                 if isinstance(event, ToolEnd):
@@ -867,6 +899,7 @@ class AgentLoop:
             if cancel.is_set():
                 yield RunEnd(RunEndReason.ABORTED, self._usage)
                 return
+            called_away = any(result.called_away for result in results.values())
             for call in group:
                 if call.id not in results:
                     continue
@@ -1101,6 +1134,7 @@ class AgentLoop:
         if self._steer:
             steered = list(self._steer)
             self._steer.clear()
+            self._runner.wanted.clear()
             return steered
         if not has_tool_calls and self._follow_up:
             return [self._follow_up.popleft()]

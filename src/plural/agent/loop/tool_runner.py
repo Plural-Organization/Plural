@@ -54,6 +54,8 @@ class ToolRunner:
         # The prompt they are part of the work on: the last one the model was given.
         self.prompt_id: str | None = None
         self._nested_calls = 0
+        # Set while a message somebody wrote waits for the calls that run now.
+        self.wanted = asyncio.Event()
 
     def groups(self, calls: Sequence[ToolCallRequest]) -> list[list[ToolCallRequest]]:
         groups: list[list[ToolCallRequest]] = []
@@ -206,6 +208,8 @@ class ToolRunner:
                             provenance=provenance,
                             prompt_id=self.prompt_id,
                             cancel=cancel,
+                            # Code goes on after the call it makes, so its calls run to the end.
+                            wanted=None if nested else self.wanted,
                             span=span,
                             call=partial(
                                 self._nested, call.id, provenance, cancel, queue.put_nowait
