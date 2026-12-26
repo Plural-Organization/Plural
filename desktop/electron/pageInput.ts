@@ -14,10 +14,13 @@ export function siteOf(address: string): string | null {
   }
 }
 
-/** An answer whose server says nothing of keeping it, made to be asked for again the next time. */
+/** An answer of this computer's server, made to be asked for again the next time whatever it says of keeping it: small
+ * servers say nothing, or an hour. Only a file whose name changes with what is in it stays. */
 export function askedAgain(headers: Record<string, string[]>): Record<string, string[]> {
-  const said = Object.keys(headers).some((name) => ["cache-control", "expires"].includes(name.toLowerCase()));
-  return said ? headers : { ...headers, "Cache-Control": ["no-cache"] };
+  const rules = Object.entries(headers).filter(([name]) => name.toLowerCase() === "cache-control");
+  if (rules.some(([, values]) => /\b(immutable|no-store)\b/i.test(values.join()))) return headers;
+  const rest = Object.entries(headers).filter(([name]) => !["cache-control", "expires"].includes(name.toLowerCase()));
+  return { ...Object.fromEntries(rest), "Cache-Control": ["no-cache"] };
 }
 
 // By the browser's name, what Electron calls it and the letter it makes.

@@ -172,8 +172,9 @@ export class Browser {
       event.preventDefault();
       kept.refused.push(`wanted to save a file, “${item.getFilename()}”, which was not saved`);
     });
-    // What is being built changes between two looks. A server that says nothing of keeping its files would have the old
-    // script used again, even on a reload, and a fix look like it did nothing: this computer's pages ask each time.
+    // What is being built changes between two looks. A server that says nothing of keeping its files, or an hour, would
+    // have the old script used again, even on a reload, and a fix look like it did nothing: this computer's pages
+    // ask each time.
     jar.webRequest.onBeforeSendHeaders({ urls: LOCAL_URLS }, (details, callback) => callback({ requestHeaders: { "Cache-Control": "max-age=0", ...details.requestHeaders } }));
     jar.webRequest.onHeadersReceived({ urls: LOCAL_URLS }, (details, callback) => callback({ responseHeaders: askedAgain(details.responseHeaders ?? {}) }));
     const failed = (id: number | undefined, words: string) => id !== undefined && this.print(id, words);

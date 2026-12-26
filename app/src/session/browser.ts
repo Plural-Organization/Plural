@@ -17,6 +17,8 @@ export interface WebTab {
   /** What it was made to load; empty for a new tab, which has no page yet. */
   src: string;
   url: string;
+  /** The address its title and icon are of; empty until the page is there. */
+  shown: string;
   title: string;
   icon: string | null;
   loading: boolean;
@@ -118,7 +120,7 @@ export function addressOf(text: string): string | null {
 const jarOf = (url: string): Jar => (isLocal(url) ? "work" : "own");
 
 function made(id: number, jar: Jar, url: string): WebTab {
-  return { id, jar, made: 0, src: url, url, title: "", icon: null, loading: url !== "", back: false, forward: false, stuck: false, failed: null, device: "desktop", busy: false, awake: false, touch: null };
+  return { id, jar, made: 0, src: url, url, shown: "", title: "", icon: null, loading: url !== "", back: false, forward: false, stuck: false, failed: null, device: "desktop", busy: false, awake: false, touch: null };
 }
 
 /** Opens a tab, empty without an address, and picks it; null when there are as many as fit. */

@@ -25,8 +25,8 @@ test("a key is taken by its name, a letter or with others held", () => {
   assert.equal(keyPress("hello"), null);
 });
 
-test("a file whose server says nothing of keeping it is asked for again", () => {
+test("a file of this computer's server is asked for again, unless its name changes with it", () => {
   assert.deepEqual(askedAgain({ "Last-Modified": ["x"] }), { "Last-Modified": ["x"], "Cache-Control": ["no-cache"] });
-  assert.deepEqual(askedAgain({ "cache-control": ["max-age=60"] }), { "cache-control": ["max-age=60"] });
-  assert.deepEqual(askedAgain({ Expires: ["0"] }), { Expires: ["0"] });
+  assert.deepEqual(askedAgain({ "cache-control": ["max-age=3600"], Expires: ["later"] }), { "Cache-Control": ["no-cache"] });
+  for (const kept of ["max-age=31536000,immutable", "no-store"]) assert.deepEqual(askedAgain({ "cache-control": [kept] }), { "cache-control": [kept] });
 });

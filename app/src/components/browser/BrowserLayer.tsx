@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
-import { closeWebTab, dropTabs, heardFromPage, keepView, PRESSES, PLACE, updateTab, useAllTabs, useInSight, type View, type WebTab } from "~/session/browser";
+import { closeWebTab, dropTabs, heardFromPage, keepView, PRESSES, PLACE, tabsOf, updateTab, useAllTabs, useInSight, type View, type WebTab } from "~/session/browser";
 import { fitted } from "../canvas/devices";
 
 // A session that is started again, or moved, comes back in less: its tabs wait for it as its terminals do.
@@ -64,7 +64,9 @@ function Page({ room, tab, seen }: { room: string; tab: WebTab; seen: boolean })
     on("page-title-updated", ({ title }) => update({ title }));
     on("page-favicon-updated", ({ favicons }) => update({ icon: (favicons as string[])[0] ?? null }));
     on("did-navigate", ({ url }) => {
-      update({ url, failed: null, icon: null, title: "" });
+      // Loaded again, a page with the same name does not tell it anew.
+      const again = tabsOf(room).tabs.find((item) => item.id === id)?.shown === url;
+      update({ url, shown: url, failed: null, ...(again ? {} : { icon: null, title: "" }) });
       moved();
     });
     on("did-navigate-in-page", ({ url, isMainFrame }) => {
