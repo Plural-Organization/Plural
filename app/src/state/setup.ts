@@ -48,7 +48,8 @@ export function hasOwnScreen(error: unknown, engine: Engine | null, browser: boo
  * terminal, or for the accounts service to come back; the desktop app installs and links itself. */
 export function pollEvery({ kind, can }: Pick<Shell, "kind" | "can">, { loading, engine, account }: Pick<Setup, "loading" | "engine" | "account">): number | null {
   if (kind !== "browser") return null;
-  if (can.host && notReady(engine)) return POLL_MS;
+  // With nothing to say about the engine it was not looked for: nobody here waits for one.
+  if (can.host && notReady(engine) && (engine === null || engine.installed || engine.problem !== null)) return POLL_MS;
   return !loading && account === null ? AWAY_POLL_MS : null;
 }
 

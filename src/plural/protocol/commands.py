@@ -41,6 +41,9 @@ MAX_ASIDE_CHARS = 200_000
 MAX_CHAT_CHARS = 2_000
 MAX_BRIEFING_CHARS = 20_000
 MAX_MENTIONS = 20
+BROWSER_TEXT_CHARS = 60_000
+# With its envelope it stays under what one message may hold.
+BROWSER_PICTURE_CHARS = 2_500_000
 
 
 class ClientInfo(Model):
@@ -488,6 +491,27 @@ class PreviewOpen(Model):
     preview_id: str = Field(min_length=1, max_length=64)
 
 
+class BrowserOffer(Model):
+    """The host's app on this computer has a browser the agent may work in (ADR 0065). Sent again
+    on each connection; the last one that offers is the one asked."""
+
+    type: Literal["browser.offer"] = "browser.offer"
+
+
+class BrowserAnswer(Model):
+    """What came of a `browser.asked`: words for the agent, and a picture when one was asked for."""
+
+    type: Literal["browser.answer"] = "browser.answer"
+    ask_id: str = Field(min_length=1, max_length=64)
+    ok: bool
+    text: str = Field(max_length=BROWSER_TEXT_CHARS)
+    # The tab it was done in, and the site that tab shows now, as `browser.asked` names one.
+    tab: int | None = None
+    site: str | None = Field(default=None, max_length=300)
+    # A JPEG in base64.
+    picture_b64: str | None = Field(default=None, max_length=BROWSER_PICTURE_CHARS)
+
+
 class AttachmentFetch(Model):
     """Asks for a picture: one on the board, one a prompt or proposal of this session carried, or
     one the asker attached. Only pictures are handed out, never other files."""
@@ -717,6 +741,8 @@ Command = Annotated[
     | AttachmentFetch
     | PreviewSet
     | PreviewOpen
+    | BrowserOffer
+    | BrowserAnswer
     | BoardErase
     | BoardClear
     | QueueCancel

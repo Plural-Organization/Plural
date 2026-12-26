@@ -60,6 +60,11 @@ class ToolResult:
     terminate: bool = False
     # Nothing new yet from something still going on: asking again is waiting, not a circle.
     waiting: bool = False
+    # It left a command running in the background, whose end wakes the agent.
+    background: bool = False
+    # It stopped waiting because somebody wrote: the calls after it, which may build on what it
+    # had not finished, are not run.
+    called_away: bool = False
     # What the model is to see even when code made the call and did not look at its result.
     aside: str = ""
     # Pictures and PDFs the model is shown beside the text; the room and its log keep the text.
@@ -142,6 +147,8 @@ class ToolCtx:
     # The prompt this call is part of the work on: the last one the agent was given.
     prompt_id: str | None = None
     cancel: asyncio.Event | None = None
+    # Set while a message for the agent waits for this call to end; None where nobody looks at it.
+    wanted: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.
     span: Span | None = None
     # Runs another tool as a call of its own, for a tool that works through other tools.

@@ -17,10 +17,11 @@ LAST_JOB: Final = (
 )
 
 
-def job_text(ended: list[Ended], *, last: bool = False) -> str:
-    """What the agent reads when commands it left in the background have ended. The `last` time
-    in a row it is told to stop here and say where things stand."""
-    parts = [
+ENDED: Final = "What you left in the background has ended; nobody typed this."
+
+
+def _ended(ended: list[Ended]) -> list[str]:
+    return [
         tag(
             "ended",
             f"{'' if item.agent else '$ '}{item.command}\n"
@@ -30,11 +31,24 @@ def job_text(ended: list[Ended], *, last: bool = False) -> str:
         )
         for item in ended
     ]
+
+
+def ended_note(ended: list[Ended]) -> str:
+    """What the agent reads in the middle of a run when some of its commands have ended."""
+    if not ended:
+        return ""
+    told = f"{ENDED} You are not told again: take it into what you do and say next."
+    return "\n".join((*_ended(ended), told))
+
+
+def job_text(ended: list[Ended], *, last: bool = False) -> str:
+    """What the agent reads when commands it left in the background have ended. The `last` time
+    in a row it is told to stop here and say where things stand."""
     return "\n".join(
         (
-            *parts,
-            "What you left in the background has ended; nobody typed this. Go on with what it was "
-            "for, and tell them how it went if they would want to know.",
+            *_ended(ended),
+            f"{ENDED} Go on with what it was for, and tell them how it went if they would want to "
+            "know.",
             *((LAST_JOB,) if last else ()),
         )
     )

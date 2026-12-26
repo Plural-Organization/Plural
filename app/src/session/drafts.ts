@@ -14,11 +14,37 @@ interface Draft {
 
 // What a person has typed in a box and not sent yet, by the place the box belongs to (a session, a chat).
 // A box can be built again while it holds a draft, when its screen changes around it, and the words must
-// not go with it. Only for as long as the window lives, and only the last few.
+// not go with it. Kept in this window's storage, so that neither a reload nor quitting the app takes them,
+// and only the last few.
 const KEPT = 40;
-const drafts = new Map<string, Draft>();
+const PREFIX = "plural.draft.";
+// Longer text (a pasted log) lasts as long as the window: the storage is small and has other things to hold.
+const STORED_CHARS = 100_000;
 
 const NOTHING: Draft = { value: "", quotes: [] };
+
+function kept(): Map<string, Draft> {
+  const found: [string, Draft & { at: number }][] = [];
+  try {
+    const names = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at)!).filter((name) => name.startsWith(PREFIX));
+    for (const name of names) found.push([name.slice(PREFIX.length), JSON.parse(localStorage.getItem(name)!) as Draft & { at: number }]);
+  } catch {
+    // Blocked, or not what this module wrote: the boxes begin empty.
+  }
+  return new Map(found.sort(([, a], [, b]) => a.at - b.at).map(([key, { value, quotes, pastes }]) => [key, { value, quotes, ...(pastes ? { pastes } : {}) }]));
+}
+
+const drafts = kept();
+
+function store(key: string, draft: Draft | null): void {
+  try {
+    const text = draft === null ? "" : JSON.stringify({ ...draft, at: Date.now() });
+    if (text === "" || text.length > STORED_CHARS) localStorage.removeItem(PREFIX + key);
+    else localStorage.setItem(PREFIX + key, text);
+  } catch {
+    // Full or blocked: the words last as long as the window.
+  }
+}
 
 export function readDraft(key: string | undefined): Draft {
   return key === undefined ? NOTHING : (drafts.get(key) ?? NOTHING);
@@ -26,14 +52,22 @@ export function readDraft(key: string | undefined): Draft {
 
 export function writeDraft(key: string | undefined, draft: Draft): void {
   if (key === undefined) return;
-  drafts.delete(key);
-  if (draft.value === "" && draft.quotes.length === 0 && (draft.pastes ?? []).length === 0) return;
+  const had = drafts.delete(key);
+  if (draft.value === "" && draft.quotes.length === 0 && (draft.pastes ?? []).length === 0) {
+    if (had) store(key, null);
+    return;
+  }
   drafts.set(key, draft);
+  store(key, draft);
   const oldest = drafts.keys().next();
-  if (drafts.size > KEPT && !oldest.done) drafts.delete(oldest.value);
+  if (drafts.size > KEPT && !oldest.done) {
+    drafts.delete(oldest.value);
+    store(oldest.value, null);
+  }
 }
 
 export function forgetDrafts(): void {
+  for (const key of drafts.keys()) store(key, null);
   drafts.clear();
 }
 

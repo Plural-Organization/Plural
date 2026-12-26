@@ -65,6 +65,10 @@ class EntitlementWatch:
     def start(self) -> None:
         self._key.start()
 
+    async def asked(self, timeout: float) -> None:
+        """Waits for the first read of the accounts key, no longer than `timeout` seconds."""
+        await self._key.asked(timeout)
+
     async def stop(self) -> None:
         await self._key.stop()
 

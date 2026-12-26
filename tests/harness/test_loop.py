@@ -433,7 +433,12 @@ class CountingGate(StubGate):
         self.peak = 0
 
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
         self.active += 1
         self.peak = max(self.peak, self.active)

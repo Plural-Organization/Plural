@@ -606,6 +606,25 @@ class AppPlace(StrEnum):
     SETTINGS = "settings"
 
 
+class BrowserAct(StrEnum):
+    """What the agent does in the pages of the host's app (ADR 0065)."""
+
+    OPEN = "open"
+    PAGE = "page"
+    PICTURE = "picture"
+    CONSOLE = "console"
+    TABS = "tabs"
+    CLICK = "click"
+    HOVER = "hover"
+    TYPE = "type"
+    PRESS = "press"
+    CHOOSE = "choose"
+    SCROLL = "scroll"
+    BACK = "back"
+    RESIZE = "resize"
+    CLOSE = "close"
+
+
 class CursorSurface(StrEnum):
     BOARD = "board"
     # A site the agent wrote, shown in the canvas: x runs across its width and y down the page, both

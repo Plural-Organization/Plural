@@ -36,11 +36,17 @@ class AccountsKey:
         self._retry_s = retry_s
         self.verifier: EntitlementVerifier | None = None
         self._suspect = asyncio.Event()
+        self._asked = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
     @property
     def ready(self) -> bool:
         return self.verifier is not None
+
+    async def asked(self, timeout: float) -> None:
+        """Waits until the first read ended, well or not, and no longer than `timeout` seconds."""
+        with suppress(TimeoutError):
+            await asyncio.wait_for(self._asked.wait(), timeout)
 
     def now(self) -> datetime:
         """The time by the service's clock: what it signed runs out by that one."""
@@ -67,6 +73,7 @@ class AccountsKey:
             except Exception as error:
                 log.warning("accounts.key_unavailable", error=str(error))
                 wait = self._retry_s
+            self._asked.set()
             self._suspect.clear()
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._suspect.wait(), wait)

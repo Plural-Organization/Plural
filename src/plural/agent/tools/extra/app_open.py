@@ -16,7 +16,10 @@ OPEN_TOOL: Final = "open_in_plural"
 
 PLACES: Final[dict[AppPlace, str]] = {
     AppPlace.TERMINAL: "the person's own terminal",
-    AppPlace.PREVIEW: "the built-in browser with its address field; to show a page use `preview`",
+    AppPlace.PREVIEW: (
+        "the built-in browser with its address field; to show everyone a page use `preview`, "
+        "to try one yourself `browser_open`"
+    ),
     AppPlace.BOARD: "the shared board",
     AppPlace.CHANGES: "what git says has changed",
     AppPlace.CHAPTERS: "the same change told chapter by chapter",

@@ -1,7 +1,8 @@
 // The one window a new person meets, over the app itself: which agent will do the work, then straight to a project,
 // or to those Claude Code and Codex already worked in.
-// While the engine is missing it is about that instead, and stays until the engine is there: nothing runs without it.
-import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, FolderPlusIcon, GlobeIcon, GraduationCapIcon, KeyRoundIcon, RotateCcwIcon, ShieldIcon } from "lucide-react";
+// While the engine is missing it is about that instead. In a browser with accounts only whoever asked to run sessions
+// here meets that, and can leave it: channels need no engine.
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, FolderPlusIcon, GlobeIcon, GraduationCapIcon, KeyRoundIcon, RotateCcwIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { lang, LANGUAGES, setLang, t } from "~/i18n";
 import { HEARD_FROM, setHeardFrom, track, useAnalytics, type HeardFrom } from "~/lib/analytics";
@@ -22,7 +23,7 @@ import { ImportStep } from "./ImportStep";
 
 const READY = "ready";
 
-export function FirstRun({ setup, engine, onProject, onProjects, onAgents, onLessons, onLater, onJoin }: {
+export function FirstRun({ setup, engine, onProject, onProjects, onAgents, onLessons, onLater, onTeam, onNoEngine, onJoin }: {
   setup: Setup;
   /** The engine is what is missing. */
   engine: boolean;
@@ -34,17 +35,21 @@ export function FirstRun({ setup, engine, onProject, onProjects, onAgents, onLes
   /** Goes through the lessons first. */
   onLessons: () => void;
   onLater: () => void;
+  /** Signs in and opens the team's channel, for someone who came to one; absent for whoever is signed in. */
+  onTeam?: () => void;
+  /** Goes on without the engine; absent where nothing works without it. */
+  onNoEngine?: () => void;
   /** A browser with no engine can still open a session by its link. */
   onJoin?: () => void;
 }) {
   const found = useForeignProjects(!engine);
   const [projects, setProjects] = useState(false);
   return (
-    <Dialog open onOpenChange={(open) => !open && !engine && onLater()}>
+    <Dialog open onOpenChange={(open) => !open && (engine ? onNoEngine?.() : onLater())}>
       <DialogPopup className="max-w-[30rem] overflow-hidden" showCloseButton={false}>
         <Scene />
         <DialogPanel className="flex flex-col gap-5 space-y-0 p-6 max-sm:p-5">
-          {engine ? <Engine setup={setup} onJoin={onJoin} /> : projects ? <Projects found={found} onOpen={onProjects} onOther={onProject} onBack={() => setProjects(false)} /> : <Agents setup={setup} onProject={found.length > 0 ? () => setProjects(true) : onProject} onAgents={onAgents} onLessons={onLessons} onLater={onLater} />}
+          {engine ? <Engine setup={setup} onJoin={onJoin} onNoEngine={onNoEngine} /> : projects ? <Projects found={found} onOpen={onProjects} onOther={onProject} onBack={() => setProjects(false)} /> : <Agents setup={setup} onProject={found.length > 0 ? () => setProjects(true) : onProject} onAgents={onAgents} onLessons={onLessons} onLater={onLater} onTeam={onTeam} />}
         </DialogPanel>
       </DialogPopup>
     </Dialog>
@@ -99,12 +104,12 @@ function Heading({ title, note }: { title: string; note: string }) {
   );
 }
 
-function Engine({ setup, onJoin }: { setup: Setup; onJoin?: () => void }) {
+function Engine({ setup, onJoin, onNoEngine }: { setup: Setup; onJoin?: () => void; onNoEngine?: () => void }) {
   return (
     <>
-      <Heading title={t("One thing to install")} note={t("The engine is the part of Plural that runs agents on your computer. Without it there is nothing to talk to.")} />
+      <Heading title={t("One thing to install")} note={onNoEngine ? t("The engine runs agents on your computer. You need it only for sessions of your own: channels and chats work without it.") : t("The engine is the part of Plural that runs agents on your computer. Without it there is nothing to talk to.")} />
       {shell().kind === "browser" ? <BrowserEngineSetup engine={setup.engine} stuck={setup.stuck} /> : <EngineInstall problem={setup.engine?.problem ?? null} onCheck={setup.refresh} />}
-      {onJoin ? <Button variant="ghost" className="self-center" onClick={onJoin}>{t("I only have a link to join")}</Button> : null}
+      {onNoEngine ? <Button variant="ghost" className="self-center" onClick={onNoEngine}>{t("Not now")}</Button> : onJoin ? <Button variant="ghost" className="self-center" onClick={onJoin}>{t("I only have a link to join")}</Button> : null}
     </>
   );
 }
@@ -131,7 +136,7 @@ function needs(preset: Preset): { note: string; word: string } {
   return { note: t("Not on this computer yet"), word: t("Install") };
 }
 
-function Agents({ setup, onProject, onAgents, onLessons, onLater }: { setup: Setup; onProject: () => void; onAgents: () => void; onLessons: () => void; onLater: () => void }) {
+function Agents({ setup, onProject, onAgents, onLessons, onLater, onTeam }: { setup: Setup; onProject: () => void; onAgents: () => void; onLessons: () => void; onLater: () => void; onTeam?: () => void }) {
   const { catalog } = setup;
   const ready = (preset: Preset) => preset.readiness.state === READY;
   const known = offered(catalog?.presets ?? []);
@@ -219,6 +224,7 @@ function Agents({ setup, onProject, onAgents, onLessons, onLater }: { setup: Set
           <Button variant="outline" disabled={busy} onClick={onLessons}><GraduationCapIcon /> {t("Show me around")}</Button>
           <Button variant="ghost" disabled={busy} onClick={onLater}>{t("Set up later")}</Button>
         </div>
+        {onTeam ? <Button variant="ghost" disabled={busy} onClick={onTeam}><UsersIcon /> {t("My team is already in Plural")}</Button> : null}
       </div>
       <p className="text-center text-xs text-pretty text-muted-foreground">{t("Short lessons are always in Settings, under Learning.")}</p>
       <Heard />

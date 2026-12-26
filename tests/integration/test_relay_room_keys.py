@@ -175,6 +175,48 @@ async def test_a_restart_does_not_free_a_signed_in_hosts_room(tmp_path: Path) ->
     assert held.stat().st_mode & 0o777 == 0o600
 
 
+@unix_only
+async def test_a_relay_that_takes_over_knows_rooms_opened_after_it_started(tmp_path: Path) -> None:
+    held = tmp_path / "rooms.db"
+    owner = TokenSigner(Ed25519PrivateKey.generate())
+    async with relay(held) as old, relay(held) as new:
+        await leave(await old.host("r_a", owner, "a_owner"))
+
+        intruder = await new.host("r_a", TokenSigner(Ed25519PrivateKey.generate()), "a_other")
+        assert await closed_with(intruder) == CLOSE_ROOM_TAKEN
+        assert await alive(await new.host("r_a", owner, "a_owner"))
+
+
+@unix_only
+async def test_a_host_that_comes_before_the_accounts_key_keeps_its_room(
+    tmp_path: Path,
+) -> None:
+    held = tmp_path / "rooms.db"
+    owner = TokenSigner(Ed25519PrivateKey.generate())
+    async with relay(held) as running:
+        await leave(await running.host("r_a", owner, "a_owner"))
+
+    def away(_: str) -> EntitlementVerifier:
+        raise OSError("the accounts service is away")
+
+    watch = EntitlementWatch("https://accounts.example", fetch=away)
+    port = free_port()
+    app = create_app(entitlements=watch, room_keys=held)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    async with asyncio.timeout(5):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    assert not watch.ready
+    await leave(await Relay(f"127.0.0.1:{port}", Clock()).host("r_a", owner, "a_owner"))
+    server.should_exit = True
+    await task
+
+    async with relay(held) as later:
+        intruder = await later.host("r_a", TokenSigner(Ed25519PrivateKey.generate()), "a_other")
+        assert await closed_with(intruder) == CLOSE_ROOM_TAKEN
+
+
 async def test_a_room_left_to_a_host_without_an_account_is_not_kept() -> None:
     signer = TokenSigner(Ed25519PrivateKey.generate())
     async with relay() as running:

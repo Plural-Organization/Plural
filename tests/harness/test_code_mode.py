@@ -3,7 +3,9 @@ import json
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import JsonValue
@@ -12,7 +14,9 @@ from tests.loop_support import StubGate, collect, turn
 
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import ToolEnd, ToolOutput
+from plural.agent.loop.gate import GateResult
 from plural.agent.loop.loop import AgentLoop
+from plural.agent.loop.tool_runner import PUT_OFF
 from plural.agent.media import SHOWN
 from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest, ToolSchema
 from plural.agent.providers.code_mode import FOLDED, MAX_PICTURES, CodeMode
@@ -21,7 +25,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import PreparedCall, Tool, ToolCtx, ToolResult
 from plural.agent.tools.registry import Exposure, builtin_tools
 from plural.host.system import UlidGenerator
-from plural.protocol.models import ToolRisk
+from plural.protocol.models import ToolCallView, ToolRisk
 
 CODE = """
 import asyncio
@@ -96,6 +100,27 @@ async def test_a_failed_call_raises_in_the_code_and_a_denied_one_changes_nothing
     first, second = [event for event in events if isinstance(event, ToolEnd)]
     assert first.result.content == "caught"
     assert second.result.is_error
+
+
+class WroteInstead(StubGate):
+    """The host writes to the agent while the write waits for their yes."""
+
+    async def check(self, call: ToolCallView, **asked: Any) -> GateResult:
+        result = await super().check(call, **asked)
+        return replace(result, allowed=False, put_off=True) if call.name == "write" else result
+
+
+async def test_code_put_off_for_the_hosts_message_is_no_error_of_the_code(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("run_code", code=CODE), reply("done")])
+    loop, code_mode = await folded_loop(tmp_path, provider, WroteInstead())
+    try:
+        events = await collect(loop, turn("go"))
+    finally:
+        await code_mode.close()
+    [end] = [event for event in events if isinstance(event, ToolEnd)]
+    assert end.result.called_away
+    assert end.result.content.startswith(PUT_OFF)
+    assert "Traceback" not in end.result.content
 
 
 FIND = """

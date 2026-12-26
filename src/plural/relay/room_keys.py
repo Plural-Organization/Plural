@@ -98,6 +98,27 @@ class RoomKeys:
             return None
         return holder
 
+    async def reread(self, room: str) -> None:
+        """Takes in what the file says of the room now. While one relay replaces another, the old
+        one still writes to the file after the new one has loaded it."""
+        if self._db is None:
+            return
+        try:
+            async with self._db.execute(
+                "SELECT key, account, seen_at FROM rooms WHERE room = ?", (room,)
+            ) as cursor:
+                row = await cursor.fetchone()
+        except aiosqlite.Error:
+            log.exception("relay.room_keys_read_failed", room=room)
+            return
+        if row is None:
+            return
+        written = Holder(*row)
+        known = self._held.get(room)
+        # What is in memory may be newer: its write is still on the way, or failed.
+        if known is None or written.seen_at > known.seen_at:
+            self._put(room, written)
+
     async def hold(self, room: str, key: str, account: str) -> None:
         """Remembers who holds the room now; called when its host comes and when it leaves."""
         now = self._clock()

@@ -1,6 +1,6 @@
 // The person's own terminals, a tab of the session's panel. Only the host has it, and nothing of it reaches the
 // room: what the agent should see is quoted into a message by hand.
-import { ArrowUpIcon, FolderXIcon, GlobeIcon, LockIcon, PlusIcon, RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FolderXIcon, GlobeIcon, LockIcon, RotateCcwIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { quotable, type Server } from "~/lib/terminalText";
@@ -10,6 +10,7 @@ import { useDark } from "~/state/appearance";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { NewTabButton, TabStrip } from "../ui/tab-strip";
 import { Tip } from "../ui/tip";
 import { fontsReady, hideOthers, keepScreen, Screen, screenOf, type Selection } from "./screen";
 
@@ -19,12 +20,13 @@ interface TerminalCardProps {
   active: boolean;
   /** Puts text into the message being written; null when there is no writing now. */
   onQuote: ((text: string) => void) | null;
-  onPreview: (server: Server) => void;
+  /** Opens the page of a server that runs in one of them. */
+  onOpen: (server: Server) => void;
   /** The last of them closed: there is nothing left to show. */
   onEmpty: () => void;
 }
 
-export default function TerminalCard({ room, active, onQuote, onPreview, onEmpty }: TerminalCardProps) {
+export default function TerminalCard({ room, active, onQuote, onOpen, onEmpty }: TerminalCardProps) {
   const state = useTerminals(room);
   const dark = useDark();
   const card = useRef<HTMLDivElement>(null);
@@ -133,39 +135,15 @@ export default function TerminalCard({ room, active, onQuote, onPreview, onEmpty
   return (
     <div ref={card} data-terminal className="@container/terminal flex min-h-0 flex-1 flex-col overflow-clip bg-card dark:bg-[rgb(10_12_18)]">
       <div className="flex h-10 shrink-0 items-center gap-1 px-2.5">
-        <div role="tablist" aria-label={t("Terminals")} className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto">
-          {state.list.map((item) => {
-            const picked = item.id === state.active;
-            return (
-              <div key={item.id} className={cn("group/tab relative flex h-7 max-w-44 shrink-0 items-center rounded-lg text-xs transition-colors duration-150", picked ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground")}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={picked}
-                  onClick={() => (picked ? current.current?.focus() : pickTerminal(room, item.id))}
-                  onAuxClick={(event) => event.button === 1 && close(item.id)}
-                  className="flex h-full min-w-0 items-center gap-1.5 rounded-lg ps-2.5 pe-7 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {item.busy ? <span className="size-1.5 shrink-0 rounded-full bg-success" aria-label={t("running")} /> : null}
-                  <span className={cn("truncate", item.exit !== null && "line-through opacity-60")}>{item.title}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("Close {name}", { name: item.title })}
-                  onClick={() => close(item.id)}
-                  className={cn("absolute end-1 flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/tab:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", picked && "opacity-70")}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <Tip label={t("New terminal")}>
-          <Button size="icon-xs" variant="ghost-muted" aria-label={t("New terminal")} disabled={state.opening} onClick={() => void add()}>
-            <PlusIcon />
-          </Button>
-        </Tip>
+        <TabStrip
+          label={t("Terminals")}
+          picked={state.active}
+          onPick={(id) => (id === state.active ? current.current?.focus() : pickTerminal(room, id))}
+          onClose={close}
+          tabs={state.list.map((item) => ({ id: item.id, title: item.title, over: item.exit !== null, icon: item.busy ? <span className="size-1.5 shrink-0 rounded-full bg-success" aria-label={t("running")} /> : null }))}
+        >
+          <NewTabButton label={t("New terminal")} disabled={state.opening} onClick={() => void add()} />
+        </TabStrip>
         <span className="grow" />
         <Tip label={t("Nobody else in the session sees it or can ask for it, and the agent does not read it.")}>
           <span className="flex h-5 shrink-0 items-center gap-1 rounded-md bg-foreground/8 px-1.5 text-2xs font-medium text-muted-foreground">
@@ -173,9 +151,9 @@ export default function TerminalCard({ room, active, onQuote, onPreview, onEmpty
           </span>
         </Tip>
         {server !== null ? (
-          <Tip label={t("Everyone in the session sees the page")}>
-            <Button size="xs" variant="ghost-muted" className="animate-fade-in bg-primary/15 text-foreground" onClick={() => onPreview(server)}>
-              <GlobeIcon /> <span className="hidden tabular-nums @md/terminal:inline">localhost:{server.port}</span> {t("Show in the preview")}
+          <Tip label={t("Only you see the page, in a tab of the browser")}>
+            <Button size="xs" variant="ghost-muted" className="animate-fade-in bg-primary/15 text-foreground" onClick={() => onOpen(server)}>
+              <GlobeIcon /> <span className="hidden tabular-nums @md/terminal:inline">localhost:{server.port}</span> {t("Open")}
             </Button>
           </Tip>
         ) : null}

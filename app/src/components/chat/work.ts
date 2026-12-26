@@ -39,6 +39,10 @@ const VERBS: Record<string, [running: string, done: string]> = {
   channel_send: ["Writing to the channel", "Wrote to the channel"],
   inbox_list: ["Looking through the inbox", "Looked through the inbox"],
   inbox_answer: ["Answering from the inbox", "Answered from the inbox"],
+  browser_open: ["Opening a page", "Opened a page"],
+  browser_look: ["Looking at the page", "Looked at the page"],
+  browser_act: ["Using the page", "Used the page"],
+  tool_search: ["Looking for tools", "Looked for tools"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -17,7 +18,7 @@ from plural.core.policy.rejections import RejectionLedger
 from plural.core.policy.rules import RuleSet
 from plural.core.ports import Clock, IdGenerator
 from plural.host.approval_registry import ApprovalRegistry
-from plural.host.inbox import ApprovalNeeded, Inbox
+from plural.host.inbox import ApprovalNeeded, ApprovalPutOff, Inbox
 from plural.host.plugins import Verdict
 from plural.protocol.models import (
     ApprovalDecision,
@@ -49,6 +50,10 @@ GIT_TIMEOUT_S: Final = 5.0
 
 # Plugin tool_call hooks: they may ask for an approval or refuse, never allow.
 Guard = Callable[[ToolCallView, Provenance], Awaitable[Verdict | None]]
+
+
+class PutOff(Exception):
+    """The host wrote to the agent rather than answer a card."""
 
 
 class HostPolicyGate:
@@ -108,7 +113,13 @@ class HostPolicyGate:
         return team_content_unasked(self._policy, provenance)
 
     async def ask_folder(
-        self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        folder: Path,
+        write: bool,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> FolderResult:
         """Put a folder outside the workspace to the host. It is asked every time, whoever asks:
         nothing is remembered. One that is closed never comes this far (`Workspace.closed`)."""
@@ -119,12 +130,10 @@ class HostPolicyGate:
             timeout_at=self._clock.now() + self._timeout,
             folder=FolderAccess(folder=str(folder), write=write, broad=_is_broad(folder)),
         )
-        waiter = self._registry.open(approval.id)
-        self._inbox.put(ApprovalNeeded(approval))
         try:
-            answer = await waiter
-        finally:
-            self._registry.discard(approval.id)
+            answer = await self._ask(approval, called)
+        except PutOff:
+            return FolderResult(False, False, "put off", put_off=True)
         if answer is ApprovalDecision.WRITE:
             return FolderResult(True, True, "the host opened the folder for reading and writing")
         if answer is ApprovalDecision.READ:
@@ -133,13 +142,44 @@ class HostPolicyGate:
             return FolderResult(False, False, f"{folder} stays closed: {UNANSWERED}")
         return FolderResult(False, False, f"the host did not open {folder}. {FINAL}")
 
+    async def _ask(
+        self, approval: ApprovalView, called: asyncio.Event | None
+    ) -> ApprovalDecision | None:
+        """The answer to a card, None when nobody gave one in time. Raises `PutOff` when the host
+        writes to the agent instead, or has already."""
+        if called is not None and called.is_set():
+            raise PutOff
+        waiter = self._registry.open(approval.id)
+        self._inbox.put(ApprovalNeeded(approval))
+        calling = None if called is None else asyncio.create_task(called.wait())
+        try:
+            await asyncio.wait(
+                {waiter} if calling is None else {waiter, calling},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if waiter.done():
+                return waiter.result()
+            self._inbox.put(ApprovalPutOff(approval.id))
+            raise PutOff
+        finally:
+            if calling is not None:
+                calling.cancel()
+            self._registry.discard(approval.id)
+
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
         # The agent asks to leave the box with `outside_sandbox`; anything but a plain no is a yes.
         leaves = call.args.get("outside_sandbox", False) is not False
         boxed = self._policy.mode is PermissionMode.SANDBOX and call.name == "bash" and not leaves
-        result = await self._judge(call, subject=subject, provenance=provenance, boxed=boxed)
+        result = await self._judge(
+            call, subject=subject, provenance=provenance, boxed=boxed, called=called
+        )
         return replace(result, boxed=boxed)
 
     async def _runs(self, call: ToolCallView, subject: str) -> list[str]:
@@ -156,7 +196,13 @@ class HostPolicyGate:
             return []  # there is no git to run anything
 
     async def _judge(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance, boxed: bool
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        boxed: bool,
+        called: asyncio.Event | None,
     ) -> GateResult:
         runs = [] if boxed else await self._runs(call, subject)
         invocation = ToolInvocation(
@@ -203,15 +249,14 @@ class HostPolicyGate:
                 *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
             ),
         )
-        waiter = self._registry.open(approval.id)
         if verdict is None:
             self._asking[approval.id] = (invocation, provenance)
-        self._inbox.put(ApprovalNeeded(approval))
         try:
-            answer = await waiter
+            answer = await self._ask(approval, called)
+        except PutOff:
+            return GateResult(allowed=False, reason="put off", asked=True, put_off=True)
         finally:
             self._asking.pop(approval.id, None)
-            self._registry.discard(approval.id)
         if answer is None:
             return GateResult(allowed=False, reason=UNANSWERED, asked=True)
         if answer is ApprovalDecision.REJECT:

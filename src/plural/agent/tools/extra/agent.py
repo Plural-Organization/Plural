@@ -152,14 +152,27 @@ class _SharedGate:
         return None
 
     async def ask_folder(
-        self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        folder: Path,
+        write: bool,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> FolderResult:
-        return await self._gate.ask_folder(call, folder=folder, write=write, provenance=provenance)
+        return await self._gate.ask_folder(
+            call, folder=folder, write=write, provenance=provenance, called=called
+        )
 
     async def check(
-        self, call: ToolCallView, *, subject: str, provenance: Provenance
+        self,
+        call: ToolCallView,
+        *,
+        subject: str,
+        provenance: Provenance,
+        called: asyncio.Event | None = None,
     ) -> GateResult:
-        return await self._gate.check(call, subject=subject, provenance=provenance)
+        return await self._gate.check(call, subject=subject, provenance=provenance, called=called)
 
     def turn_limit(self, *, usage: Usage, provenance: Provenance) -> str | None:
         return self._gate.turn_limit(usage=usage, provenance=provenance)

@@ -5620,7 +5620,8 @@
           "type": "approval.resolved",
           "approval_id": "ap_1",
           "decision": "once",
-          "resolved_by": "p_host"
+          "resolved_by": "p_host",
+          "put_off": false
         }
       },
       "state": {
@@ -10516,7 +10517,8 @@
           "type": "approval.resolved",
           "approval_id": "ap_1",
           "decision": "reject",
-          "resolved_by": null
+          "resolved_by": null,
+          "put_off": false
         }
       },
       "state": {

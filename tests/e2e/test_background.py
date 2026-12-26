@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from plural.agent.loop.loop import CALLED_AWAY
 from plural.agent.providers.base import Stop
 from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.core import bash
 from plural.agent.tools.core.bash import Ended, Shells, sandbox_env
 from plural.client.connection import CommandRejected
+from plural.core.provenance import direct, from_proposal
 from plural.host.jobs import job_text
 from plural.protocol.commands import (
     ApprovalRespond,
@@ -27,9 +30,10 @@ from plural.protocol.events import (
     BackgroundChanged,
     PromptAccepted,
     RunEnded,
+    ToolEnded,
     TraceFound,
 )
-from plural.protocol.models import ApprovalDecision, BackgroundView, RunEndReason
+from plural.protocol.models import ApprovalDecision, BackgroundView, Role, RunEndReason
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 from tests.system_env import unix_only
@@ -69,6 +73,39 @@ async def test_the_agent_is_woken_when_what_it_left_in_the_background_ends(tmp_p
         assert (await owner.next(TraceFound)).spans[0].detail == "Build the app"
 
 
+async def test_what_ends_while_the_agent_works_is_told_in_that_run(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("bash", "c1", command="echo built; exit 3", run_in_background=True),
+            use_tool("bash", "c2", command="sleep 0.6"),
+            reply("The build failed with 3."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="build it"))
+        await owner.next(PromptAccepted)
+        await yes(owner)
+        await yes(owner)
+        assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
+        assert 'exit="3"' in str(provider.requests[2].messages)
+        # Nothing is left to wake it for.
+        await asyncio.sleep(0.3)
+        assert len(provider.requests) == 3
+
+
+async def test_a_run_is_not_told_what_would_bring_it_under_tighter_limits() -> None:
+    host = direct("p_host", Role.HOST)
+    guest = from_proposal("p_alia", Role.PARTICIPANT)
+    job = await LocalBackend().start("echo hi", cwd=Path.cwd(), env=sandbox_env())
+    shells = Shells()
+    shells.add("echo hi", job, provenance=guest)
+    assert await job.wait(5)
+    assert shells.take_ended(host) == []
+    assert [item.command for item in shells.take_ended(guest)] == ["echo hi"]
+    await shells.close()
+
+
 async def test_a_wake_up_with_nothing_to_say_is_no_failure(tmp_path: Path) -> None:
     left = use_tool("bash", "c1", command="sleep 0.3", run_in_background=True)
     provider = FakeProvider([left, reply("Cleaning up, all is done."), [Stop()], [Stop()]])
@@ -95,7 +132,9 @@ async def test_commands_that_start_one_another_do_not_go_on_for_good(
         turn
         for number in range(3)
         for turn in (
-            use_tool("bash", f"c{number}", command=f"echo {number}", run_in_background=True),
+            use_tool(
+                "bash", f"c{number}", command=f"sleep 0.3; echo {number}", run_in_background=True
+            ),
             reply("Started the next one."),
         )
     ]
@@ -106,7 +145,7 @@ async def test_commands_that_start_one_another_do_not_go_on_for_good(
         for _ in range(3):
             await yes(owner)
             await owner.next(RunEnded)
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.8)
         assert len(provider.requests) == 6
         assert "will not wake you" not in str(provider.requests[2].messages)
         assert "will not wake you" in str(provider.requests[4].messages)
@@ -247,3 +286,45 @@ async def test_a_session_opened_again_does_not_show_what_ran_before(tmp_path: Pa
     async with running_session(tmp_path, relayed=False, provider=FakeProvider([])) as session:
         owner = await session.owner()
         assert owner.client.projection.state.background == ()
+
+
+async def test_a_message_moves_a_slow_command_to_the_background_and_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bash, "CALLED_AFTER_S", 0.1)
+    slow = use_tool("bash", "c1", command="sleep 2; echo cloned", description="Download it")
+    provider = FakeProvider(
+        [
+            (*slow[:-1], *use_tool("ls", "c2", path=".")),
+            reply("Added to the comparison."),
+            reply("It is here now."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="look at this one"))
+        await yes(owner)
+        await owner.client.send(PromptSubmit(text="add it to the comparison"))
+        moved = await owner.next(ToolEnded)
+        assert "somebody wrote to you" in moved.output
+        assert "in the background as bg_1" in moved.output
+        # What came after it may need what it had not finished.
+        # The model is told so, and the room sees no failure.
+        await owner.next(RunEnded)
+        assert [e.call_id for e in owner.events if isinstance(e, ToolEnded)] == ["c1"]
+        assert CALLED_AWAY in str(provider.requests[1].messages)
+        assert "add it to the comparison" in str(provider.requests[1].messages[-1].content)
+        # The command was not stopped: its end wakes the agent.
+        while (woken := await owner.next(PromptAccepted)).via != "job":
+            pass
+        assert "cloned" in woken.text
+
+
+async def test_a_quick_command_is_waited_for_when_somebody_writes(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("bash", "c1", command="sleep 0.5; echo ok"), reply("Done.")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="run it"))
+        await yes(owner)
+        await owner.client.send(PromptSubmit(text="and then?"))
+        assert "[exit 0]" in (await owner.next(ToolEnded)).output

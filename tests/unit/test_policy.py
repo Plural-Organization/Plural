@@ -13,6 +13,7 @@ from plural.core.policy.engine import (
     ToolInvocation,
     evaluate,
     run_limit,
+    suggest_patterns,
 )
 from plural.core.policy.rules import PolicyAction, Rule, RuleSet
 from plural.core.provenance import direct, from_inbox, from_proposal
@@ -271,6 +272,39 @@ def test_auto_mode_reads_the_web_for_the_host_and_asks_for_a_guest() -> None:
     blocked = RuleSet.from_mapping({"web_fetch": {"https://github.com/*": "deny"}})
     policy = Policy(mode=PermissionMode.AUTO).with_session(blocked)
     assert evaluate(policy, page, HOST).action is PolicyAction.DENY
+
+
+def test_a_page_of_this_computer_is_used_unasked_and_a_site_is_asked_to_read_and_to_act() -> None:
+    def opens(subject: str) -> ToolInvocation:
+        return ToolInvocation(name="browser_open", risk=ToolRisk.READ, subject=subject)
+
+    def acts(subject: str) -> ToolInvocation:
+        return ToolInvocation(name="browser_act", risk=ToolRisk.WRITE, subject=subject)
+
+    local = (opens("localhost:5173/a"), acts('localhost:5173 click button "Save"'))
+    site = (opens("https://a.com/b"), acts('https://a.com click button "Buy"'))
+    default, plan, auto = (
+        Policy(mode=mode)
+        for mode in (PermissionMode.DEFAULT, PermissionMode.PLAN, PermissionMode.AUTO)
+    )
+    for call in local:
+        assert evaluate(default, call, HOST).action is PolicyAction.ALLOW
+        assert evaluate(default, call, GUEST).action is PolicyAction.ASK
+    for call in site:
+        assert evaluate(default, call, HOST).action is PolicyAction.ASK
+        assert evaluate(auto, call, HOST).action is PolicyAction.ALLOW
+        assert evaluate(auto, call, GUEST).action is PolicyAction.ASK
+    assert evaluate(plan, local[1], HOST).action is PolicyAction.DENY
+
+    # A yes to read a site for the session is no yes to act there, nor on a site named like it.
+    assert suggest_patterns(site[0])[-1] == "https://a.com/*"
+    assert suggest_patterns(site[1]) == ("https://a.com *",)
+    allowed = default.with_session(
+        RuleSet.from_mapping({"browser_act": {"https://a.com *": "allow"}})
+    )
+    assert evaluate(allowed, site[1], HOST).action is PolicyAction.ALLOW
+    for other in ("https://a.com.evil.org click", "https://a.com:8443 click", "http://a.com click"):
+        assert evaluate(allowed, acts(other), HOST).action is PolicyAction.ASK
 
 
 def test_a_page_allowed_for_the_session_allows_its_site_and_no_other() -> None:

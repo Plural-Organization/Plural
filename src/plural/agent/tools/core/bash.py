@@ -13,6 +13,7 @@ from plural.agent.sandbox.base import Backgrounds, Job, NoBash
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.streaming import LineStream
 from plural.agent.tools.truncation import truncate_tail
+from plural.core.provenance import merge
 from plural.protocol.models import BackgroundView, Provenance, ToolRisk
 
 SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL", "TMPDIR")
@@ -30,6 +31,9 @@ BOXED: Final = (
     "or to files that run programs, and no reading of secrets or personal folders. If that is why "
     "it failed, run it again with outside_sandbox: true]"
 )
+# How long a command runs before a message somebody writes moves it to the background: most end
+# sooner than that, and are worth the wait.
+CALLED_AFTER_S: Final = 5.0
 # How much of an ended command's output the agent is told; the rest it can run again for.
 TAIL: Final = 4000
 # How much of a background command the room is shown.
@@ -109,8 +113,8 @@ class BashArgs(ToolArgs):
     run_in_background: bool = Field(
         default=False,
         description=(
-            "Start it in the background at once, for a server or a watcher: read it with "
-            "bash_output, stop it with bash_kill."
+            "Start it in the background at once, for a server, a watcher, or a large download or "
+            "a long build: read it with bash_output, stop it with bash_kill."
         ),
     )
     outside_sandbox: bool = Field(
@@ -225,11 +229,14 @@ class Shells:
     def any_ended(self) -> bool:
         return any(shell.job.done for shell in self._shells.values())
 
-    def take_ended(self) -> list[Ended]:
-        """Those that ended since, each told once; the agent may still have read none of it."""
+    def take_ended(self, run: Provenance | None = None) -> list[Ended]:
+        """Those that ended since, each told once; the agent may still have read none of it.
+        For a `run` that goes on, only those it may read without coming under tighter limits."""
         ended: list[Ended] = []
         for key, shell in list(self._shells.items()):
-            if shell.job.done:
+            theirs = shell.provenance
+            fits = run is None or theirs is None or merge(run, theirs) == run
+            if shell.job.done and fits:
                 self.forget(key)
                 text, _ = shell.job.take_unread()
                 code = shell.job.exit_code or 0
@@ -259,6 +266,24 @@ class Shells:
         for watch in list(self._watching):
             watch.cancel()
         await asyncio.gather(*(shell.job.stop() for shell in shells))
+
+
+async def _wait(job: Job, timeout_s: float, wanted: asyncio.Event | None) -> bool:
+    """True once it ended. False after `timeout_s`, or before that when somebody writes to the
+    agent, which reads it only once the call is over."""
+    if wanted is None or timeout_s <= CALLED_AFTER_S:
+        return await job.wait(timeout_s)
+    if await job.wait(CALLED_AFTER_S):
+        return True
+    ending = asyncio.ensure_future(job.wait(timeout_s - CALLED_AFTER_S))
+    called = asyncio.ensure_future(wanted.wait())
+    try:
+        await asyncio.wait({ending, called}, return_when=asyncio.FIRST_COMPLETED)
+        return ending.done() and ending.result()
+    finally:
+        ending.cancel()
+        called.cancel()
+        await asyncio.gather(ending, called, return_exceptions=True)
 
 
 def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
@@ -321,7 +346,11 @@ class BashTool(TypedTool[BashArgs]):
         except NoBash as error:
             raise ToolError(str(error)) from error
         try:
-            ended = not args.run_in_background and await job.wait(args.timeout_s)
+            # With no room in the background it would be stopped there, so nobody calls it away.
+            wanted = ctx.wanted if self._shells.running() < MAX_BACKGROUND else None
+            ended = not args.run_in_background and await _wait(job, args.timeout_s, wanted)
+            # It may have ended while the wait for it was being called off.
+            ended = ended or (not args.run_in_background and job.done)
         except asyncio.CancelledError:
             await asyncio.shield(job.stop())
             raise
@@ -340,13 +369,22 @@ class BashTool(TypedTool[BashArgs]):
             await job.stop()
             return _timed_out(_body(*job.output(), ctx), args.timeout_s)
         job.take_unread()
-        when = "started" if args.run_in_background else f"still running after {args.timeout_s:g}s"
+        called = not args.run_in_background and wanted is not None and wanted.is_set()
+        when = (
+            "started"
+            if args.run_in_background
+            else "still running, and somebody wrote to you: answer them now"
+            if called
+            else f"still running after {args.timeout_s:g}s"
+        )
         notice = (
             f"[{when}; it goes on in the background as {key}. Read what it prints next with "
             "bash_output, stop it with bash_kill; you are told when it ends, so do not wait for it]"
         )
         body = _body(text, omitted, ctx) if text else ""
-        return ToolResult(f"{body}\n{notice}" if body else notice)
+        return ToolResult(
+            f"{body}\n{notice}" if body else notice, background=True, called_away=called
+        )
 
     async def _run_whole(self, args: BashArgs, ctx: ToolCtx) -> ToolResult:
         stream = LineStream(ctx.emit)
@@ -397,7 +435,7 @@ class BashOutputTool(TypedTool[BashOutputArgs]):
     async def run(self, args: BashOutputArgs, ctx: ToolCtx) -> ToolResult:
         shell = self._shells.get(args.id)
         if args.wait_s and not shell.job.done:
-            await shell.job.wait(args.wait_s)
+            await _wait(shell.job, args.wait_s, ctx.wanted)
         text, omitted = shell.job.take_unread()
         body = _body(text, omitted, ctx) if text or omitted else ""
         if shell.job.done:

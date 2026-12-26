@@ -33,7 +33,8 @@ export function StepList({ steps, working }: { steps: readonly StepView[]; worki
   );
 }
 
-export function StepsBar({ steps, working }: { steps: readonly StepView[]; working: boolean }) {
+/** `behind` names the command the agent left running, while it waits for it to end. */
+export function StepsBar({ steps, working, behind = null }: { steps: readonly StepView[]; working: boolean; behind?: string | null }) {
   const [open, setOpen] = useState(false);
   const list = useId();
   const { done, total, current } = progressOf(steps);
@@ -42,12 +43,13 @@ export function StepsBar({ steps, working }: { steps: readonly StepView[]; worki
       <div className="min-w-0 animate-reveal rounded-xl bg-card/85 ring-1 ring-foreground/10 backdrop-blur-sm">
         {open ? (
           <div id={list} className="max-h-60 animate-reveal overflow-y-auto border-b border-foreground/8 p-1.5">
-            <StepList steps={steps} working={working} />
+            <StepList steps={steps} working={working || behind !== null} />
           </div>
         ) : null}
         <button type="button" aria-expanded={open} aria-controls={open ? list : undefined} onClick={() => setOpen(!open)} className="flex h-9 w-full min-w-0 items-center gap-2 rounded-xl px-3 text-start text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <Ring done={done} total={total} />
           <span className="min-w-0 flex-1 truncate font-medium">{open ? t("Steps") : (current?.text ?? t("Every step is done"))}</span>
+          {behind !== null ? <span title={behind} className="min-w-0 shrink-[2] animate-pulse truncate text-muted-foreground motion-reduce:animate-none">{t("Running in the background")}</span> : null}
           <span className="shrink-0 text-muted-foreground tabular-nums">{t("{done} of {total}", { done, total })}</span>
           <ChevronUpIcon aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200", open && "rotate-180")} />
         </button>

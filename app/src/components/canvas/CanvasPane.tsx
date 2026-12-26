@@ -20,6 +20,7 @@ import { BoardPane, type Pointer } from "./BoardPane";
 import { ChangesPane, type DiffTarget } from "./ChangesPane";
 import { DocPane } from "./DocPane";
 import type { StoryHost } from "./StoryView";
+import { BrowserPane } from "../browser/BrowserPane";
 import { PreviewPane } from "./PreviewPane";
 
 interface ToolPaneProps {
@@ -34,9 +35,15 @@ interface ToolPaneProps {
   openPreview: (previewId: string) => Promise<string>;
   notify: (text: string) => void;
   flash: (text: string) => void;
+  /** The session whose own tabs the built-in browser has here; null where only the shared page shows. */
+  browser: string | null;
+  onToolEmpty: () => void;
   docs: CanvasDoc[];
   docId: string | null;
+  /** The documents with a tab, in the order they were opened. */
+  openDocs: CanvasDoc[];
   onDoc: (id: string) => void;
+  onCloseDoc: (id: string) => void;
   site: Site;
   selectors: Selector[];
   /** Sends the agent what someone pointed at on the built page. */
@@ -82,6 +89,8 @@ export function ToolPane(props: ToolPaneProps) {
     props.flash(t("The board went to the agent"));
   };
 
+  const preview = (onOwnTab: ((url: string) => void) | null) => <PreviewPane preview={state.preview ?? null} isHost={isHost} items={props.items} send={send} openPreview={props.openPreview} room={room} onOwnTab={onOwnTab} />;
+
   return (
     <div className="@container/canvas flex min-h-0 flex-1 flex-col">
       {tool === "doc" ? (
@@ -89,13 +98,15 @@ export function ToolPane(props: ToolPaneProps) {
           <DocPane
             doc={doc}
             docs={props.docs}
+            open={props.openDocs}
             onPick={props.onDoc}
+            onClose={props.onCloseDoc}
             selectors={props.selectors}
             site={{ site: props.site, ...room }}
           />
         ) : null
       ) : tool === "preview" ? (
-        <PreviewPane preview={state.preview ?? null} isHost={isHost} items={props.items} send={send} openPreview={props.openPreview} room={room} />
+        props.browser === null ? preview(null) : <BrowserPane room={props.browser} preview={state.preview ?? null} send={send} shared={preview} onEmpty={props.onToolEmpty} />
       ) : state.board.open ? (
         <BoardPane
           strokes={state.board.strokes}

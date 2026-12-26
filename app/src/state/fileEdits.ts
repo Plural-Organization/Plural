@@ -107,6 +107,11 @@ export function unsavedFiles(room: string): { path: string; text: string }[] {
   return [...edits].filter(([key, edit]) => key.startsWith(start) && isUnsaved(edit)).map(([key, { text }]) => ({ path: key.slice(start.length), text }));
 }
 
+/** The paths of those files, one per line: the same words while they are the same files. */
+export function useUnsavedPaths(room: string | null): string {
+  return useSyncExternalStore(subscribe, () => (room === null ? "" : unsavedFiles(room).map(({ path }) => path).join("\n")));
+}
+
 /** The session is gone, and with it the files these were for. */
 export function forgetEdits(room: string): void {
   for (const { path } of unsavedFiles(room)) endEdit(room, path);

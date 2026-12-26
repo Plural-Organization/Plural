@@ -50,34 +50,34 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     title: null,
     items: [
       { id: "learning", label: "Learning", icon: GraduationCapIcon, words: "lessons tour help start onboarding how team setup first steps обучение уроки помощь как" },
-      { id: "general", label: "General", icon: SlidersHorizontalIcon, words: "language язык тіл 语言 русский қазақша 中文 notifications alerts sidebar projects fold confirmations delete" },
-      { id: "appearance", label: "Appearance", icon: PaletteIcon, words: "theme dark light accent colour color wallpaper halftone background" },
-      { id: "chat", label: "Chat", icon: MessageSquareIcon, words: "agent answers every message mention @plrl plrl team chat send enter composer crew tools steps timeline voice mic option hold talk dictate dictation speech" },
+      { id: "general", label: "General", icon: SlidersHorizontalIcon, words: "sound sounds звук звуки уведомления оповещения дыбыс хабарлама 声音 通知 language язык тіл 语言 русский қазақша 中文 notifications alerts sidebar projects fold confirmations delete" },
+      { id: "appearance", label: "Appearance", icon: PaletteIcon, words: "theme dark light accent colour color wallpaper halftone background тема тёмная темная светлая цвет обои фон тақырып қараңғы жарық түс 主题 深色 浅色 颜色 壁纸" },
+      { id: "chat", label: "Chat", icon: MessageSquareIcon, words: "сообщения отправка голос микрофон enter хабар дауыс 消息 语音 agent answers every message mention @plrl plrl team chat send enter composer crew tools steps timeline voice mic option hold talk dictate dictation speech" },
       { id: "shortcuts", label: "Shortcuts", icon: KeyboardIcon, words: "keys keyboard hotkeys bindings rebind клавиши пернелер 快捷键" },
     ],
   },
   {
     title: "Agents",
     items: [
-      { id: "ai", label: "AI provider", icon: BotIcon, words: "model claude codex gemini openai anthropic api key ollama agent apps install sign in cli" },
-      { id: "usage", label: "Usage and budget", icon: GaugeIcon, words: "budget spend cost money price tokens limit usage dollars" },
+      { id: "ai", label: "AI provider", icon: BotIcon, words: "модель модели ключ агент провайдер кілт 模型 密钥 model claude codex gemini openai anthropic api key ollama agent apps install sign in cli" },
+      { id: "usage", label: "Usage and budget", icon: GaugeIcon, words: "бюджет расход лимит цена деньги токены шығын 预算 费用 budget spend cost money price tokens limit usage dollars" },
     ],
   },
   {
     title: "Connections",
     items: [
-      { id: "connectors", label: "Connectors", icon: CableIcon, words: "mcp servers tools" },
+      { id: "connectors", label: "Connectors", icon: CableIcon, words: "mcp servers tools инструменты серверы подключения құралдар 工具" },
       { id: "messengers", label: "Chat apps", icon: SendIcon, words: "telegram discord bot messenger мессенджер телеграм notifications phone pair owner" },
-      { id: "computers", label: "Devices", icon: MonitorIcon, words: "remote pair pairing phone device control another computer computers browser" },
+      { id: "computers", label: "Devices", icon: MonitorIcon, words: "устройства компьютер телефон құрылғы 设备 remote pair pairing phone device control another computer computers browser" },
     ],
   },
   {
     title: null,
     items: [
-      { id: "account", label: "Account", icon: UserIcon, words: "sign in google email avatar photo orb profile" },
+      { id: "account", label: "Account", icon: UserIcon, words: "вход войти выйти выход sign out logout почта аккаунт профиль шығу кіру 登录 退出 账户 sign in google email avatar photo orb profile" },
       { id: "plans", label: "Plans", icon: CreditCardIcon, words: "plan price pay payment billing subscription invoice card organization members guests team тариф оплата подписка цена счёт карта" },
-      { id: "privacy", label: "Privacy", icon: LockIcon, words: "usage data analytics telemetry tracking posthog privacy statistics" },
-      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup licence license credits update bug report problem help support баг ошибка помощь" },
+      { id: "privacy", label: "Privacy", icon: LockIcon, words: "данные аналитика приватность деректер 隐私 数据 usage data analytics telemetry tracking posthog privacy statistics" },
+      { id: "about", label: "About", icon: InfoIcon, words: "версия обновление нұсқа 版本 更新 version engine setup licence license credits update bug report problem help support баг ошибка помощь" },
     ],
   },
 ];

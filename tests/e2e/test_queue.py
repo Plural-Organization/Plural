@@ -1,7 +1,9 @@
+import asyncio
 from pathlib import Path
 
 import pytest
 
+from plural.agent.loop.tool_runner import PUT_OFF
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
@@ -13,8 +15,21 @@ from plural.protocol.commands import (
     RunAbort,
 )
 from plural.protocol.envelope import ErrorCode
-from plural.protocol.events import ApprovalRequested, PromptDequeued, RunEnded
-from plural.protocol.models import ApprovalDecision, Delivery, DequeueReason, EntryKind, Role
+from plural.protocol.events import (
+    ApprovalRequested,
+    ApprovalResolved,
+    PromptDequeued,
+    RunEnded,
+    ToolEnded,
+)
+from plural.protocol.models import (
+    ApprovalDecision,
+    Delivery,
+    DequeueReason,
+    EntryKind,
+    Role,
+    RunEndReason,
+)
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Session, Watcher, running_session
 
@@ -133,6 +148,41 @@ async def test_what_someone_queued_is_withdrawn_with_their_right_to_ask(
         )
         assert (await owner.next(PromptDequeued)).reason is DequeueReason.CANCELLED
         assert [queued.text for queued in owner.client.projection.state.queue] == ["stays"]
+
+
+async def test_the_hosts_message_is_read_before_an_open_card_is_answered(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            use_tool("bash", "c1", command="echo hello"),
+            (*reply("It prints hello.")[:-1], *use_tool("bash", "c2", command="echo hello")),
+            reply("Done."),
+        ]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await hold_a_run(owner)
+        await owner.client.send(PromptSubmit(text="what does it do?"))
+        assert (await owner.next(ApprovalResolved)).put_off
+        assert (await owner.next(ToolEnded)).output == PUT_OFF
+        # The agent answers and asks again, and that card waits as usual.
+        again = (await owner.next(ApprovalRequested)).approval
+        assert "what does it do?" in str(provider.requests[1].messages[-1].content)
+        await owner.client.send(
+            ApprovalRespond(approval_id=again.id, decision=ApprovalDecision.ONCE)
+        )
+        assert (await owner.next(ToolEnded)).ok
+        assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
+
+
+async def test_a_guests_message_leaves_the_hosts_card_open(tmp_path: Path) -> None:
+    async with running_session(tmp_path, relayed=False, provider=waiting_provider()) as session:
+        owner = await session.owner()
+        guest = await session.guest("Alia")
+        approval_id = await hold_a_run(owner)
+        await guest.client.send(PromptSubmit(text="and this"))
+        await owner.client.send(PromptSubmit(text="later", delivery=Delivery.FOLLOW_UP))
+        await asyncio.sleep(0.1)
+        assert list(owner.client.projection.state.approvals) == [approval_id]
 
 
 async def test_aborting_the_run_drops_what_was_queued(tmp_path: Path) -> None:

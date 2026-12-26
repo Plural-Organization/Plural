@@ -46,6 +46,10 @@ test("a page asks again while the accounts service is away, and stops once it is
     expect(pollEvery(at, { loading: false, engine, account })).toBe(null);
   }
   expect(pollEvery(page(true), { loading: false, engine: null, account })).toBe(2500);
+  // An engine nobody looked for is not waited for; one that was looked for and is not there is.
+  const missing = { installed: false, command: "plural", problem: null };
+  expect(pollEvery(page(true), { loading: false, engine: missing, account })).toBe(null);
+  expect(pollEvery(page(true), { loading: false, engine: { ...missing, problem: "cannot be reached" }, account })).toBe(2500);
   expect(pollEvery({ ...page(true), kind: "desktop" }, { loading: false, engine: null, account: null })).toBe(null);
 });
 

@@ -26,6 +26,7 @@ export type {
   BoardStroke,
   BoardView,
   BriefingSharing,
+  BrowserAsked,
   PreviewView,
   ChatEntry,
   ChatMode,

@@ -332,8 +332,8 @@ class InvitePage(Model):
 
 
 class InvitePreview(Model):
-    """Where an invite leads, for a signed-in person to see before accepting it. Reading it spends
-    no use of the invite."""
+    """Where an invite leads, to see before signing in or accepting it. Reading it spends no use of
+    the invite."""
 
     organization_id: ResourceId
     name: DisplayName
@@ -341,7 +341,7 @@ class InvitePreview(Model):
     description: str | None = Field(default=None, max_length=300)
     banner_color: HexColor = "#743ed8"
     expires_at: AwareDatetime
-    # Already in it: accepting only opens it.
+    # Already in it: accepting only opens it. False for whoever is not signed in.
     member: bool
 
 

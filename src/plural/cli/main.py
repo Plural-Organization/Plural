@@ -653,11 +653,13 @@ def relay(
     import uvicorn
 
     from plural.relay.app import create_app
+    from plural.relay.open_files import allow_many_sockets
 
     if require_account and not accounts_url.strip():
         raise typer.BadParameter(
             "--require-account needs --accounts-url", param_hint="--require-account"
         )
+    allow_many_sockets()
     limits = RelayLimits(
         max_rooms=max_rooms,
         max_rooms_per_peer=rooms_per_peer,

@@ -21,6 +21,9 @@ const TOOLS: Record<Tool, { label: string; note: string; icon: typeof GlobeIcon 
   doc: { label: "Documents", note: "Texts and pages from this session", icon: FileTextIcon },
 };
 
+// Where pages open in tabs of one's own, the tool is a browser, and what everyone sees is one tab of it.
+const BROWSER = { label: "Browser", note: "Your app and any site, in tabs only you see", icon: GlobeIcon };
+
 const PAGES: { id: PanelTab; label: string }[] = [
   { id: "changes", label: "Changes" },
   { id: "people", label: "People" },
@@ -36,6 +39,8 @@ interface SessionPanelProps {
   hasChanges: boolean;
   /** The tools there are to open in this session. */
   available: Tool[];
+  /** Pages open in tabs of this person's own. */
+  browser: boolean;
   /** The tools with something going on in them, seen or not. */
   running: Tool[];
   /** The width of the pages, and of the tools, which need more. */
@@ -46,7 +51,8 @@ interface SessionPanelProps {
   children: ReactNode;
 }
 
-export function SessionPanel({ panel, onTab, onCloseTool, onClose, hasChanges, available, running, width, onWidth, actions, children }: SessionPanelProps) {
+export function SessionPanel({ panel, onTab, onCloseTool, onClose, hasChanges, available, browser, running, width, onWidth, actions, children }: SessionPanelProps) {
+  const about = (tool: Tool) => (tool === "preview" && browser ? BROWSER : TOOLS[tool]);
   const keys = useShortcutKeys();
   const phone = usePhone();
   const { tab, tools } = panel;
@@ -97,7 +103,7 @@ export function SessionPanel({ panel, onTab, onCloseTool, onClose, hasChanges, a
           {tools.length > 0 ? <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" /> : null}
           {tools.map((item) => {
             const on = lit === item;
-            const { label, icon: Icon } = TOOLS[item];
+            const { label, icon: Icon } = about(item);
             const dot = running.includes(item);
             // Only the one in front has room for its name: the rest are their icons.
             if (!on)
@@ -131,7 +137,7 @@ export function SessionPanel({ panel, onTab, onCloseTool, onClose, hasChanges, a
           </Tip>
           <MenuPopup align="end" className="min-w-72">
             {available.map((item) => {
-              const { label, note, icon: Icon } = TOOLS[item];
+              const { label, note, icon: Icon } = about(item);
               return (
                 <MenuItem key={item} onClick={() => onTab(item)} className="py-1.5">
                   <Icon />

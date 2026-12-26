@@ -3,6 +3,7 @@
 import { t } from "~/i18n";
 import { ArrowRightIcon, ClipboardIcon, GlobeIcon, KeyRoundIcon, LinkIcon, TicketIcon, WifiIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { invitedBy } from "~/lib/orgInvite";
 import { readLink, type Access, type ReadLink } from "~/lib/joinLink";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
@@ -12,7 +13,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 
 const ACCESS: Record<Access, { title: string; note: string; icon: typeof TicketIcon }> = {
-  invite: { title: "Invite", note: "Lets you straight in", icon: TicketIcon },
+  invite: { title: "Invite link", note: "Lets you straight in", icon: TicketIcon },
   room: { title: "Room link", note: "The host lets you in", icon: LinkIcon },
   pass: { title: "Your pass", note: "Rejoins as you", icon: KeyRoundIcon },
 };
@@ -24,6 +25,7 @@ export function JoinDialog({
   initial = "",
   joinedRooms,
   onJoin,
+  onInvite,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -32,6 +34,8 @@ export function JoinDialog({
   initial?: string;
   joinedRooms: string[];
   onJoin: (read: ReadLink, name: string) => void;
+  /** The link was an invite to an organization, not a session: its code. */
+  onInvite: (code: string) => void;
 }) {
   const [text, setText] = useState("");
   const [who, setWho] = useState(name);
@@ -68,18 +72,29 @@ export function JoinDialog({
     if (open) setWho((current) => current || name);
   }, [open, name]);
 
+  // People send both kinds of link, and whoever got one does not know which it is.
+  const invite = useMemo(() => {
+    try {
+      return invitedBy(new URL(text.trim()).hash);
+    } catch {
+      return "";
+    }
+  }, [text]);
   const read = useMemo<{ ok: ReadLink } | { error: string } | null>(() => {
-    if (text.trim() === "") return null;
+    if (text.trim() === "" || invite !== "") return null;
     try {
       return { ok: readLink(text, window.location.protocol) };
     } catch (error) {
       return { error: reason(error) };
     }
-  }, [text]);
+  }, [text, invite]);
+  // Opened from a link that reads: the person has nothing to paste, so the address is not shown to them.
+  const given = initial !== "" && text === initial && read !== null && "ok" in read;
 
   const ready = read !== null && "ok" in read && who.trim() !== "";
   const already = read !== null && "ok" in read && joinedRooms.includes(read.ok.link.room);
   const join = () => {
+    if (invite !== "") return onInvite(invite);
     if (!ready) return;
     onJoin(read.ok, who.trim().slice(0, 40));
   };
@@ -88,11 +103,11 @@ export function JoinDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("Join a session")}</DialogTitle>
-          <DialogDescription>{t("Paste the link the host sent you. You prompt the same agent and see the same work.")}</DialogDescription>
+          <DialogTitle>{given ? t("You are invited to a session") : t("Join a session")}</DialogTitle>
+          <DialogDescription>{given ? t("You prompt the same agent and see the same work. There is nothing to install.") : t("Paste the link the host sent you. You prompt the same agent and see the same work.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
-          <form
+          {given ? null : <form
             className="flex flex-col gap-1.5"
             onSubmit={(event) => {
               event.preventDefault();
@@ -153,11 +168,11 @@ export function JoinDialog({
               ) : null}
             </div>
             {touched && read !== null && "error" in read ? <p className="text-xs text-destructive-foreground">{t(read.error)}</p> : <p className="text-2xs text-muted-foreground">{t("Works with wss:// links, plrl.host links and “plural join …”.")}</p>}
-          </form>
+          </form>}
 
-          {read !== null && "ok" in read ? <Preview read={read.ok} /> : <EmptyPreview />}
+          {read !== null && "ok" in read ? <Preview read={read.ok} /> : <EmptyPreview invite={invite !== ""} />}
 
-          <div className="flex flex-col gap-1.5">
+          {invite !== "" ? null : <div className="flex flex-col gap-1.5">
             <label htmlFor="join-name" className="text-xs font-medium text-foreground">
               {t("Your name in the room")}
             </label>
@@ -165,6 +180,7 @@ export function JoinDialog({
               <Avatar name={who || "?"} className="size-5" />
               <input
                 id="join-name"
+                autoFocus={given}
                 value={who}
                 maxLength={40}
                 onChange={(event) => setWho(event.target.value)}
@@ -173,15 +189,15 @@ export function JoinDialog({
                 placeholder={t("How people see you")}
               />
             </div>
-          </div>
-          <OpenInApp join={text} org="" />
+          </div>}
+          <OpenInApp join={invite === "" ? text : ""} org={invite} />
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("Cancel")}
           </Button>
-          <Button disabled={!ready} onClick={join} className="group">
-            {already ? t("Open it") : t("Join")}
+          <Button disabled={!ready && invite === ""} onClick={join} className="group">
+            {invite !== "" ? t("Continue") : already ? t("Open it") : t("Join")}
             <ArrowRightIcon className="transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5" />
           </Button>
         </DialogFooter>
@@ -216,13 +232,13 @@ function Preview({ read }: { read: ReadLink }) {
 }
 
 /** Before a link reads: says what shows here, in the preview's own footprint so nothing jumps. */
-function EmptyPreview() {
+function EmptyPreview({ invite }: { invite: boolean }) {
   return (
     <div className="flex min-h-[4.25rem] items-center gap-3 rounded-xl border border-dashed border-foreground/10 p-3 text-muted-foreground">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground/[0.05]">
         <LinkIcon className="size-4" />
       </span>
-      <p className="min-w-0 flex-1 text-xs leading-relaxed text-pretty">{t("Paste a link to see whose session it is and what you can do there.")}</p>
+      <p className="min-w-0 flex-1 text-xs leading-relaxed text-pretty">{invite ? t("This is an invite to an organization. Next you see which one, and join it.") : t("Paste a link to see whose session it is and what you can do there.")}</p>
     </div>
   );
 }
