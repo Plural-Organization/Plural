@@ -673,7 +673,9 @@ class FakeHub:
         raise FakeHubError(404, "not_found", "invite not found")
 
     async def preview_invite(self, request: Request) -> Response:
-        account, _, _ = await self._identity(request)
+        # The code is the pass, so whoever is not signed in sees where it leads too.
+        named = {"authorization", "x-plural-fake-account"} & set(request.headers)
+        account = (await self._identity(request))[0] if named else None
         invite = self.invites.get(str(request.path_params["code"]))
         if invite is None or invite.expires_at <= self.clock():
             raise FakeHubError(404, "invalid_invite", "the invite is wrong, used or expired")
@@ -686,7 +688,7 @@ class FakeHub:
                 description=organization.description,
                 banner_color=organization.banner_color,
                 expires_at=invite.expires_at,
-                member=(organization.id, account) in self.members,
+                member=account is not None and (organization.id, account) in self.members,
             )
         )
 

@@ -269,6 +269,8 @@ def test_an_invite_shows_where_it_leads_without_spending_a_use() -> None:
     assert seen.json()["name"] == "Acme"
     assert seen.json()["member"] is False
     assert hub.send("a_own", "GET", f"/v1/invites/{made['code']}").json()["member"] is True
+    nobody = hub.client.get(f"/v1/invites/{made['code']}")
+    assert (nobody.json()["name"], nobody.json()["member"]) == ("Acme", False)
     assert hub.join("a_new", made["code"]).status_code == 200
     assert hub.send("a_oth", "GET", f"/v1/invites/{made['code']}").status_code == 404
     assert hub.send("a_oth", "GET", "/v1/invites/not-a-code-at-all").status_code == 404

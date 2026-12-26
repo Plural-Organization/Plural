@@ -217,7 +217,7 @@ Every session goes through the Plural relay (`wss://relay.plrl.host`), so a link
 
 ## Join a session
 
-Open the room link in a browser, or in the desktop app with *Join with a link* (`⌘J`), and pick a name. Nothing needs installing to join.
+Open the room link in a browser, or in the desktop app with *Join with a link* (`⌘J`), and pick a name. Nothing needs installing to join. The same goes for a team: sign in at plrl.host/app, or open an invite to an organization, and its channels are there. The page asks to set Plural up on this computer, and to reach your local network, only when you start a session of your own from it, or when a computer of yours is already linked to your account.
 
 ## Let people in
 
