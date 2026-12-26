@@ -309,8 +309,10 @@ async def test_a_message_moves_a_slow_command_to_the_background_and_is_answered(
         assert "somebody wrote to you" in moved.output
         assert "in the background as bg_1" in moved.output
         # What came after it may need what it had not finished.
-        assert (await owner.next(ToolEnded)).output == CALLED_AWAY
+        # The model is told so, and the room sees no failure.
         await owner.next(RunEnded)
+        assert [e.call_id for e in owner.events if isinstance(e, ToolEnded)] == ["c1"]
+        assert CALLED_AWAY in str(provider.requests[1].messages)
         assert "add it to the comparison" in str(provider.requests[1].messages[-1].content)
         # The command was not stopped: its end wakes the agent.
         while (woken := await owner.next(PromptAccepted)).via != "job":

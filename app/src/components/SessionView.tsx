@@ -72,7 +72,7 @@ import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPage } from "./details/DetailsPanel";
 import { StepsBar } from "./StepsBar";
-import { showsSteps } from "~/lib/steps";
+import { leftRunning, showsSteps } from "~/lib/steps";
 import { filesAfter, promptsBeforeChanges } from "~/lib/restore";
 import { RestoreDialog } from "./chat/RestoreDialog";
 import type { Restoring } from "./chat/Timeline";
@@ -1331,7 +1331,7 @@ function Connected({ link, source, title, asked, name, onStop, onRestart, onDele
         </div>
       ) : null}
 
-      {!waiting && showsSteps(state.steps ?? [], state.run !== null) ? <StepsBar steps={state.steps ?? []} working={state.run !== null} /> : null}
+      {!waiting && showsSteps(state.steps ?? [], state.run !== null) ? <StepsBar steps={state.steps ?? []} working={state.run !== null} behind={leftRunning(state.background ?? [], state.run !== null)} /> : null}
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
       </DropZone>

@@ -903,11 +903,9 @@ class AgentLoop:
         called_away = False
         for group in self._runner.groups(calls):
             if called_away:
+                # Not shown: nothing failed, and the text is for the model.
                 for call in group:
-                    start, end = self._runner.skip(call, CALLED_AWAY)
-                    self._answer(call, end.result)
-                    yield start
-                    yield end
+                    self._answer(call, self._runner.skip(call, CALLED_AWAY)[1].result)
                 continue
             results: dict[str, ToolResult] = {}
             async for event in self._runner.run_group(group, provenance, cancel):
