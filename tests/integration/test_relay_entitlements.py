@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 import urllib.request
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -120,3 +121,25 @@ async def test_a_relay_without_an_accounts_service_reports_nothing_extra() -> No
     finally:
         server.should_exit = True
         await task
+
+
+async def test_a_relay_takes_nobody_in_before_it_can_judge_them() -> None:
+    accounts = Ed25519PrivateKey.generate()
+
+    def slow(_: str) -> EntitlementVerifier:
+        time.sleep(0.5)
+        return EntitlementVerifier(accounts.public_key())
+
+    watch = EntitlementWatch("https://accounts.example", fetch=slow)
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(entitlements=watch), host="127.0.0.1", port=free_port(), log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    async with asyncio.timeout(5):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    assert watch.ready
+    server.should_exit = True
+    await task
