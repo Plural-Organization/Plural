@@ -98,6 +98,7 @@ from plural.host.inbox import (
     StepsShown,
 )
 from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
+from plural.host.jobs import ended_note
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.naming import SessionNamer
@@ -751,6 +752,7 @@ async def _assemble(
         steps_left=lambda: steps_left(
             actor.state.steps if steps_tool.shown is None else steps_tool.shown
         ),
+        ended_behind=lambda run: redactor.redact(ended_note(shells.take_ended(run))),
     )
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")

@@ -180,6 +180,9 @@ def _about_media(reason: str) -> bool:
 
 # A reply longer than this is a report, whatever it says comes next.
 REPORT_CHARS = 600
+# Said beside a finished list, a text longer than this is the answer; a word on what came out of a
+# part is shorter.
+ANSWER_CHARS = 300
 
 
 def promises(text: str) -> bool:
@@ -243,6 +246,10 @@ class _Turn:
 FALLBACK_WINDOW = 128_000
 
 
+def _nothing_ended(_: Provenance) -> str:
+    return ""
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -262,12 +269,15 @@ class AgentLoop:
         hooks: LoopHooks | None = None,
         still_open: Callable[[], str] | None = None,
         steps_left: Callable[[], str] | None = None,
+        ended_behind: Callable[[Provenance], str] | None = None,
     ) -> None:
         self._tools = tools
         # What a summary must not lose, whatever it says: steps left, commands that still run.
         self._still_open = still_open or str
         # The list of steps as the room sees it, while one of them is left.
         self._steps_left = steps_left or str
+        # What ended in the background since, for a run with these limits, told once.
+        self._ended_behind = ended_behind or _nothing_ended
         self._gate = gate
         self._hooks = hooks or NoHooks()
         self._context = context
@@ -681,13 +691,16 @@ class AgentLoop:
                     and all(call.name == STEPS for call in assistant.tool_calls)
                     and not any(result.is_error for result in ended)
                     and not self._steps_left()
-                    and len(assistant.text.strip()) > REPORT_CHARS
+                    and len(assistant.text.strip()) > ANSWER_CHARS
                 ):
                     # The answer came beside the finished list. Asked once more, the model would
                     # only say it again in short, and that would stand as its answer.
                     has_tool_calls = False
                 if has_tool_calls:
                     nudges = 0
+                    # Told now, it goes into this answer; told after it, it would bring a second.
+                    if behind := self._ended_behind(provenance):
+                        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=behind))
                 if (has_tool_calls or self._steer or self._follow_up) and (
                     limit := self._gate.turn_limit(usage=self._usage, provenance=provenance)
                 ):

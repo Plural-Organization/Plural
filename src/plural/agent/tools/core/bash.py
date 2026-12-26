@@ -13,6 +13,7 @@ from plural.agent.sandbox.base import Backgrounds, Job, NoBash
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.streaming import LineStream
 from plural.agent.tools.truncation import truncate_tail
+from plural.core.provenance import merge
 from plural.protocol.models import BackgroundView, Provenance, ToolRisk
 
 SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL", "TMPDIR")
@@ -228,11 +229,14 @@ class Shells:
     def any_ended(self) -> bool:
         return any(shell.job.done for shell in self._shells.values())
 
-    def take_ended(self) -> list[Ended]:
-        """Those that ended since, each told once; the agent may still have read none of it."""
+    def take_ended(self, run: Provenance | None = None) -> list[Ended]:
+        """Those that ended since, each told once; the agent may still have read none of it.
+        For a `run` that goes on, only those it may read without coming under tighter limits."""
         ended: list[Ended] = []
         for key, shell in list(self._shells.items()):
-            if shell.job.done:
+            theirs = shell.provenance
+            fits = run is None or theirs is None or merge(run, theirs) == run
+            if shell.job.done and fits:
                 self.forget(key)
                 text, _ = shell.job.take_unread()
                 code = shell.job.exit_code or 0

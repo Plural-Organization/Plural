@@ -167,8 +167,11 @@ def beside(text: str, *states: str) -> tuple[LlmEvent, ...]:
     return (*reply(text)[:-1], *use_tool("steps", "last", steps=listed(*states)))
 
 
-async def test_an_answer_beside_the_finished_list_is_the_last_word(tmp_path: Path) -> None:
-    report = "The second one is the most mature of the three. " * 20
+@pytest.mark.parametrize("times", [8, 20])
+async def test_an_answer_beside_the_finished_list_is_the_last_word(
+    tmp_path: Path, times: int
+) -> None:
+    report = "The second one is the most mature of the three. " * times
     provider = FakeProvider([use_tool("ls", "c1", path="."), beside(report, "done", "done")])
     loop, tool = with_steps(tmp_path, provider)
 
