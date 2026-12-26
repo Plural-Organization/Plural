@@ -1,6 +1,6 @@
 // The pages of the built-in browser (ADR 0065): what may load in one, and what the agent does there. A page is a
 // `<webview>` of the app's own page: a process of its own, with none of the app's doors to this computer.
-import { app, session, webContents, type BrowserWindow, type Session, type WebContents } from "electron";
+import { app, clipboard, Menu, session, webContents, type BrowserWindow, type Session, type WebContents } from "electron";
 import { keyPress, siteOf, type KeyPress } from "./pageInput.ts";
 import { outline, plain, type AXNode } from "./pageOutline.ts";
 
@@ -46,6 +46,8 @@ interface Kept {
   refs: number[];
   failed: { url: string; code: number; reason: string } | null;
   busy: boolean;
+  /** What the page asked of the system while the agent acted, which was refused for it. */
+  refused: string[];
   /** The key that comes is the agent's, not the person's. */
   pressing: boolean;
 }
@@ -56,10 +58,11 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 // and hold the page. What it asked is told to the agent.
 const HOLD_DIALOGS = (accept: boolean) => `(() => {
   const w = window; if (w.__pluralAsked) return;
-  const was = { alert: w.alert, confirm: w.confirm, prompt: w.prompt }; const said = [];
+  const was = { alert: w.alert, confirm: w.confirm, prompt: w.prompt, print: w.print }; const said = [];
   w.alert = (m) => { said.push("said: " + m); };
   w.confirm = (m) => { said.push("asked: " + m + " (answered ${accept ? "yes" : "no"})"); return ${accept}; };
   w.prompt = (m, d) => { said.push("asked for a text: " + m + " (${accept ? "its own suggestion was taken" : "cancelled"})"); return ${accept} ? (d ?? "") : null; };
+  w.print = () => { said.push("asked to print, which was not done"); };
   w.__pluralAsked = () => { Object.assign(w, was); delete w.__pluralAsked; return said; };
 })()`;
 const LET_DIALOGS = "window.__pluralAsked ? window.__pluralAsked() : []";
@@ -118,6 +121,13 @@ export class Browser {
     // A page gets no camera, place, notifications or the like; it may put text on the clipboard after a click.
     jar.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === "clipboard-sanitized-write"));
     jar.setPermissionCheckHandler((_contents, permission) => permission === "clipboard-sanitized-write");
+    // A person is asked where a file goes. For the agent nothing is saved, and no dialog stands before the person.
+    jar.on("will-download", (event, item, contents) => {
+      const kept = this.kept.get(contents.id);
+      if (kept?.busy !== true) return;
+      event.preventDefault();
+      kept.refused.push(`wanted to save a file, “${item.getFilename()}”, which was not saved`);
+    });
     const failed = (id: number | undefined, words: string) => id !== undefined && this.print(id, words);
     jar.webRequest.onCompleted((details) => void (details.statusCode >= 400 && failed(details.webContentsId, `request ${details.method} ${details.url} answered ${details.statusCode}`)));
     jar.webRequest.onErrorOccurred((details) => void (details.error !== "net::ERR_ABORTED" && failed(details.webContentsId, `request ${details.method} ${details.url} failed: ${details.error}`)));
@@ -132,7 +142,7 @@ export class Browser {
 
   private adopt(contents: WebContents, partition: string): void {
     const id = contents.id;
-    this.kept.set(id, { partition, console: [], refs: [], failed: null, busy: false, pressing: false });
+    this.kept.set(id, { partition, console: [], refs: [], failed: null, busy: false, refused: [], pressing: false });
     contents.once("destroyed", () => this.kept.delete(id));
     // Web pages only: no file of this computer, and no other program by its address.
     const guard = (event: { preventDefault: () => void }, url: string, main: boolean) => {
@@ -156,6 +166,21 @@ export class Browser {
       if (isMainFrame && code !== -3 && kept !== undefined) kept.failed = { url, code, reason };
     });
     contents.on("console-message", (event) => this.print(id, `${event.level}: ${event.message}${event.sourceId ? ` (${event.sourceId.split("/").pop()}:${event.lineNumber})` : ""}`));
+    contents.on("context-menu", (_event, params) => {
+      const link = siteOf(params.linkURL) === null ? null : params.linkURL;
+      const { canCut, canCopy, canPaste } = params.editFlags;
+      const selected = params.selectionText.trim() !== "";
+      Menu.buildFromTemplate([
+        ...(link === null ? [] : [{ label: "Open Link in New Tab", click: () => this.says.popup(id, link) }, { label: "Copy Link", click: () => clipboard.writeText(link) }, { type: "separator" as const }]),
+        ...(params.mediaType === "image" ? [{ label: "Copy Image", click: () => contents.copyImageAt(params.x, params.y) }, { type: "separator" as const }] : []),
+        ...(params.isEditable ? [{ label: "Cut", enabled: canCut, click: () => contents.cut() }, { label: "Copy", enabled: canCopy, click: () => contents.copy() }, { label: "Paste", enabled: canPaste, click: () => contents.paste() }, { type: "separator" as const }] : selected ? [{ label: "Copy", click: () => contents.copy() }, { type: "separator" as const }] : []),
+        { label: "Back", enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
+        { label: "Forward", enabled: contents.navigationHistory.canGoForward(), click: () => contents.navigationHistory.goForward() },
+        { label: "Reload", click: () => contents.reload() },
+        { type: "separator" },
+        { label: "Inspect", click: () => contents.inspectElement(params.x, params.y) },
+      ]).popup();
+    });
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown" || this.kept.get(id)?.pressing === true || !(process.platform === "darwin" ? input.meta : input.control)) return;
       const taken = BROWSER_KEYS.has(input.code) && !input.alt && !input.shift;
@@ -186,6 +211,8 @@ export class Browser {
       // The page takes text and keeps its menus open while the person's keyboard is elsewhere. That lasts as long as
       // this is attached, so it stays: let go after each step, the page would lose the focus and close what is open.
       await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await contents.debugger.sendCommand("Page.enable");
+      contents.debugger.on("message", (_event, method) => void (method === "Page.fileChooserOpened" && kept.refused.push("asked for a file, and none was given: ask the person to choose it in the tab themselves")));
     }
     const send = <T>(method: string, params: Record<string, unknown> = {}) => contents.debugger.sendCommand(method, params) as Promise<T>;
     const evaluate = async <T>(expression: string): Promise<T | null> => {
@@ -202,6 +229,11 @@ export class Browser {
       } while (contents.isLoadingMainFrame() && Date.now() < until);
     };
     const reading = step.act === "page" || step.act === "picture" || step.act === "console";
+    const letGo = async () => {
+      const said = (await evaluate<string[]>(LET_DIALOGS)) ?? [];
+      if (!contents.isDestroyed()) await send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => undefined);
+      return [...said, ...kept.refused];
+    };
     if (reading) await settled();
     const before = siteOf(contents.getURL());
     const readable = (site: string | null) => site !== null && (isLocal(site) || site === step.site || step.opened === true || (step.sites ?? []).includes(site));
@@ -209,15 +241,17 @@ export class Browser {
     let at: { x: number; y: number } | undefined;
     if (!reading) {
       if (before === null || before !== step.site) return { ok: false, text: `the tab shows ${before ?? "no page"} now, not ${step.site ?? "that"}. Look at the page again`, site: before };
+      kept.refused = [];
       await evaluate(HOLD_DIALOGS(step.accept === true));
+      await send("Page.setInterceptFileChooserDialog", { enabled: true });
       const done = await this.act(contents, kept, step, send);
       if (typeof done === "string") {
-        await evaluate(LET_DIALOGS);
+        await letGo();
         return { ok: false, text: done, site: before };
       }
       at = done ?? undefined;
       await settled();
-      asked = (await evaluate<string[]>(LET_DIALOGS)) ?? [];
+      asked = await letGo();
     }
     const url = contents.getURL();
     const site = siteOf(url);

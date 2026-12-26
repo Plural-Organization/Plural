@@ -192,6 +192,7 @@ On the computer the session runs on, the preview tool is a browser (`⌘⇧P`). 
 - Your sign-ins on sites are kept. The pages of the work start with none and forget what was entered when the app closes.
 - "Show to everyone" shares the page with the session, as described under [Preview](#preview); the shared page is the first tab.
 - A page of a server that is not running yet opens by itself when the server starts.
+- A right click has the usual menu, with links opening in a new tab. A download asks where to save. When the agent sets off a download, a file choice or printing, nothing opens before you: it is told that it was refused.
 - The agent opens pages of this computer without asking. For a site it asks once to read it and again before it does something there.
 
 Files and long code open in tabs in the same way, under Documents.
