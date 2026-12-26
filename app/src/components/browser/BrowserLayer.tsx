@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
-import { dropTabs, heardFromPage, keepView, PRESSES, PLACE, updateTab, useAllTabs, useInSight, type View, type WebTab } from "~/session/browser";
+import { closeWebTab, dropTabs, heardFromPage, keepView, PRESSES, PLACE, updateTab, useAllTabs, useInSight, type View, type WebTab } from "~/session/browser";
 import { fitted } from "../canvas/devices";
 
 // A session that is started again, or moved, comes back in less: its tabs wait for it as its terminals do.
@@ -75,6 +75,8 @@ function Page({ room, tab, seen }: { room: string; tab: WebTab; seen: boolean })
     on("did-fail-load", ({ errorCode, isMainFrame }) => {
       if (isMainFrame && errorCode !== -3) update({ failed: errorCode, loading: false });
     });
+    // A window that signs in closes itself when it is done.
+    on("close", () => closeWebTab(room, id));
     on("render-process-gone", () => update({ failed: -1, loading: false }));
   }, []);
 

@@ -22,6 +22,8 @@ export interface WebTab {
   loading: boolean;
   back: boolean;
   forward: boolean;
+  /** Its scripts run without an end: it is not loaded again, but made anew. */
+  stuck: boolean;
   /** Chromium's number for why the page did not load. */
   failed: number | null;
   device: Device;
@@ -116,7 +118,7 @@ export function addressOf(text: string): string | null {
 const jarOf = (url: string): Jar => (isLocal(url) ? "work" : "own");
 
 function made(id: number, jar: Jar, url: string): WebTab {
-  return { id, jar, made: 0, src: url, url, title: "", icon: null, loading: url !== "", back: false, forward: false, failed: null, device: "desktop", busy: false, awake: false, touch: null };
+  return { id, jar, made: 0, src: url, url, title: "", icon: null, loading: url !== "", back: false, forward: false, stuck: false, failed: null, device: "desktop", busy: false, awake: false, touch: null };
 }
 
 /** Opens a tab, empty without an address, and picks it; null when there are as many as fit. */
@@ -150,7 +152,8 @@ export function goTo(room: string, id: number, url: string, jar: Jar = jarOf(url
   const tab = tabsOf(room).tabs.find((item) => item.id === id);
   if (tab === undefined) return;
   const kept = views.get(keyOf(room, id));
-  if (tab.src === "" || tab.jar !== jar || kept === undefined) {
+  if (tab.src === "" || tab.jar !== jar || kept === undefined || tab.stuck) {
+    if (tab.stuck && kept !== undefined) void shell().browserRun(room, kept.contents, { act: "end" }).catch(() => undefined);
     updateTab(room, id, { ...made(id, jar, url), made: tab.made + 1, device: tab.device });
     return;
   }
@@ -171,7 +174,7 @@ export function reloadTab(room: string, id: number): void {
   const tab = tabsOf(room).tabs.find((item) => item.id === id);
   const view = viewOf(room, id);
   if (tab === undefined || tab.src === "") return;
-  if (view === null || tab.failed !== null) goTo(room, id, tab.url, tab.jar);
+  if (view === null || tab.failed !== null || tab.stuck) goTo(room, id, tab.url, tab.jar);
   else view.reload();
 }
 
@@ -242,6 +245,7 @@ async function answered(room: string, ask: BrowserAsked, show: () => void): Prom
     } else {
       id = found.id;
       goTo(room, id, url, "work");
+      if (found.stuck) views.delete(keyOf(room, id));
       // The page that was there answers until the new one starts to load.
       await pause(150);
     }
@@ -270,6 +274,7 @@ async function answered(room: string, ask: BrowserAsked, show: () => void): Prom
   } finally {
     updateTab(room, id, { busy: false, awake: false });
   }
+  updateTab(room, id, { stuck: done.stuck === true });
   if (done.at !== undefined) updateTab(room, id, { touch: { ...done.at, key: Date.now() } });
   return { ok: done.ok, text: `tab ${id}\n${done.text}`, tab: id, site: done.site, picture_b64: done.picture ?? null };
 }

@@ -373,6 +373,8 @@ export interface BrowserStepDone {
   text: string;
   site: string | null;
   picture?: string;
+  /** Its scripts run without an end, or its process is gone. */
+  stuck?: boolean;
   at?: { x: number; y: number };
 }
 

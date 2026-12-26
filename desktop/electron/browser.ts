@@ -37,6 +37,8 @@ export interface PageAnswer {
   text: string;
   site: string | null;
   picture?: string;
+  /** Its scripts run without an end: only a new page in its place helps. */
+  stuck?: boolean;
   /** Where on the page it was done, to show the person. */
   at?: { x: number; y: number };
 }
@@ -54,6 +56,12 @@ interface Kept {
   refused: string[];
   /** The key that comes is the agent's, not the person's. */
   pressing: boolean;
+}
+
+class NoAnswer extends Error {
+  constructor() {
+    super("the page does not answer: a script in it may run without an end. browser_open starts it anew");
+  }
 }
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -229,13 +237,20 @@ export class Browser {
     const contents = webContents.fromId(id);
     const kept = this.kept.get(id);
     if (contents === undefined || contents.isDestroyed() || kept === undefined || kept.partition !== `plural-work-${room}`) return { ok: false, text: "that tab is closed, or it is the person's own", site: null };
+    if (step.act === "end") {
+      // Taken off the screen, a page whose script runs without an end would go on in its process.
+      contents.forcefullyCrashRenderer();
+      return { ok: true, text: "", site: null };
+    }
     const turn = kept.before.then(async (): Promise<PageAnswer> => {
       if (contents.isDestroyed()) return { ok: false, text: "that tab is closed", site: null };
       kept.busy = true;
       try {
         return await this.step(contents, kept, step);
       } catch (error) {
-        return { ok: false, text: `the browser could not do it: ${error instanceof Error ? error.message : String(error)}`, site: contents.isDestroyed() ? null : siteOf(contents.getURL()) };
+        if (contents.isDestroyed()) return { ok: false, text: "the page closed itself, and its tab with it", site: null };
+        if (error instanceof NoAnswer) return { ok: false, text: error.message, site: siteOf(contents.getURL()), stuck: true };
+        return { ok: false, text: `the browser could not do it: ${error instanceof Error ? error.message : String(error)}`, site: siteOf(contents.getURL()) };
       } finally {
         kept.busy = false;
       }
@@ -245,6 +260,7 @@ export class Browser {
   }
 
   private async step(contents: WebContents, kept: Kept, step: PageStep): Promise<PageAnswer> {
+    if (contents.isCrashed()) return { ok: false, text: "the page crashed. browser_open starts it anew", site: siteOf(contents.getURL()), stuck: true };
     if (!contents.debugger.isAttached()) {
       contents.debugger.attach("1.3");
       // The page takes text and keeps its menus open while the person's keyboard is elsewhere. That lasts as long as
@@ -254,7 +270,7 @@ export class Browser {
       contents.debugger.on("message", (_event, method) => void (method === "Page.fileChooserOpened" && kept.refused.push("asked for a file, and none was given: ask the person to choose it in the tab themselves")));
     }
     const send = <T>(method: string, params: Record<string, unknown> = {}) =>
-      Promise.race([contents.debugger.sendCommand(method, params) as Promise<T>, pause(ANSWER_MS).then((): never => { throw new Error("the page does not answer. Reload it with browser_open"); })]);
+      Promise.race([contents.debugger.sendCommand(method, params) as Promise<T>, pause(ANSWER_MS).then((): never => { throw new NoAnswer(); })]);
     const evaluate = async <T>(expression: string): Promise<T | null> => {
       // A page that goes away while it is asked answers nothing.
       const reply = await Promise.race([send<{ result: { value?: T } }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }).catch(() => null), pause(4_000).then(() => null)]);
@@ -274,7 +290,16 @@ export class Browser {
       if (!contents.isDestroyed()) await send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => undefined);
       return [...said, ...kept.refused];
     };
-    if (reading) await settled();
+    // Until the server answers, the page that was there is still shown, but it can no longer be asked anything.
+    const waiting = async (): Promise<PageAnswer | null> =>
+      !contents.isDestroyed() && contents.isLoadingMainFrame() && (await evaluate("1")) === null
+        ? { ok: false, text: `the page is still loading: the server has not answered for ${LOAD_MS / 1_000} seconds. See what the server prints, then look again`, site: siteOf(contents.getURL()) }
+        : null;
+    if (reading) {
+      await settled();
+      const wait = await waiting();
+      if (wait !== null) return wait;
+    }
     const before = siteOf(contents.getURL());
     const readable = (site: string | null) => site !== null && (isLocal(site) || site === step.site || step.opened === true || (step.sites ?? []).includes(site));
     let asked: string[] = [];
@@ -291,6 +316,8 @@ export class Browser {
       }
       at = done ?? undefined;
       await settled();
+      const wait = await waiting();
+      if (wait !== null) return { ...wait, at };
       asked = await letGo();
     }
     const url = contents.getURL();
@@ -298,7 +325,7 @@ export class Browser {
     const more = at === undefined ? {} : { at };
     if (kept.failed !== null) {
       const { code, reason, url: gone } = kept.failed;
-      return { ok: false, text: `${gone} did not load: ${reason || code}.${isLocal(siteOf(gone) ?? "") ? " Is the server running on that port?" : ""}`, site: siteOf(gone), ...more };
+      return { ok: false, text: `${gone} did not load: ${reason || code}.${code === -102 && isLocal(siteOf(gone) ?? "") ? " Is the server running on that port?" : ""}`, site: siteOf(gone), ...more };
     }
     if (!readable(site)) return { ok: !reading, text: `The page went on to ${site ?? "an address that is not a web page"}, which you were not let read. Open it with browser_open if you need it.`, site, ...more };
     const title = plain(contents.getTitle());
