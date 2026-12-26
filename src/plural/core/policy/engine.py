@@ -112,10 +112,15 @@ TEAM_CONTENT: frozenset[str] = frozenset(
 )
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
-HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
-# Reading the web. A mode that lets commands run unasked answers for these too, as a command could
-# open the same page.
-WEB: frozenset[str] = frozenset({"web_search", "web_fetch"})
+HOST_REACH: frozenset[str] = TEAM_CONTENT | {
+    "preview",
+    "browser_open",
+    "browser_look",
+    "browser_act",
+}
+# Reading the web, and working in its pages. A mode that lets commands run unasked answers for
+# these too, as a command could open the same page.
+WEB: frozenset[str] = frozenset({"web_search", "web_fetch", "browser_open", "browser_act"})
 # What outlives the run: the host answers for each one, in every mode. A yes to what this run does
 # is not a yes to what every later session of the project reads.
 STANDING: Final[Mapping[str, str]] = {
@@ -280,7 +285,12 @@ def suggest_patterns(invocation: ToolInvocation) -> tuple[str, ...]:
     the page's whole site, and every search."""
     if invocation.name == "web_search":
         return ("*",)
-    if invocation.name == "web_fetch" and (site := SITE.match(invocation.subject)) is not None:
+    if invocation.name == "browser_act":
+        return (f"{invocation.subject.split(' ', 1)[0]} *",)
+    if (
+        invocation.name in ("web_fetch", "browser_open")
+        and (site := SITE.match(invocation.subject)) is not None
+    ):
         whole = f"{site[0]}/*"
         if invocation.subject.startswith(f"{site[0]}/"):
             return (whole,)

@@ -20,6 +20,7 @@ import { binaryPath, isLookedAt, outsidePath } from "./documents";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
 import { frontGroup, macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
+import { Browser, type PageStep } from "./browser";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, type GitAction, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 import { NOT_SENT } from "../../app/src/lib/report-schema";
@@ -196,8 +197,11 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The built-in browser's pages (browser.ts), which alone may be attached and only as it allows.
+      webviewTag: true,
     },
   });
+  browser.watch(window);
   window.once("ready-to-show", () => window.show());
   // Full screen hides the window buttons, so the page takes back the room it leaves for them.
   const fullScreen = () => window.webContents.send("plural:menu", "full-screen", window.isFullScreen());
@@ -476,6 +480,15 @@ ipcMain.on("plural:terminal-resize", (event, id: unknown, cols: unknown, rows: u
 ipcMain.on("plural:terminal-seen", (event, id: unknown, count: unknown) => fromOwnPage(event) && terminals.seen(String(id), count));
 ipcMain.on("plural:terminal-close", (event, id: unknown) => fromOwnPage(event) && terminals.close(String(id)));
 ipcMain.on("plural:terminal-detach", (event, id: unknown) => fromOwnPage(event) && terminals.detach(String(id)));
+// The built-in browser (ADR 0065): the agent's steps in a session's own pages, asked by the app's page alone.
+const browser = new Browser({
+  popup: (contents, url) => main?.webContents.send("plural:browser", { type: "popup", contents, url }),
+  key: (contents, press) => main?.webContents.send("plural:browser", { type: "key", contents, press }),
+});
+ipcMain.handle("plural:browser-run", (event, room: unknown, contents: unknown, step: unknown) =>
+  fromOwnPage(event) && typeof step === "object" && step !== null ? browser.run(String(room), Number(contents), step as PageStep) : { ok: false, text: "Only the app's own page may ask the browser.", site: null },
+);
+ipcMain.on("plural:browser-forget", (event, room: unknown) => fromOwnPage(event) && browser.forget(String(room)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));

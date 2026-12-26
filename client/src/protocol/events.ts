@@ -132,6 +132,27 @@ export type AppPlace =
   | "inbox"
   | "settings";
 /**
+ * What the agent does in the pages of the host's app (ADR 0065).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BrowserAct".
+ */
+export type BrowserAct =
+  | "open"
+  | "page"
+  | "picture"
+  | "console"
+  | "tabs"
+  | "click"
+  | "hover"
+  | "type"
+  | "press"
+  | "choose"
+  | "scroll"
+  | "back"
+  | "resize"
+  | "close";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AskKind".
  */
@@ -287,6 +308,7 @@ export interface EventsSchema {
     | PreviewChanged
     | PreviewOpened
     | AppAsked
+    | BrowserAsked
     | PluginShown
     | PluginAsked
     | PluginNotified
@@ -988,6 +1010,28 @@ export interface AppAsked {
   place: AppPlace;
   target: string | null;
   type: "app.asked";
+}
+/**
+ * The agent works in a page of the host's app (ADR 0065). It goes only to the app that offered
+ * its browser, which answers with `browser.answer`. It is not logged.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BrowserAsked".
+ */
+export interface BrowserAsked {
+  accept: boolean;
+  act: BrowserAct;
+  ask_id: string;
+  new_tab: boolean;
+  ref: number | null;
+  site: string | null;
+  sites: string[];
+  tab: number | null;
+  text: string | null;
+  type: "browser.asked";
+  url: string | null;
+  x: number | null;
+  y: number | null;
 }
 /**
  * What a plugin command shows the person who ran it, and nobody else. It is not logged.
@@ -2079,6 +2123,7 @@ export interface EventRecord {
     | PreviewChanged
     | PreviewOpened
     | AppAsked
+    | BrowserAsked
     | PluginShown
     | PluginAsked
     | PluginNotified

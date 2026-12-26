@@ -174,3 +174,21 @@ export function canvasDocs(items: FeedItem[], site: Site = siteFiles(items)): Ca
   }
   return docs;
 }
+
+// As many documents as have a tab at once; what opens by itself would fill the row otherwise.
+export const DOC_TABS = 12;
+
+/** The tabs with one more document in them: a newer writing of a file takes the place of the older one. */
+export function withDocTab(tabs: readonly string[], id: string, docs: readonly CanvasDoc[]): string[] {
+  if (tabs.includes(id)) return [...tabs];
+  const doc = docs.find((item) => item.id === id);
+  const same = doc?.path === undefined ? -1 : tabs.findIndex((tab) => docs.some((item) => item.id === tab && item.path === doc.path && item.kind === doc.kind));
+  return same === -1 ? [...tabs, id].slice(-DOC_TABS) : tabs.map((tab, index) => (index === same ? id : tab));
+}
+
+/** What the tabs say: a file by its name, with its folder where two have the same one. */
+export function docLabels(docs: readonly CanvasDoc[]): string[] {
+  const short = (doc: CanvasDoc, parts: number) => (doc.path === undefined ? doc.title : doc.path.split("/").slice(-parts).join("/"));
+  const names = docs.map((doc) => short(doc, 1));
+  return docs.map((doc, index) => (names.some((name, other) => other !== index && name === names[index] && docs[other]!.path !== doc.path) ? short(doc, 2) : names[index]!));
+}

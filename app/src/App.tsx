@@ -42,6 +42,7 @@ import { useAppearance } from "./state/appearance";
 import { LogoMark } from "./components/LogoMark";
 import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
+import { BrowserLayer } from "./components/browser/BrowserLayer";
 import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
@@ -1970,6 +1971,7 @@ export function App() {
       {/* The engine names a page's clone by its name only, as it does a folder picked in its dialog. */}
       <CloneDialog open={cloning} onClose={() => setCloning(false)} onCloned={(cloned) => void openPicked(takePicked({ folder: cloned.folder, path: cloned.path ?? cloned.name }))} />
       {switching !== null ? <RoomSwitcher rooms={switching.rooms} picked={switching.picked} current={active} /> : null}
+      {shell().can.browser ? <BrowserLayer rooms={hosted.map((item) => item.room)} /> : null}
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining && opening !== "engine"}

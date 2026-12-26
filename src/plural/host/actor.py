@@ -86,6 +86,7 @@ from plural.host.inbox import (
     AsideReply,
     BoardRequest,
     BriefingReady,
+    BrowserRequest,
     ChatAccepted,
     DelegationNeeded,
     DelegationResult,
@@ -169,6 +170,8 @@ from plural.protocol.commands import (
     BriefingImport,
     BriefingRequest,
     BriefingSharingSet,
+    BrowserAnswer,
+    BrowserOffer,
     ChatModeSet,
     ChatSend,
     Command,
@@ -249,6 +252,7 @@ from plural.protocol.events import (
     BriefingImported,
     BriefingResolved,
     BriefingSharingChanged,
+    BrowserAsked,
     ChatModeChanged,
     CommandInvoked,
     CommandReplied,
@@ -626,6 +630,9 @@ class SessionActor:
         self._typing: dict[str, asyncio.TimerHandle] = {}
         self._selecting: set[str] = set()
         self._pointing: set[str] = set()
+        # The host's app whose pages the agent works in, and what it was asked there (ADR 0065).
+        self._browser: Connection | None = None
+        self._browsing: dict[str, asyncio.Future[BrowserAnswer | None]] = {}
         self._preview = PreviewProxy(
             publisher.room, online=publisher.is_online, only_watches=self._only_watches
         )
@@ -1075,6 +1082,8 @@ class SessionActor:
                 # The host's screen is the host's: nobody else is told what is opened there.
                 self._publisher.deliver_to(self._host.id, asked)
                 reply.set_result(self._publisher.is_online(self._host.id))
+            case BrowserRequest(event=asked, reply=reply):
+                self._ask_browser(asked, reply)
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -1448,6 +1457,13 @@ class SessionActor:
                     else self._preview.grant(participant.id) + preview.path.removeprefix("/")
                 )
                 self._publisher.deliver(connection, PreviewOpened(preview_id=preview.id, path=path))
+            case BrowserOffer():
+                self._browser = connection
+            case BrowserAnswer():
+                waiting = self._browsing.pop(command.ask_id, None)
+                # The agent may have stopped waiting; an answer that comes late is nobody's.
+                if waiting is not None and not waiting.done():
+                    waiting.set_result(command)
             case AttachmentFetch():
                 if not await self._shown(command.attachment_id, participant.id):
                     raise NotFound("no such picture in this session")
@@ -2128,6 +2144,18 @@ class SessionActor:
         if stroke.author_id != author_id and not privileged:
             raise Forbidden("only the host changes someone else's drawing")
         return stroke
+
+    def _ask_browser(
+        self, asked: BrowserAsked, reply: "asyncio.Future[BrowserAnswer | None]"
+    ) -> None:
+        app = self._browser
+        if app is None or self._publisher.participant_of(app) != self._host.id:
+            reply.set_result(None)
+            return
+        # Those the agent no longer waits for go as new ones come.
+        self._browsing = {id: one for id, one in self._browsing.items() if not one.done()}
+        self._browsing[asked.ask_id] = reply
+        self._publisher.deliver(app, asked)
 
     async def _set_preview(
         self,

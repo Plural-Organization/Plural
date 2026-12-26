@@ -42,8 +42,8 @@ export function approvalAskedBy(state: SessionState, approval: ApprovalView): st
   return approval.provenance.initiator_role === "host" ? null : participantName(state, approval.provenance.initiator_id);
 }
 
-// These act on what their subject names: the command, the file, the folder or the web page.
-const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep", "web_fetch"]);
+// These act on what their subject names: the command, the file, the folder or the web page, and what is done in it.
+const SUBJECT_SAYS_ALL: ReadonlySet<string> = new Set(["bash", "read", "ls", "glob", "grep", "web_fetch", "browser_open", "browser_act"]);
 
 /** Each line under its own sign, so what the text holds cannot pass for a line of the other side. */
 const signed = (sign: string, text: string): string[] => (text !== "" ? text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `${sign} ${line}`) : []);
@@ -105,7 +105,8 @@ export function approvalChoices(approval: ApprovalView, approver = false): reado
 /** What "for the session" covers when it is more than calls like this one: the page's whole site, or every search. */
 export function lastingScope(approval: ApprovalView): "site" | "searches" | null {
   const { call, suggested_patterns: patterns } = approval;
-  if (call.name === "web_fetch" && patterns.some((pattern) => /^https?:\/\/[^/]+\/\*$/i.test(pattern))) return "site";
+  if (call.name === "browser_act" && patterns.length > 0) return "site";
+  if ((call.name === "web_fetch" || call.name === "browser_open") && patterns.some((pattern) => /^https?:\/\/[^/]+\/\*$/i.test(pattern))) return "site";
   return call.name === "web_search" && patterns.includes("*") ? "searches" : null;
 }
 

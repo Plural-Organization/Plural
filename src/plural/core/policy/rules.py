@@ -72,6 +72,12 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         # A server on the host's computer is shown like a file is read; a site on the internet
         # goes in front of everyone, so the host approves it. The subject of one is its url.
         "preview": {"*": "ask", "localhost:*": "allow"},
+        # A page of this computer is the person's own work, opened and tried like a test is run; a
+        # site on the internet is asked about, for reading and for acting apart. The subject of an
+        # act starts with the site it is done on (ADR 0065).
+        "browser_open": {"*": "ask", "localhost:*": "allow"},
+        "browser_look": {"*": "allow"},
+        "browser_act": {"*": "ask", "localhost:*": "allow"},
         "teammate": {"*": "ask"},
         "ask_session": {"*": "ask"},
         # What is written to a colleague leaves this computer for the hub: the host reads it first.

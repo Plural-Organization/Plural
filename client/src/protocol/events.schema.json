@@ -1074,6 +1074,150 @@
       ],
       "type": "object"
     },
+    "BrowserAct": {
+      "description": "What the agent does in the pages of the host's app (ADR 0065).",
+      "enum": [
+        "open",
+        "page",
+        "picture",
+        "console",
+        "tabs",
+        "click",
+        "hover",
+        "type",
+        "press",
+        "choose",
+        "scroll",
+        "back",
+        "resize",
+        "close"
+      ],
+      "type": "string"
+    },
+    "BrowserAsked": {
+      "description": "The agent works in a page of the host's app (ADR 0065). It goes only to the app that offered\nits browser, which answers with `browser.answer`. It is not logged.",
+      "properties": {
+        "accept": {
+          "default": false,
+          "type": "boolean"
+        },
+        "act": {
+          "$ref": "#/$defs/BrowserAct"
+        },
+        "ask_id": {
+          "type": "string"
+        },
+        "new_tab": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "site": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tab": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "browser.asked",
+          "default": "browser.asked",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "ask_id",
+        "act",
+        "tab",
+        "url",
+        "new_tab",
+        "ref",
+        "x",
+        "y",
+        "text",
+        "accept",
+        "site",
+        "sites"
+      ],
+      "type": "object"
+    },
     "ChatEntry": {
       "properties": {
         "agent_sees": {
@@ -1804,6 +1948,7 @@
               "briefing.requested": "#/$defs/BriefingRequested",
               "briefing.resolved": "#/$defs/BriefingResolved",
               "briefing.sharing_changed": "#/$defs/BriefingSharingChanged",
+              "browser.asked": "#/$defs/BrowserAsked",
               "chat.posted": "#/$defs/ChatPosted",
               "command.invoked": "#/$defs/CommandInvoked",
               "command.replied": "#/$defs/CommandReplied",
@@ -2024,6 +2169,9 @@
             },
             {
               "$ref": "#/$defs/AppAsked"
+            },
+            {
+              "$ref": "#/$defs/BrowserAsked"
             },
             {
               "$ref": "#/$defs/PluginShown"
@@ -5592,6 +5740,7 @@
           "briefing.requested": "#/$defs/BriefingRequested",
           "briefing.resolved": "#/$defs/BriefingResolved",
           "briefing.sharing_changed": "#/$defs/BriefingSharingChanged",
+          "browser.asked": "#/$defs/BrowserAsked",
           "chat.posted": "#/$defs/ChatPosted",
           "command.invoked": "#/$defs/CommandInvoked",
           "command.replied": "#/$defs/CommandReplied",
@@ -5812,6 +5961,9 @@
         },
         {
           "$ref": "#/$defs/AppAsked"
+        },
+        {
+          "$ref": "#/$defs/BrowserAsked"
         },
         {
           "$ref": "#/$defs/PluginShown"
