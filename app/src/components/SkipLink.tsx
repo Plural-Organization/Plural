@@ -23,8 +23,8 @@ export function SkipLink() {
       // Below the title bar, where a Mac draws the window's buttons over the page.
       className="sr-only z-[200] rounded-lg bg-popover text-sm text-popover-foreground shadow-lg focus:not-sr-only focus:fixed focus:start-3 focus:top-12 focus:px-3 focus:py-2 focus:outline-2 focus:outline-primary"
       onFocus={(event) => {
-        // macOS gives a page the keyboard back (the developer tools closed, say) by focusing its first stop, which is
-        // this one, though nobody pressed Tab. In a browser Tab can come from the address bar, unseen by the page.
+        // The window can give the page the keyboard by focusing its first stop, which is this one, though nobody pressed
+        // Tab: seen when docked developer tools closed. In a browser Tab can come from the address bar, unseen by the page.
         if (shell().kind !== "desktop" || tabbing.current) return;
         const before = event.relatedTarget;
         if (before instanceof HTMLElement) before.focus({ preventScroll: true });
