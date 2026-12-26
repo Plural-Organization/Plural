@@ -54,7 +54,7 @@ export function ContinueDialog({ id, agent, onContinue, onClose }: {
               ? t("This session is on your computer. The Plural app opens it there with its history.")
               : missing
                 ? t("This computer has no such session, or its folder is gone. Open the link on the computer where you worked.")
-                : t("It opens here with its history. The original stays as it is.")}
+                : t("The session opens here with its history. The original stays as it is.")}
           </DialogDescription>
         </DialogHeader>
         {missing ? null : (

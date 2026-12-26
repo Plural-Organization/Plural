@@ -609,7 +609,7 @@ export const kk: Record<string, string> = {
   "Reset links": "Сілтемелерді жаңарту",
   "Continue in Plural": "Plural-да жалғастыру",
   "This session is on your computer. The Plural app opens it there with its history.": "Бұл сессия компьютеріңізде. Plural қолданбасы оны сол жерде тарихымен бірге ашады.",
-  "It opens here with its history. The original stays as it is.": "Ол осында тарихымен бірге ашылады. Түпнұсқасы өзгермейді.",
+  "The session opens here with its history. The original stays as it is.": "Сессия осында тарихымен бірге ашылады. Түпнұсқасы өзгермейді.",
   "This computer has no such session, or its folder is gone. Open the link on the computer where you worked.": "Бұл компьютерде мұндай сессия жоқ немесе оның қалтасы жойылған. Сілтемені жұмыс істеген компьютерде ашыңыз.",
   "Open in the Plural app": "Plural қолданбасында ашу",
   "Nothing opened?": "Ештеңе ашылмады ма?",
