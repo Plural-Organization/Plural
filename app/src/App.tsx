@@ -54,6 +54,7 @@ import { openReport } from "./state/bugReport";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, taskStart, type ChannelFile, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom, type TeamTask } from "@plural/client";
+import { channelToOpen, rememberChannel } from "./lib/lastChannel";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { askForApp } from "./lib/openInApp";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
@@ -110,7 +111,7 @@ const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((mo
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const FirstRun = lazy(() => import("./components/setup/FirstRun").then((module) => ({ default: module.FirstRun })));
 const WhatsNew = lazy(() => import("./components/setup/WhatsNew").then((module) => ({ default: module.WhatsNew })));
-const PhoneSignIn = lazy(() => import("./components/PhoneSignIn").then((module) => ({ default: module.PhoneSignIn })));
+const SignInScreen = lazy(() => import("./components/SignInScreen").then((module) => ({ default: module.SignInScreen })));
 const Guide = lazy(() => import("./components/Guide").then((module) => ({ default: module.Guide })));
 // Dev only: `?tour` opens the workspace and its first lesson without an engine, to look at it in a browser.
 // `?demo` does the same with a busy account and no lesson (lib/demo.ts).
@@ -200,8 +201,22 @@ export function App() {
   // An organization's invite is answered from the page itself, before any engine is set up. A room hosted from here
   // is remembered too, and makes nobody a guest.
   const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().some((saved) => !sessions.some((session) => session.room === saved.room))));
+  // In a browser with accounts the engine is asked for only by whoever wants to run sessions here: channels need none.
+  const optionalEngine = browser && shell().can.hub;
+  const [settingUp, setSettingUp] = useState(false);
+  const setUpHere = () => {
+    if (!optionalEngine) return setGuest(false);
+    shell().lookForEngine();
+    setSettingUp(true);
+    void setup.refresh();
+  };
   // Whether this version's first window is still to be shown (lib/firstWindow.ts).
   const [firstVisit, setFirstVisit] = useState(() => (tourPreview ? "seen" : visitOf()));
+  // Set up and nothing left to ask: should the engine stop later, its window does not come back by itself.
+  const setUpOver = settingUp && !notReady(setup.engine) && firstVisit === "seen";
+  useEffect(() => {
+    if (setUpOver) setSettingUp(false);
+  }, [setUpOver]);
   const firstRunOver = () => {
     if (firstVisit === "seen") return;
     markSeen();
@@ -225,6 +240,8 @@ export function App() {
   const [invited, setInvited] = useState(pendingInvite);
   // Signed in for the sake of an invite: back to it, rather than to Settings with the invite behind them.
   const linked = setup.account?.linked === true;
+  // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
+  const engineMissing = browser && notReady(setup.engine);
   useEffect(() => {
     if (linked && pendingInvite() !== null) setSettings((open) => (open === "account" ? null : open));
   }, [linked]);
@@ -332,6 +349,12 @@ export function App() {
     }
     setListed(true);
   }, []);
+  // The engine was set up while the page was open: its lists come now, not with the next round.
+  useEffect(() => {
+    if (!browser || engineMissing) return;
+    setUnlisted(null);
+    void refresh();
+  }, [engineMissing]);
   const told = unlisted !== null && !hasOwnScreen(unlisted, setup.engine, browser);
   useEffect(() => {
     if (unlisted === null) resolve("engine");
@@ -838,6 +861,42 @@ export function App() {
     openedOrg.current = true;
     if (view === null) chooseOrganization(first.organization.id);
   }, [phone, organizations.data]);
+  // Someone who came to be with their team lands in its channel: a browser without the engine, an invite just
+  // accepted, or signing in from the first window. What they open meanwhile stays.
+  const [arriving, setArriving] = useState<{ /** Null: the one on screen, else the first. */ organization: string | null; team?: true } | null>(null);
+  const arrived = useRef(false);
+  const visitor = optionalEngine && !phone && linked && !setup.loading && engineMissing;
+  useEffect(() => {
+    if (arrived.current || !visitor) return;
+    arrived.current = true;
+    if (!settingUp && !joining && invited === null && settings === null && active === null) setArriving({ organization: null });
+  }, [visitor]);
+  useEffect(() => {
+    if (arriving === null || organizations.data === null) return;
+    if (organizations.data.length === 0 && arriving.organization === null) {
+      setArriving(null);
+      if (arriving.team) {
+        setSettings(null);
+        setAsking({ kind: "add", join: true });
+      }
+      return;
+    }
+    if (arriving.organization !== null ? view?.organization.id !== arriving.organization : view === null) {
+      // One just joined is not in the list yet; it comes with the next answer.
+      if (arriving.organization === null) chooseOrganization(organizations.data[0]!.organization.id);
+      return;
+    }
+    if (organization.data === null) return;
+    setArriving(null);
+    if (arriving.team) setSettings(null);
+    const channel = channelToOpen(view!.organization.id, organization.data.channels);
+    // A phone's lists are its first screen.
+    if (!phone && channel !== null && chatAt === null && (active === null || arriving.organization !== null)) setChatAt({ channel, topic: null });
+  }, [arriving, organizations.data, view, organization.data]);
+  const seenChannel = chatAt !== null && chatDirect === undefined && chatChannel !== undefined ? chatChannel.id : null;
+  useEffect(() => {
+    if (seenChannel !== null && view !== null) rememberChannel(view.organization.id, seenChannel);
+  }, [seenChannel]);
   useNavKeys({
     desktop: !browser,
     organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
@@ -885,12 +944,12 @@ export function App() {
 
   // Opening a project needs the engine: a guest without one is taken to set it up.
   const chooseFolder = () => {
-    if (engineMissing) setGuest(false);
+    if (engineMissing) setUpHere();
     else void openFolder();
   };
   const [cloning, setCloning] = useState(false);
   const chooseClone = () => {
-    if (engineMissing) setGuest(false);
+    if (engineMissing) setUpHere();
     else setCloning(true);
   };
 
@@ -1008,7 +1067,7 @@ export function App() {
   const [creating, setCreating] = useState<{ channel: string | null } | null>(null);
   const newSession = (channel: string | null) => {
     // A browser with no engine here is taken to set one up, as for opening a folder.
-    if (notReady(setup.engine) && browser) return setGuest(false);
+    if (engineMissing) return setUpHere();
     setCreating({ channel: channel ?? (chatAt !== null && chatDirect === undefined ? chatAt.channel : null) });
   };
   const createSession = async ({ folder, channel, audience, kept, resume }: NewSession) => {
@@ -1049,6 +1108,7 @@ export function App() {
 
   const startNew = () => {
     const folder = projects[0]?.folder;
+    if (engineMissing) return setUpHere();
     if (view !== null) newSession(null);
     else if (folder) void startPrivate(folder);
     else void openFolder();
@@ -1059,7 +1119,7 @@ export function App() {
         if (action === "new-session") startNew();
         else if (action === "join-session") setJoining(true);
       }),
-    [projects, view, chatAt, chatDirect, setup.engine],
+    [projects, view, chatAt, chatDirect, engineMissing],
   );
 
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
@@ -1234,18 +1294,16 @@ export function App() {
   });
 
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
-  // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
-  const engineMissing = browser && notReady(setup.engine);
-  const engineAsked = !tourPreview && hosts && !guest && needsEngine(browser, setup);
-  // A phone has no engine to set up: it signs in, or joins by a link.
-  if (!hosts && !guest && shell().can.hub) {
-    if (setup.loading) return <DeferredScreen />;
+  const engineAsked = !tourPreview && hosts && (optionalEngine ? settingUp : !guest) && needsEngine(browser, setup);
+  // A browser signs in, or joins by a link: nothing has to be installed first.
+  if (optionalEngine && !guest && !settingUp && !tourPreview) {
+    if (setup.loading && setup.account === null) return <DeferredScreen />;
     if (!setup.account?.linked) {
       return (
         <div className="h-full bg-background">
           <Suspense fallback={<DeferredScreen />}>
-            <PhoneSignIn
+            <SignInScreen
               account={setup.account}
               onChanged={setup.refresh}
               onJoin={() => {
@@ -1259,8 +1317,10 @@ export function App() {
       );
     }
   }
+  // Someone who came to a browser for their team is not asked about an agent, only who set the engine up there.
+  const firstTime = !hosts || (optionalEngine ? !settingUp && (engineMissing || firstVisit === "new") : guest) ? "seen" : firstVisit;
   const opening = firstWindow({
-    visit: hosts && !guest ? firstVisit : "seen",
+    visit: firstTime,
     needsEngine: engineAsked,
     waiting: setup.loading,
     busy: invited !== null || joining || settings !== null,
@@ -1400,7 +1460,7 @@ export function App() {
                     onOpenOwn={(folder, room) => void open(folder, room)}
                     onStop={(room) => void stop(room)}
                     onDelete={askDelete}
-                    onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+                    onShare={(channel) => engineMissing ? setUpHere() : setAsking({ kind: "share", channel, organizationName: view.organization.name })}
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
@@ -1534,6 +1594,7 @@ export function App() {
                 }}
                 onClose={() => {
                   setPlansOf(null);
+                  setArriving(null);
                   setSettings(null);
                 }}
                 onOpenRoom={(link) => {
@@ -1542,7 +1603,7 @@ export function App() {
                 }}
                 onRunSetup={() => {
                   setSettings(null);
-                  setGuest(false);
+                  setUpHere();
                 }}
               />
             </Suspense>
@@ -1569,7 +1630,7 @@ export function App() {
                       onDelete={() => leave(room)}
                       onLeave={() => leave(room)}
                       onTakenOver={(started) => tookOver(room, started)}
-                      {...(browser ? { onSetup: () => setGuest(false) } : {})}
+                      {...(browser ? { onSetup: setUpHere } : {})}
                       onHost={(host) => updateJoined(room, { host, seenAt: Date.now() })}
                       onOpenSettings={() => setSettings("ai")}
                       onClosed={(text) => {
@@ -1660,7 +1721,8 @@ export function App() {
               }}
               onOpenFolder={chooseFolder}
               onClone={chooseClone}
-              onSetup={() => setGuest(false)}
+              onSetup={setUpHere}
+              onSignIn={optionalEngine && setup.account?.linked === false ? () => void shell().login() : null}
               onJoin={() => setJoining(true)}
               onOpen={open}
               onSettings={(section) => setSettings(section)}
@@ -1677,7 +1739,7 @@ export function App() {
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
                   onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
                   onInvite={manages ? () => setAsking({ kind: "invite", organization: view.organization.id }) : undefined}
-                  onShare={() => setAsking({ kind: "share", channel: chatAt.channel, organizationName: view.organization.name })}
+                  onShare={() => engineMissing ? setUpHere() : setAsking({ kind: "share", channel: chatAt.channel, organizationName: view.organization.name })}
                   direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
                   people={{
                     me: view.me.account_id,
@@ -1834,7 +1896,7 @@ export function App() {
         </Suspense>
       ) : null}
       {/* It waits for the first window to be over: only then is the first run done. */}
-      {opening === null && (firstVisit === "seen" || !hosts || guest) ? <UsageNotice firstRunOver /> : null}
+      {opening === null && firstTime === "seen" ? <UsageNotice firstRunOver /> : null}
       {opening === "engine" || opening === "agent" ? (
         <Suspense fallback={null}>
           <FirstRun
@@ -1856,6 +1918,16 @@ export function App() {
               startLessons();
             }}
             onLater={firstRunOver}
+            onTeam={
+              setup.account?.linked === false
+                ? () => {
+                    firstRunOver();
+                    setArriving({ organization: null, team: true });
+                    setSettings("account");
+                  }
+                : undefined
+            }
+            onNoEngine={optionalEngine ? () => setSettingUp(false) : undefined}
             onJoin={
               browser
                 ? () => {
@@ -1979,6 +2051,12 @@ export function App() {
           chooseOrganization(null);
           openJoined(read.link.room);
         }}
+        onInvite={(code) => {
+          clearShared();
+          setJoining(false);
+          holdInvite(code);
+          setInvited(code);
+        }}
       />
       {invited !== null && shell().can.hub && settings === null && opening !== "engine" ? (
         <OrgInviteDialog
@@ -1991,6 +2069,7 @@ export function App() {
             // They came for this organization: the lessons can wait in Settings.
             firstRunOver();
             switchOrganization(id);
+            setArriving({ organization: id });
             organizations.refresh();
           }}
           onClose={(over) => (over ? endInvite() : setInvited(null))}
@@ -2063,6 +2142,7 @@ function Welcome({
   onOpenFolder,
   onClone,
   onSetup,
+  onSignIn,
   onJoin,
   onOpen,
   onSettings,
@@ -2084,6 +2164,8 @@ function Welcome({
   onOpenFolder: () => void;
   onClone: () => void;
   onSetup: () => void;
+  /** In a browser that is not signed in, where someone with a link alone is let in; else null. */
+  onSignIn: (() => void) | null;
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
   onSettings: (section: "ai" | "connectors" | "account") => void;
@@ -2114,6 +2196,11 @@ function Welcome({
                 <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}
                 </Button>
+                {onSignIn !== null ? (
+                  <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onSignIn}>
+                    <UsersIcon /> {t("Sign in to your team")}
+                  </Button>
+                ) : null}
                 <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onSetup}>
                   {t("Set up Plural on this computer")}
                 </Button>

@@ -406,6 +406,8 @@ export interface Capabilities {
 export interface Shell extends PluralDesktop {
   kind: "desktop" | "browser";
   can: Capabilities;
+  /** The person wants to run sessions on this computer: from now on a page tries to reach the engine here. The desktop app always does. */
+  lookForEngine(): void;
   /** The way to the hub: with the page's own sign-in in a browser, as the computer's account in the desktop app. */
   hubTransport(): HubTransport;
   /** The computers linked to the signed-in account; empty where `can.computers` is false. */
@@ -428,7 +430,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, computers: false, device: false, remote: false, hub: true, imports: true }, lookForEngine: () => undefined, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }
