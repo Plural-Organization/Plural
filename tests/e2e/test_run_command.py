@@ -1,6 +1,7 @@
 """`plural run`: a task with nobody to ask."""
 
 import asyncio
+import gc
 import json
 import os
 import signal
@@ -15,9 +16,11 @@ from plural.agent.providers.base import LLMProvider
 from plural.agent_setup import AgentStore, Choice
 from plural.cli.run import Allow, Outcome, with_agent
 from plural.cli.run import carry_out as run_task
+from plural.client.reconnect import SessionClient
 from plural.core.state import reduce
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError
+from plural.protocol.commands import Command
 from plural.protocol.models import PermissionMode, RunEndReason, SessionState
 from plural.storage.sessions import session_path
 from plural.storage.sqlite_store import SqliteEventStore
@@ -180,6 +183,42 @@ async def test_the_command_a_cut_off_task_waits_for_is_stopped_before_it_returns
         await task
     with pytest.raises(ProcessLookupError):
         os.kill(pid(), 0)
+
+
+async def test_a_task_cut_off_while_it_is_being_sent_leaves_no_error_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "ws").mkdir()
+    settings = HostSettings(
+        workspace=tmp_path / "ws", data_dir=tmp_path / "data", port=free_port(), provider="fake"
+    )
+    running: list[asyncio.Task[Outcome]] = []
+    failed: list[str] = []
+
+    async def cut_off(client: SessionClient, command: Command) -> None:
+        # The connection closes under the command, whose answer nobody waits for any more.
+        running[0].cancel()
+        try:
+            await sent(client, command)
+        except Exception as error:
+            failed.append(str(error))
+            raise
+
+    sent = SessionClient.send
+    monkeypatch.setattr(SessionClient, "send", cut_off)
+    unread: list[dict[str, object]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _, context: unread.append(context))
+    running.append(
+        asyncio.create_task(carry_out(settings, "go", Allow.ALL, provider=FakeProvider([])))
+    )
+    # asyncio tells of an error nobody read once its future is collected. The traceback that the
+    # task or `pytest.raises` keeps would hold it back.
+    await asyncio.wait(running)
+    assert running[0].cancelled()
+    running.clear()
+    gc.collect()
+    assert failed == ["connection closed"]
+    assert unread == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals")

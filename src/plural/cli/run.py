@@ -249,6 +249,10 @@ async def carry_out(
         for ended in first:
             ended.result()
     finally:
+        # Nobody waits for the commands any more: one that fails as the connection closes would be
+        # an error never read, which asyncio prints with a traceback under the report.
+        if not unsent.cancel():
+            unsent.exception()
         for left in (following, *sending, serving):
             left.cancel()
             with suppress(asyncio.CancelledError, Exception):
