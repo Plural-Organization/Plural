@@ -95,7 +95,7 @@ A guest can lend their own agent to a room. When the room's agent hands it a tas
 - `Projection`, the reducer that turns the event stream into session state (participants, approvals, questions, run, queue, board, preview, policy, usage);
 - the feed and presenter helpers (`label`, `PERMISSION_LABELS`, mentions, commands, the context meter).
 
-`@plural/engine` (`engine/` at the repository root) holds what the main process needs to start and talk to the daemon and the host: `daemon-start.ts`, `daemon-routes.ts`, `daemon-forward.ts`, `host-process.ts`, `control.ts` (the host's control channel), `presets.ts`, `tools.ts`, `extras.ts`, `paths.ts` and `private-dir.ts`. The main process imports `@plural/engine/<module>`.
+`@plural/engine` (`engine/` at the repository root) holds what the main process needs to start and talk to the daemon: `daemon-start.ts`, `daemon-routes.ts`, `daemon-forward.ts`, `host-process.ts` (the command that runs the host), `paths.ts` and `private-dir.ts`. The main process imports `@plural/engine/<module>`.
 
 Both are workspaces of the repository, TypeScript sources bundled into the app; they are not published packages.
 

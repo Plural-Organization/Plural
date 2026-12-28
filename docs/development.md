@@ -97,7 +97,7 @@ src/plural/
 ├── client/     connection and projection, used by tests
 └── cli/        plural entry point
 client/         @plural/client, the TypeScript protocol client. `client/src/commands.ts` lists every slash command once, for every client: add a command there, and for a `local` one TypeScript then asks each client that has it for a handler
-engine/         @plural/engine, what the desktop app uses to start and talk to the daemon and the host: the host process, its control channel, the daemon's routes and the provider presets. Imported as `@plural/engine/<module>`
+engine/         @plural/engine, what the desktop app uses to start and talk to the daemon: the command that runs the host, the daemon's start and its routes. Imported as `@plural/engine/<module>`
 app/            the shared UI (React): the web app and the pages the desktop app runs
 desktop/        the desktop app's Electron shell: `npm run dev --workspace desktop`; it starts the repository's `.venv/bin/plural` while developing
 ```
@@ -123,8 +123,8 @@ Signatures are checked the same way. `scripts/gen_signing_vectors.py` writes `cl
 The providers the app's settings offer (NVIDIA, Groq, DeepSeek, Ollama and the rest) are defined once, in
 `presets.py` next to the adapter that serves them (`providers/api/openai_compat/presets.py` holds NVIDIA,
 Groq, DeepSeek and the other OpenAI-compatible ones), and `providers/catalog.py` puts them together. The host expands a preset into its adapter,
-endpoint and default model. A client keeps no copy: it asks the host for the catalog over the control channel
-(`{"type": "catalog"}`).
+endpoint and default model. A client keeps no copy: the app asks the daemon for the catalog (`GET /v1/agent`), and a program that started
+its own host asks it over the control channel (`{"type": "catalog"}`).
 
 ## Releasing
 
