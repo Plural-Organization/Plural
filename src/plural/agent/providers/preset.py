@@ -52,7 +52,7 @@ class Preset:
     offers_new: bool = True
 
     def to_json(self) -> dict[str, object]:
-        """The client's shape of a preset (camelCase, as `engine/src/presets.ts` types it)."""
+        """The client's shape of a preset (camelCase, as the host's control channel sends it)."""
         data = asdict(self)
         return {
             "id": data["id"],
