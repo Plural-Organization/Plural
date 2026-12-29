@@ -66,6 +66,10 @@ export class HostSilent extends ConnectionClosed {
 // A relay may serve only Plural clients. A browser cannot set this header and is let in by its origin.
 export const USER_AGENT = "plural-client";
 
+/** Half an emoji, as `slice` leaves when it cuts a text inside one, is no text to the host: it cannot
+ * read the message, not even whom to answer, and the link would be given up for dead. */
+const wholeCharacters = (_key: string, value: unknown): unknown => (typeof value === "string" ? value.replace(/\p{Surrogate}/gu, "\ufffd") : value);
+
 function openSocket(url: string): WebSocket {
   if (typeof document !== "undefined") {
     return new WebSocket(url);
@@ -193,7 +197,7 @@ export class Wire {
     wait(REQUEST_TIMEOUT_MS);
     this.sampler ??= setInterval(() => this.sample(), SAMPLE_MS);
     try {
-      const text = JSON.stringify(envelope);
+      const text = JSON.stringify(envelope, wholeCharacters);
       const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
       if (ack.ok !== true) {
         throw new CommandRejected(ack.error ?? { code: "internal", message: "rejected" });
