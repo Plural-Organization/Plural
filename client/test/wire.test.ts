@@ -100,6 +100,15 @@ const typesOf = async (wire: Wire): Promise<string[]> => {
   return types;
 };
 
+test("a text cut inside an emoji is sent as text the host can read", async () => {
+  const { wire, host } = await sealedWire();
+  const cut = `👍 ${"a".repeat(9)}👍`.slice(0, -1);
+  wire.request({ type: "chat.send", text: cut, to: null, mentions: [] }, null).catch(() => undefined);
+  await vi.waitFor(() => expect(host.opened).toHaveLength(1));
+  expect((host.opened[0] as unknown as { payload: { text: string } }).payload.text).toBe("👍 aaaaaaaaa\ufffd");
+  wire.close();
+});
+
 test("messages that arrive together, and just before the end, are all read in order", async () => {
   const { wire, host } = await sealedWire();
   expect(wire.hostKey).toBe(HostSocket.key);
