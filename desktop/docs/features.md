@@ -113,7 +113,7 @@ While sub-agents work, a crew of pixel figures above the message box shows each 
 - lists the sub-agents with their model (fast or main) and whether they only read, with a switch to turn each off for this session;
 - adds one from a template (reviewer, test runner, docs writer), saved to `.agents/agents` in the project;
 - lists the commands and sub-agents running in the background, with a button to stop each;
-- sets the policy for teammates' agents and the team's other sessions: ask me, allow, or off.
+- sets the policy for teammates' agents and the organization's other sessions: ask me, allow, or off.
 
 ![The helpers while explore works](images/crew.png)
 
@@ -127,7 +127,7 @@ The host chooses in the more menu whose agent answers guests ("Mine, on this com
 
 ## Sessions asking sessions
 
-In a session shown in a channel, the agent can ask another running session of the organization a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off under Agent, Helpers, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
+In a session shown in a channel, the agent can ask another running session of the organization a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off under Agent, Helpers, "The organization's other sessions". The question and the answer show in the timeline like other tool calls.
 
 ## Changes
 
