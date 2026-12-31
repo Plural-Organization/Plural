@@ -40,7 +40,8 @@ from plural.protocol.models import (
     Role,
 )
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import CLIENT, Session, Watcher, free_port, running_session
+from tests.e2e.support import CLIENT, Session, Watcher, running_session
+from tests.ports import free_port
 
 BRIEFING = "<briefing>Goal: fix login. Done: added a retry in login.py. Open: the test.</briefing>"
 

@@ -34,8 +34,8 @@ from plural.security.entitlement import EntitlementVerifier
 from plural.security.identity import verify_signature
 from plural.security.tokens import TokenSigner, b64encode
 from plural.storage.running import announce
-from tests.e2e.support import free_port
 from tests.integration.test_daemon import FAKE_HOST, keep_session
+from tests.ports import free_port
 
 ACCOUNT = "a_owner"
 ACCOUNTS_KEY = Ed25519PrivateKey.generate()

@@ -11,7 +11,7 @@ import pytest
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_relay_limits import Clock, alive, closed_with
-from tests.e2e.support import free_port
+from tests.ports import free_port
 from tests.system_env import unix_only
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed

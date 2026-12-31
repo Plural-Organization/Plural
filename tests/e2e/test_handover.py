@@ -63,7 +63,8 @@ from plural.security.service_time import heard
 from plural.security.tokens import TokenSigner
 from plural.storage.sessions import session_path
 from tests.doubles import FakeProvider, reply
-from tests.e2e.support import CLIENT, RelayServer, Watcher, free_port, running_session
+from tests.e2e.support import CLIENT, RelayServer, Watcher, running_session
+from tests.ports import free_port
 
 # A session id has at least four characters after the r_, as the ones a real host makes do.
 ROOM = "r_handover_e2e"

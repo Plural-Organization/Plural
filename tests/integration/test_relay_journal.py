@@ -9,7 +9,7 @@ from pathlib import Path
 
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from tests.e2e.support import free_port
+from tests.ports import free_port
 from websockets.asyncio.client import connect
 
 from plural.protocol.relay import RelayOpen
