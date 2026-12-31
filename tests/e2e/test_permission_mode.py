@@ -15,7 +15,8 @@ from plural.protocol.events import (
 )
 from plural.protocol.models import PermissionMode
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import CLIENT, Watcher, free_port, running_session
+from tests.e2e.support import CLIENT, Watcher, running_session
+from tests.ports import free_port
 
 
 def touch_provider() -> FakeProvider:

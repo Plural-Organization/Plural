@@ -17,7 +17,7 @@ The same checks CI runs:
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports
 uv run python scripts/gen_schema.py --check && uv run python scripts/gen_fixtures.py --check
 uv run python scripts/gen_signing_vectors.py --check
-uv run pytest
+uv run pytest -n auto --dist worksteal
 
 npm run typecheck --workspace client && npm test --workspace client
 npm run typecheck --workspace engine && npm test --workspace engine

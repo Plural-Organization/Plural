@@ -9,7 +9,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
-from tests.e2e.support import free_port
+from tests.ports import free_port
 
 from plural.daemon import serve
 from plural.daemon.serve import DaemonServer

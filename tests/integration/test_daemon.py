@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from tests.e2e.support import free_port
+from tests.ports import free_port
 
 from plural.agent_setup import AgentSetup
 from plural.bridge.service import BridgeService

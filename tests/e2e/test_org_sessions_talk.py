@@ -30,8 +30,9 @@ from plural.protocol.events import (
 )
 from plural.protocol.models import ApprovalDecision, BriefingSharing
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import CLIENT, RelayServer, Watcher, free_port
+from tests.e2e.support import CLIENT, RelayServer, Watcher
 from tests.integration.test_hub_host import Hub, serving, sign_in
+from tests.ports import free_port
 
 
 @pytest.fixture

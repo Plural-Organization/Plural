@@ -1,5 +1,4 @@
 import asyncio
-import socket
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -19,15 +18,10 @@ from plural.protocol.events import Event, SessionWelcome
 from plural.protocol.models import Role
 from plural.relay.app import create_app
 from plural.relay.limits import RelayLimits
+from tests.ports import free_port
 
 CLIENT = ClientInfo(kind="test", version="0")
 ROOM = "r_e2e"
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 async def refusal(client: SessionClient) -> ErrorCode:

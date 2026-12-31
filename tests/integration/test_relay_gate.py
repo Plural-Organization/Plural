@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 import uvicorn
-from tests.e2e.support import free_port
+from tests.ports import free_port
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 

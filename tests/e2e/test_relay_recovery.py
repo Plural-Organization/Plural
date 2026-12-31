@@ -20,9 +20,9 @@ from tests.e2e.support import (
     RelayServer,
     Session,
     Watcher,
-    free_port,
     running_session,
 )
+from tests.ports import free_port
 
 OUTAGE_S = 1.0
 

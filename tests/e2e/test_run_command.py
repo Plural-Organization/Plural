@@ -22,7 +22,7 @@ from plural.protocol.models import PermissionMode, RunEndReason, SessionState
 from plural.storage.sessions import session_path
 from plural.storage.sqlite_store import SqliteEventStore
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import free_port
+from tests.ports import free_port
 
 
 async def carry_out(

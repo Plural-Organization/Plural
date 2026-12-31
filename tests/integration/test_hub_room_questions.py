@@ -7,9 +7,10 @@ from typing import Any, cast
 
 import httpx
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import CLIENT, Watcher, free_port
+from tests.e2e.support import CLIENT, Watcher
 from tests.integration.test_fake_hub_assistant import Script
 from tests.integration.test_hub_host import OWNER, serving
+from tests.ports import free_port
 
 from plural.agent.providers.base import LLMProvider, TextDelta, ToolCallReady, ToolCallRequest
 from plural.client.reconnect import JoinLink, SessionClient

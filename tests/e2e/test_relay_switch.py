@@ -15,7 +15,8 @@ from plural.protocol.events import InviteCreated, RunEnded, SessionWelcome
 from plural.protocol.models import HOST_PARTICIPANT_ID, AdmissionMode
 from plural.storage.sessions import RELAY
 from tests.doubles import FakeProvider, StallingProvider
-from tests.e2e.support import RelayServer, Session, free_port, running_session
+from tests.e2e.support import RelayServer, Session, running_session
+from tests.ports import free_port
 
 
 @pytest.fixture

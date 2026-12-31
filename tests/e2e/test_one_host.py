@@ -8,7 +8,7 @@ from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError
 from tests.doubles import FakeProvider
-from tests.e2e.support import free_port
+from tests.ports import free_port
 
 ROOM = "r_one_host_e2e"
 

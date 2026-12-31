@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.request import Request
 
 import pytest
+from tests.ports import free_port
 
 from plural.host import relay_http
 
@@ -17,12 +18,6 @@ def listener() -> Iterator[socket.socket]:
         server.bind(("127.0.0.1", 0))
         server.listen()
         yield server
-
-
-def _closed_port() -> int:
-    with closing(socket.socket()) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 def _addresses(monkeypatch: pytest.MonkeyPatch, *targets: tuple[int, str, int]) -> None:
@@ -42,7 +37,7 @@ def test_a_dead_first_address_does_not_cost_the_whole_timeout(
     live = listener.getsockname()[1]
     # IPv6 is listed first, as the resolver does; the dead one must not decide the wait.
     _addresses(
-        monkeypatch, (socket.AF_INET6, "::1", _closed_port()), (socket.AF_INET, "127.0.0.1", live)
+        monkeypatch, (socket.AF_INET6, "::1", free_port()), (socket.AF_INET, "127.0.0.1", live)
     )
     threading.Thread(target=listener.accept, daemon=True).start()
     started = time.monotonic()
@@ -53,7 +48,7 @@ def test_a_dead_first_address_does_not_cost_the_whole_timeout(
 
 
 def test_no_answer_from_any_address_is_a_connect_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    _addresses(monkeypatch, (socket.AF_INET, "127.0.0.1", _closed_port()))
+    _addresses(monkeypatch, (socket.AF_INET, "127.0.0.1", free_port()))
     with pytest.raises(relay_http.ConnectFailed, match=r"no answer from relay\.example"):
         relay_http._connect(("relay.example", 443), 15)  # pyright: ignore[reportPrivateUsage]
 
