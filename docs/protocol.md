@@ -64,8 +64,7 @@ Organization rules:
   publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
   channel archives its rooms. A contributor who became a guest can still archive their own rooms.
 
-Tasks (ADR 0057). Every member of the organization reads and adds them; anybody else gets `404`. On
-the public fake only so far:
+Tasks (ADR 0057). Every member of the organization reads and adds them; anybody else gets `404`:
 
 - A task goes `proposed` → `open` → `taken` → `review` → `done`, or `dropped`. Each step is an
   action (`verb`) with an `Idempotency-Key`: `open`, `offer`, `decline`, `take`, `give_back`, `review`,

@@ -25,7 +25,7 @@ The host decides what the agent may do.
 - An approval to open a folder outside the project grants read access only.
 - **Rules**, under Agent in the panel beside the chat, list what is allowed and refused without asking, and the host can remove them.
 - Guests cannot answer approvals. A guest's prompt can be held for the host's review, and a new guest can be made to knock before joining.
-- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy under Agent, Helpers: ask me, allow, or off.
+- Teammates' lent agents and the organization's other sessions are separate tools (`teammate`, `ask_session`) with their own policy under Agent, Helpers: ask me, allow, or off.
 
 ## The window
 

@@ -124,7 +124,7 @@ Share a site running on your computer, and everyone in the session sees it besid
 
 ### Crew
 
-Sub-agents show up as a small pixel crew while they work. Agent, Helpers in the panel beside the chat turns sub-agents on and off, adds new ones from templates, and decides whether the agent may ask teammates' lent agents and the team's other sessions.
+Sub-agents show up as a small pixel crew while they work. Agent, Helpers in the panel beside the chat turns sub-agents on and off, adds new ones from templates, and decides whether the agent may ask teammates' lent agents and the organization's other sessions.
 
 ![The helpers while the explore sub-agent works](docs/images/crew.png)
 

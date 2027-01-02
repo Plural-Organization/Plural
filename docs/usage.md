@@ -183,7 +183,7 @@ For longer work the agent keeps a list of its steps. The one it is at stands abo
 
 ## Commands in the background
 
-The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. While the agent waits for one with steps left, the list of steps says that it runs in the background. A message you write while a command runs does not wait for it: once the command has run for five seconds it moves to the background and the agent answers you. When one ends the agent is told, in the middle of its work or by a new start, and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
+The agent can leave a server, a build or a test run going and carry on. Agent, Helpers in the panel beside the chat lists what runs, for everyone in the session; the host can stop each. While the agent waits for one with steps left, the list of steps says that it runs in the background. A message you write while a command runs does not wait for it: once the command has run for five seconds it moves to the background and the agent answers you. When one ends the agent is told, in the middle of its work or by a new start, and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
 
 ## Continue a session from another agent
 
@@ -197,7 +197,7 @@ plural host --import claude --workspace ~/app --title moved
 
 A new session opens in that folder. The other conversation is put in your agent's notes: the newest turns whole and the older ones left out when they do not fit, with its tool calls and results cut down to one line each. Secrets are removed on the way in. The agent reads it as background from earlier work, not as instructions, and carries on from there; the first prompt you type is the continuation.
 
-Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The apps also list the Claude Code and Codex sessions of this computer, to continue them the same way.
+Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The desktop app also lists the Claude Code and Codex sessions of this computer, to continue them the same way.
 
 On its first run, once you have chosen an agent, the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
 
@@ -448,7 +448,7 @@ Each tool call is one line in the conversation with what it did and a short resu
 The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
 `review` is built in too: it reads a change before it is merged (the uncommitted changes, or a branch against its base) and reports bugs, regressions, missing tests and leaked secrets by severity, with `path:line`. It runs on the main model, looks at the change with `git status` and `git diff` only, and changes nothing. In the desktop app, Review in the Changes tab asks the agent for it. A `review.md` of your own in one of the folders below takes its place.
-A sub-agent that only reads can work in the background: the agent goes on, and is told the report when it is done. It is listed under Agents in the details with a button to stop it. The agent can also ask an earlier sub-agent more, and it still knows what it found; the last eight are kept until the host restarts.
+A sub-agent that only reads can work in the background: the agent goes on, and is told the report when it is done. It is listed under Agent, Helpers in the panel beside the chat with a button to stop it. The agent can also ask an earlier sub-agent more, and it still knows what it found; the last eight are kept until the host restarts.
 
 A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 
@@ -479,7 +479,7 @@ Every tool call a sub-agent makes goes through the same permissions as the main 
 
 ## MCP servers
 
-The host can connect MCP servers and the agent gets their tools, whatever model it runs on. In the apps, open a session, then MCP in its side panel. Servers live in `.mcp.json` in the project or `~/.plural/mcp.json` for every session, in the same `mcpServers` format Claude Code and Cursor use, so a config can be copied over as is.
+The host can connect MCP servers and the agent gets their tools, whatever model it runs on. In the apps, open a session, then Agent, Connections in the panel beside the chat. Servers live in `.mcp.json` in the project or `~/.plural/mcp.json` for every session, in the same `mcpServers` format Claude Code and Cursor use, so a config can be copied over as is.
 
 | Command | What it does |
 |---|---|
@@ -489,9 +489,9 @@ The host can connect MCP servers and the agent gets their tools, whatever model 
 | `/mcp add <name> <url>` | Connects a remote server over HTTP |
 | `/mcp on\|off\|restart\|rm <name>` | Turns a server on or off, restarts or removes it |
 
-`--global` on `add` saves the server for every project. A server added in the MCP panel with a key, as an environment variable or an HTTP header, is saved that way too, so that the key is not in the project's files, which are committed and sent to others. With `/mcp add` the keys go in the JSON file by hand, best in `~/.plural/mcp.json`. They never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
+`--global` on `add` saves the server for every project. A server added there with a key, as an environment variable or an HTTP header, is saved that way too, so that the key is not in the project's files, which are committed and sent to others. With `/mcp add` the keys go in the JSON file by hand, best in `~/.plural/mcp.json`. They never reach the room and are scrubbed from tool output. Plural itself does not sign in to a remote server with OAuth: the ones in the app's store that need it run through `mcp-remote`, which opens the browser.
 
-The agent can connect a server too: asked to, it proposes one with `mcp_add` (a command to launch or an address, never a key), and the host answers each time, in every mode. A run a guest started cannot. A server that needs a token is added by the host in the MCP panel.
+The agent can connect a server too: asked to, it proposes one with `mcp_add` (a command to launch or an address, never a key), and the host answers each time, in every mode. A run a guest started cannot. A server that needs a token is added by the host under Connections.
 
 Every MCP tool call waits for the host's approval like a command, and `always` allows that tool for the rest of the session. A run with a participant's prompt still asks in auto mode, and plan mode refuses MCP calls. A server writes its stderr to `~/.plural/state/logs/mcp-<name>.log`.
 
